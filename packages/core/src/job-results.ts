@@ -206,7 +206,19 @@ export const mediaFactsSchema = z.object({
 });
 export type MediaFacts = z.infer<typeof mediaFactsSchema>;
 
+/** UI Basic run facts (P5): what was rendered, at which viewports. */
+export const uiFactsSchema = z.object({
+  kind: z.literal('UI'),
+  pages: count,
+  viewports: z.array(z.string()),
+  captures: count,
+  failedCaptures: count,
+  durationMs: count,
+});
+export type UiFacts = z.infer<typeof uiFactsSchema>;
+
 export const moduleFactsSchema = z.discriminatedUnion('kind', [
+  uiFactsSchema,
   seoFactsSchema,
   securityFactsSchema,
   productFactsSchema,

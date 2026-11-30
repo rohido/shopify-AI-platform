@@ -68,3 +68,10 @@ export function adminUrl(
 
 /** Hosts of Shopify's own file CDN (product, collection and article images). */
 export const SHOPIFY_CDN_HOSTS: readonly string[] = ['cdn.shopify.com'];
+
+/** Platform hosts a storefront loads theme assets and fonts from (browser allow-list, P5-01). */
+export const SHOPIFY_ASSET_HOSTS: readonly string[] = [
+  ...SHOPIFY_CDN_HOSTS,
+  'fonts.shopifycdn.com',
+  'cdn.shopifycdn.net',
+];

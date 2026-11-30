@@ -6,6 +6,8 @@ import * as contentMedia from '../content/rules/media-rules.js';
 import * as contentProduct from '../content/rules/product-rules.js';
 import type { StoreAuditInput } from '../content/types.js';
 import type { CrawlAuditInput, Rule, RuleMeta } from '../types.js';
+import * as uiRules from '../ui/rules.js';
+import type { UiAuditInput } from '../ui/types.js';
 import * as securityContent from './security/content-rules.js';
 import * as securityTransport from './security/transport-rules.js';
 import * as seoPage from './seo/page-rules.js';
@@ -39,19 +41,23 @@ export type ContentJobType = keyof typeof CONTENT_RULES_BY_JOB;
 export const CONTENT_RULES: readonly Rule<StoreAuditInput>[] =
   Object.values(CONTENT_RULES_BY_JOB).flat();
 
-/** Rule packs per module (UI/UX packs join in later phases). */
-export const RULES_BY_MODULE: Readonly<
-  Partial<Record<AuditModule, readonly (Rule<CrawlAuditInput> | Rule<StoreAuditInput>)[]>>
-> = {
+/** UI Basic: layout and image checks on rendered page × viewport captures (P5-04). */
+export const UI_RULES: readonly Rule<UiAuditInput>[] = rulesIn<UiAuditInput>(uiRules);
+
+type AnyRule = Rule<CrawlAuditInput> | Rule<StoreAuditInput> | Rule<UiAuditInput>;
+
+/** Rule packs per module (the UX pack joins with P5-06). */
+export const RULES_BY_MODULE: Readonly<Partial<Record<AuditModule, readonly AnyRule[]>>> = {
   SEO: SEO_RULES,
   SECURITY: SECURITY_RULES,
   CONTENT: CONTENT_RULES,
+  UI: UI_RULES,
 };
 
 const ALL_RULES = Object.values(RULES_BY_MODULE).flatMap((rules) => rules ?? []);
 
 /** A rule definition by id (for validating project settings). */
-export function findRule(id: string): Rule<CrawlAuditInput> | Rule<StoreAuditInput> | undefined {
+export function findRule(id: string): AnyRule | undefined {
   return ALL_RULES.find((rule) => rule.id === id);
 }
 

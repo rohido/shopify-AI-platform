@@ -233,11 +233,12 @@ describe('ruleCatalog', () => {
     const ids = catalog.map((rule) => rule.id);
     expect(new Set(ids).size).toBe(ids.length);
     for (const rule of catalog) {
-      expect(rule.id).toMatch(/^(seo|sec|content)\.[a-z0-9_]+\.[a-z0-9_]+$/);
+      expect(rule.id).toMatch(/^(seo|sec|content|ui)\.[a-z0-9_]+\.[a-z0-9_]+$/);
       const prefixes: Partial<Record<string, string>> = {
         SEO: 'seo.',
         SECURITY: 'sec.',
         CONTENT: 'content.',
+        UI: 'ui.',
       };
       expect(rule.id.startsWith(prefixes[rule.module] ?? '?')).toBe(true);
       expect(rule.description.length).toBeGreaterThan(10);

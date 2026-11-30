@@ -10,6 +10,7 @@ import { LoggingModule } from './common/logging/logging.module.js';
 import { PrismaModule } from './common/prisma/prisma.module.js';
 import { QueueModule } from './common/queue/queue.module.js';
 import { RedisModule } from './common/redis/redis.module.js';
+import { StorageModule } from './common/storage/artifact-storage.js';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { SessionGuard } from './modules/auth/session.guard.js';
@@ -36,6 +37,7 @@ export class AppModule {
         RedisModule,
         QueueModule,
         CryptoModule,
+        StorageModule,
         AuditLogsModule,
         HealthModule,
         AuthModule,

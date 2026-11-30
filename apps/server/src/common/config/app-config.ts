@@ -34,6 +34,8 @@ const envSchema = z.object({
   SHOPIFY_CLIENT_SECRET: z.string().min(1).optional(),
   /** Dev/test only: reach a local mock Shopify over plain HTTP. */
   SHOPIFY_INSECURE_HTTP: z.stringbool().default(false),
+  /** Optional Chromium/Chrome binary for browser checks (default: Playwright's headless shell). */
+  BROWSER_EXECUTABLE_PATH: z.string().min(1).optional(),
 });
 
 export interface AppConfig {
@@ -56,6 +58,7 @@ export interface AppConfig {
   publicUrl: string;
   shopifyApp: { clientId: string; clientSecret: string } | null;
   shopifyInsecureHttp: boolean;
+  browserExecutablePath: string | null;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -132,6 +135,7 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       env.SHOPIFY_INSECURE_HTTP,
       env.NODE_ENV === 'production',
     ),
+    browserExecutablePath: env.BROWSER_EXECUTABLE_PATH ?? null,
   };
 }
 

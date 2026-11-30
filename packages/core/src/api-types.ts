@@ -538,3 +538,40 @@ export interface ProjectRuleDto extends RuleCatalogDto {
   effectiveWeight: number;
   effectiveOptions: Record<string, unknown> | null;
 }
+
+// ---------- browser captures (P5) ----------
+
+export interface UiCaptureDto {
+  id: string;
+  pageUrl: string;
+  pageType: PageType;
+  viewport: string;
+  width: number;
+  height: number;
+  httpStatus: number | null;
+  error: string | null;
+  hasScreenshot: boolean;
+  /** Stored screenshot size (height capped) and the full page height, in CSS px. */
+  imageWidth: number | null;
+  imageHeight: number | null;
+  fullHeight: number | null;
+  durationMs: number;
+  /** UI issues of this page × viewport detected in the run. */
+  findings: number;
+  consoleErrors: number;
+  failedRequests: number;
+}
+
+/** One capture with its UI findings and the boxes to draw over the screenshot. */
+export interface UiCaptureDetailDto {
+  capture: UiCaptureDto;
+  findings: {
+    issueId: string;
+    ruleId: string;
+    title: string;
+    detail: string | null;
+    severity: Severity;
+    findingType: FindingType;
+    boxes: { x: number; y: number; width: number; height: number; label: string }[];
+  }[];
+}

@@ -8,3 +8,7 @@ export * from './rules/index.js';
 export * from './runner.js';
 export * from './secrets.js';
 export * from './types.js';
+export * from './ui/facts.js';
+export { captureKey, isMobile } from './ui/rules.js';
+export * from './ui/sampling.js';
+export * from './ui/types.js';

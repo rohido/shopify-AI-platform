@@ -10,6 +10,7 @@ import { ModuleStateBadge, ScoreValue } from '@/components/issues/issue-badges';
 import { ChecksByArea } from '@/components/results/checks-by-area';
 import { ContentDashboard } from '@/components/results/content-dashboard';
 import { SecurityFactsView } from '@/components/results/security-facts';
+import { UiDashboard } from '@/components/results/ui-dashboard';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useModuleResults } from '@/lib/api/results';
 import { MODULE_INFO } from '@/lib/modules';
@@ -19,6 +20,7 @@ const MODULES: Record<string, AuditModule> = {
   seo: 'SEO',
   security: 'SECURITY',
   content: 'CONTENT',
+  ui: 'UI',
 };
 
 function Stat({ label, value }: { label: string; value: React.ReactNode }) {
@@ -101,6 +103,8 @@ function ModuleResults({ runId, module }: { runId: string; module: AuditModule }
         </p>
       ) : module === 'CONTENT' ? (
         <ContentDashboard results={results.data} />
+      ) : module === 'UI' ? (
+        <UiDashboard results={results.data} />
       ) : (
         <ChecksByArea runId={runId} checks={executions} />
       )}

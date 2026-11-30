@@ -1,0 +1,39 @@
+{
+  "name": "@qa/browser",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/fixture-shop.d.ts",
+      "default": "./dist/testing/fixture-shop.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "install-browser": "playwright-core install chromium-headless-shell",
+    "shop": "node scripts/serve-fixture-shop.mjs"
+  },
+  "dependencies": {
+    "@qa/core": "workspace:*",
+    "@qa/crawler": "workspace:*",
+    "pixelmatch": "8.0.0",
+    "playwright-core": "1.65.1",
+    "sharp": "0.35.6"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2"
+  }
+}

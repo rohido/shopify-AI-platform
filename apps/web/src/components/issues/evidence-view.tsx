@@ -1,5 +1,10 @@
+'use client';
+
 import type { EvidenceItem } from '@qa/core';
 import { ArrowRightIcon, ExternalLinkIcon } from 'lucide-react';
+import { AnnotatedScreenshot } from '@/components/results/annotated-screenshot';
+import { captureImageUrl } from '@/lib/api/captures';
+import { useActiveOrg } from '@/lib/org-context';
 
 function Label({ children }: { children: React.ReactNode }) {
   return <div className="text-xs font-medium text-muted-foreground">{children}</div>;
@@ -28,6 +33,23 @@ function ExternalLink({ url }: { url: string }) {
     </a>
   ) : (
     <span className="break-all">{url}</span>
+  );
+}
+
+function ScreenshotEvidence({ item }: { item: Extract<EvidenceItem, { kind: 'screenshot' }> }) {
+  const { orgId } = useActiveOrg();
+  return (
+    <div className="space-y-1">
+      <Label>Screenshot · {item.label}</Label>
+      <AnnotatedScreenshot
+        src={captureImageUrl(orgId, item.testRunId, item.captureId, 'full')}
+        width={item.width}
+        height={item.height}
+        boxes={item.boxes}
+        alt={`Screenshot (${item.label})`}
+        maxHeight={480}
+      />
+    </div>
   );
 }
 
@@ -95,6 +117,8 @@ function Item({ item }: { item: EvidenceItem }) {
           </ol>
         </div>
       );
+    case 'screenshot':
+      return <ScreenshotEvidence item={item} />;
     case 'record':
       return (
         <div className="space-y-1.5">

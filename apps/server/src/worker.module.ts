@@ -7,6 +7,8 @@ import { PrismaModule } from './common/prisma/prisma.module.js';
 import { QueueModule } from './common/queue/queue.module.js';
 import { RedisModule } from './common/redis/redis.module.js';
 import { StorageModule } from './common/storage/artifact-storage.js';
+import { BrowserAuditModule } from './modules/browser-audit/browser-audit.module.js';
+import { UiAuditHandler } from './modules/browser-audit/ui-audit.handler.js';
 import { DiscoveryHandler } from './modules/discovery/discovery.handler.js';
 import { DiscoveryModule } from './modules/discovery/discovery.module.js';
 import { OrchestratorHandler } from './modules/orchestrator/orchestrator.handler.js';
@@ -39,6 +41,7 @@ export class WorkerModule {
         DiscoveryModule,
         RuleEngineModule,
         StoreSyncModule,
+        BrowserAuditModule,
       ],
       providers: [
         OutboxDispatcher,
@@ -53,6 +56,7 @@ export class WorkerModule {
             SeoAuditHandler,
             SecurityAuditHandler,
             CONTENT_AUDIT_HANDLERS,
+            UiAuditHandler,
           ],
         },
       ],

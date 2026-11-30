@@ -44,6 +44,11 @@ CRAWLER_HOST_OVERRIDES=demo-store.com=127.0.0.1:4500
 
 Then create a project for `http://demo-store.com` and start an audit.
 
+Browser checks (UI/UX) need Chromium once: `pnpm --filter @qa/browser install-browser`. A styled
+demo storefront with seeded layout defects runs with `pnpm --filter @qa/browser shop` (map
+`demo-shop.com=127.0.0.1:4700` in `CRAWLER_HOST_OVERRIDES`, then create a project for
+`http://demo-shop.com`).
+
 To try the Shopify integration without a real store, run the mock Admin API too:
 
 ```bash

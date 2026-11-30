@@ -315,6 +315,7 @@ model TestRun {
   occurrences  IssueOccurrence[]
   ruleRuns     RuleExecution[]
   summaries    ModuleSummary[]
+  uiCaptures   UiCapture[]
 
   @@index([organizationId, createdAt(sort: Desc)])
   @@index([projectId, createdAt(sort: Desc)])
@@ -941,4 +942,37 @@ model ShopPage {
 
   @@unique([projectId, externalId])
   @@map("shop_pages")
+}
+
+/// One sampled page rendered at one viewport in an audit (P5-02/P5-03): screenshot artifacts,
+/// measured layout facts and what happened on the wire.
+model UiCapture {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  testRunId     String   @map("test_run_id") @db.Uuid
+  projectId     String   @map("project_id") @db.Uuid
+  pageUrl       String   @map("page_url")
+  pageType      PageType @map("page_type")
+  viewport      String
+  width         Int
+  height        Int
+  httpStatus    Int?     @map("http_status")
+  error         String?
+  screenshotKey String?  @map("screenshot_key")
+  thumbnailKey  String?  @map("thumbnail_key")
+  /// Stored screenshot size (CSS px; capped height) and the full page height.
+  imageWidth    Int?     @map("image_width")
+  imageHeight   Int?     @map("image_height")
+  fullHeight    Int?     @map("full_height")
+  /// LayoutFacts (@qa/core ui-models.ts).
+  layout        Json?
+  /// Console errors, failed and blocked requests (SessionLog).
+  log           Json?
+  durationMs    Int      @map("duration_ms")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  testRun TestRun @relation(fields: [testRunId], references: [id], onDelete: Cascade)
+
+  @@unique([testRunId, pageUrl, viewport])
+  @@index([projectId, pageUrl, viewport])
+  @@map("ui_captures")
 }

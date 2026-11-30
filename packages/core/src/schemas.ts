@@ -123,6 +123,9 @@ export const auditConfigurationSchema = z.object({
   enableInventoryAudit: z.boolean(),
   enableContentRelationshipAudit: z.boolean(),
   enableSecurityAudit: z.boolean(),
+  /** Browser work runs on sampled templates (D-020): pages per page type, and a total cap. */
+  samplesPerPageType: z.number().int().min(1).max(10).default(2),
+  maxSampledPages: z.number().int().min(1).max(50).default(15),
   rules: ruleOverridesSchema.default({}),
 });
 export type AuditConfiguration = z.infer<typeof auditConfigurationSchema>;
@@ -137,6 +140,8 @@ export const DEFAULT_AUDIT_CONFIGURATION: AuditConfiguration = {
   enableInventoryAudit: true,
   enableContentRelationshipAudit: true,
   enableSecurityAudit: true,
+  samplesPerPageType: 2,
+  maxSampledPages: 15,
   rules: {},
 };
 

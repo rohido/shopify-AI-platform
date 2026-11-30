@@ -1,0 +1,21 @@
+import type { LayoutFacts, PageType } from '@qa/core';
+
+/** One sampled page rendered at one viewport (P5-02/P5-03). */
+export interface UiCapture {
+  id: string;
+  testRunId: string;
+  pageUrl: string;
+  pageType: PageType;
+  viewport: { name: string; width: number; height: number };
+  /** Null when the page could not be rendered (see `error`). */
+  layout: LayoutFacts | null;
+  error: string | null;
+  /** Stored screenshot size in CSS px, when one was taken. */
+  screenshot: { width: number; height: number } | null;
+}
+
+/** Input of the UI Basic rules: every capture of one audit. */
+export interface UiAuditInput {
+  captures: UiCapture[];
+  now: string;
+}

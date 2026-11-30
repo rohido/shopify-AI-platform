@@ -41,6 +41,12 @@ import { TransportProbeService } from './transport-probe.service.js';
       inject: [ContentAuditService],
     },
   ],
-  exports: [SeoAuditHandler, SecurityAuditHandler, CONTENT_AUDIT_HANDLERS, IssueRecorder],
+  exports: [
+    SeoAuditHandler,
+    SecurityAuditHandler,
+    CONTENT_AUDIT_HANDLERS,
+    IssueRecorder,
+    RuleAuditService,
+  ],
 })
 export class RuleEngineModule {}

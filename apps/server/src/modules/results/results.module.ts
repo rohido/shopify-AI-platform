@@ -10,6 +10,7 @@ import { CurrentOrg, type OrgContext } from '../../common/http/request-context.j
 import { OrgGuard } from '../organizations/org.guard.js';
 import { OrganizationsModule } from '../organizations/organizations.module.js';
 import { ResultsService } from './results.service.js';
+import { UiCapturesController, UiCapturesService } from './ui-captures.controller.js';
 
 @Controller('test-runs/:runId/results')
 @UseGuards(OrgGuard)
@@ -36,8 +37,8 @@ export class ResultsController {
 
 @Module({
   imports: [OrganizationsModule],
-  controllers: [ResultsController],
-  providers: [ResultsService],
+  controllers: [ResultsController, UiCapturesController],
+  providers: [ResultsService, UiCapturesService],
   exports: [ResultsService],
 })
 export class ResultsModule {}

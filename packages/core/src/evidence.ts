@@ -24,6 +24,17 @@ export type EvidenceItem =
       /** Deep link into the platform admin, when one exists. */
       adminUrl: string | null;
       fields: { name: string; value: string }[];
+    }
+  | {
+      /** A full-page browser screenshot with the affected elements outlined. */
+      kind: 'screenshot';
+      label: string;
+      testRunId: string;
+      captureId: string;
+      /** Screenshot size in CSS px (boxes use the same coordinates). */
+      width: number;
+      height: number;
+      boxes: { x: number; y: number; width: number; height: number; label: string }[];
     };
 
 /** Lists are capped so evidence stays small; `total` keeps the true count. */
