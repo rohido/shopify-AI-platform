@@ -177,6 +177,7 @@ export class ResultsService {
     });
     return {
       testRunId,
+      projectId: run.projectId,
       module,
       card: moduleCard(module, run.modules, run.summaries, run.jobs),
       executions: executions

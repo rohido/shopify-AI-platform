@@ -23,7 +23,7 @@ export function isApiError(error: unknown, status?: number): error is ApiError {
 }
 
 interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
   orgId?: string;
   signal?: AbortSignal;

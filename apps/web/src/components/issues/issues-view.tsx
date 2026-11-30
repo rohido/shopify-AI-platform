@@ -5,11 +5,19 @@ import {
   FINDING_TYPES,
   ISSUE_SORTS,
   ISSUE_STATUSES,
+  type IssueDto,
   type IssueSort,
   type IssueStatus,
   SEVERITIES,
 } from '@qa/core';
-import { BugIcon, ChevronLeftIcon, ChevronRightIcon, SearchIcon, XIcon } from 'lucide-react';
+import {
+  BugIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  DownloadIcon,
+  SearchIcon,
+  XIcon,
+} from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useDeferredValue, useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -39,6 +47,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { downloadUrl } from '@/lib/api/exports';
 import { type IssueFilters, useBulkUpdateIssues, useIssues } from '@/lib/api/issues';
 import { useProjects } from '@/lib/api/projects';
 import { formatRelative } from '@/lib/format';
@@ -87,6 +96,16 @@ const FILTERS = {
 } as const;
 
 type FilterKey = 'projectId' | 'module' | 'severity' | 'findingType' | 'status' | 'sort';
+
+/**
+ * Second line of an issue row: where it is (page path) and what was found. Store records and
+ * groups are keyed by ids/hashes nobody can read, so their detail is shown instead.
+ */
+function issueContext(issue: IssueDto): string {
+  const readableKey = /^https?:\/\//.test(issue.entityKey) || issue.entityKey.startsWith('/');
+  const where = issue.pageUrl ? pathOf(issue.pageUrl) : readableKey ? issue.entityKey : null;
+  return [where, issue.detail].filter(Boolean).join(' · ');
+}
 
 function FilterSelect({
   label,
@@ -162,14 +181,17 @@ function BulkBar({ ids, onDone }: { ids: string[]; onDone: () => void }) {
 export function IssuesView({
   projectId,
   showProjectFilter = false,
+  scope,
 }: {
   projectId?: string;
   showProjectFilter?: boolean;
+  /** Fixed filters for embedded lists (e.g. one audit's product issues); not shown in the URL. */
+  scope?: Pick<IssueFilters, 'testRunId' | 'module' | 'category'>;
 }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
-  const { can } = useActiveOrg();
+  const { can, orgId } = useActiveOrg();
   const projects = useProjects();
   const [search, setSearch] = useState(params.get('q') ?? '');
   const q = useDeferredValue(search.trim());
@@ -219,7 +241,9 @@ export function IssuesView({
       : {}),
     ...(status !== ALL ? { status: status as IssueFilters['status'] } : {}),
     ...(q ? { q } : {}),
+    ...scope,
   };
+  const { page: _page, pageSize: _pageSize, ...exportFilters } = filters;
   const issues = useIssues(filters);
   const drawerId = get('issue') ?? null;
   const scoped = ['testRunId', 'ruleId', 'pageUrl'].filter((key) => params.has(key));
@@ -256,12 +280,14 @@ export function IssuesView({
             className="sm:w-44"
           />
         ) : null}
-        <FilterSelect
-          label="Module"
-          items={FILTERS.module}
-          value={filterValue('module')}
-          onChange={(v) => setParams({ module: v })}
-        />
+        {scope?.module ? null : (
+          <FilterSelect
+            label="Module"
+            items={FILTERS.module}
+            value={filterValue('module')}
+            onChange={(v) => setParams({ module: v })}
+          />
+        )}
         <FilterSelect
           label="Severity"
           items={FILTERS.severity}
@@ -286,6 +312,15 @@ export function IssuesView({
           value={filterValue('sort')}
           onChange={(v) => setParams({ sort: v })}
         />
+        <Button
+          variant="outline"
+          size="sm"
+          nativeButton={false}
+          render={<a href={downloadUrl('/issues/export', orgId, exportFilters)} download />}
+        >
+          <DownloadIcon data-icon="inline-start" />
+          Export CSV
+        </Button>
       </div>
 
       {scoped.length > 0 ? (
@@ -401,7 +436,7 @@ export function IssuesView({
                         {issue.title}
                       </button>
                       <span className="block truncate text-xs text-muted-foreground">
-                        {issue.pageUrl ? pathOf(issue.pageUrl) : issue.entityKey}
+                        {issueContext(issue)}
                         {showProjectFilter ? ` · ${issue.projectName}` : ''}
                       </span>
                     </TableCell>

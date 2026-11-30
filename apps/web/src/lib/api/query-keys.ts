@@ -17,6 +17,8 @@ export const queryKeys = {
     ['org', orgId, 'projects', projectId, 'page', pageId] as const,
   verification: (orgId: string, projectId: string) =>
     ['org', orgId, 'projects', projectId, 'verification'] as const,
+  projectRules: (orgId: string, projectId: string) =>
+    ['org', orgId, 'project', projectId, 'rules'] as const,
   allIssues: (orgId: string) => ['org', orgId, 'issues'] as const,
   issues: (orgId: string, filters: Record<string, string | number | undefined>) =>
     ['org', orgId, 'issues', 'list', filters] as const,

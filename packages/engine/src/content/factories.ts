@@ -37,12 +37,14 @@ function entityRule<Entity, Options>(
     scope: RuleMeta['scope'];
     entities: (input: StoreAuditInput, options: Options) => Entity[];
     key: (entity: Entity) => string;
+    /** Names the record in the issue title ("Product has no images — Linen Shirt"). */
+    label: (entity: Entity) => string;
     pageUrl: (entity: Entity) => string | null;
     record: (input: StoreAuditInput, entity: Entity) => EvidenceItem;
     check: (entity: Entity, input: StoreAuditInput, options: Options) => CheckResult;
   },
 ): Rule<StoreAuditInput> {
-  const { entities, key, pageUrl, record, check, ...meta } = spec;
+  const { entities, key, label, pageUrl, record, check, ...meta } = spec;
   return defineRule<StoreAuditInput, Options>({
     ...CONTENT,
     ...meta,
@@ -55,6 +57,7 @@ function entityRule<Entity, Options>(
           findings.push({
             entityKey: key(entity),
             pageUrl: pageUrl(entity),
+            title: `${meta.title} — ${label(entity)}`,
             ...result,
             evidence: [record(input, entity), ...result.evidence],
           });
@@ -79,6 +82,7 @@ export function productRule<Options = undefined>(
     entities: (input, options) =>
       liveProducts(input).filter((product) => appliesTo?.(product, input, options) ?? true),
     key: (product) => product.externalId,
+    label: (product) => product.title || product.handle,
     pageUrl: (product) => product.onlineStoreUrl,
     record: (input, product) => productRecord(input, product),
   });
@@ -105,6 +109,10 @@ export function variantRule<Options = undefined>(
         .flatMap((product) => product.variants.map((variant) => ({ product, variant })))
         .filter((item) => appliesTo?.(item, input, options) ?? true),
     key: (item) => item.variant.externalId,
+    label: (item) =>
+      item.product.hasOnlyDefaultVariant
+        ? item.product.title || item.product.handle
+        : `${item.product.title} / ${item.variant.title}`,
     pageUrl: (item) => item.product.onlineStoreUrl,
     record: (input, item) => variantRecord(input, item.product, item.variant),
   });
@@ -124,6 +132,7 @@ export function collectionRule<Options = undefined>(
     entities: (input) =>
       input.collections.filter((collection) => appliesTo?.(collection, input) ?? true),
     key: (collection) => collection.externalId,
+    label: (collection) => collection.title,
     pageUrl: () => null,
     record: (input, collection) => collectionRecord(input, collection),
   });
@@ -140,6 +149,7 @@ export function articleRule<Options = undefined>(
     scope: 'ARTICLE',
     entities: (input) => input.articles.filter((article) => article.isPublished),
     key: (article) => article.externalId,
+    label: (article) => article.title,
     pageUrl: () => null,
     record: (input, article) => articleRecord(input, article),
   });

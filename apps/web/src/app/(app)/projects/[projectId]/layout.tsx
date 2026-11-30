@@ -33,6 +33,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
     { href: `${base}/issues`, label: 'Issues' },
     { href: `${base}/pages`, label: 'Pages' },
     { href: `${base}/store`, label: 'Store' },
+    { href: `${base}/rules`, label: 'Rules' },
     { href: `${base}/settings`, label: 'Settings' },
   ];
   const lastRun = project.data.lastRun;

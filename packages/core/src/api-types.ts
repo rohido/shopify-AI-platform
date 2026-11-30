@@ -391,6 +391,7 @@ export interface RunResultsDto {
 
 export interface ModuleResultsDto {
   testRunId: string;
+  projectId: string;
   module: AuditModule;
   card: ModuleCardDto;
   executions: RuleExecutionDto[];

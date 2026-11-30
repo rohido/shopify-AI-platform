@@ -106,6 +106,11 @@ docs/           PLAN.md (status), DECISIONS.md (why)
 
 ## Gotchas (learned the hard way)
 
+- A module can span several jobs (CONTENT has five). `RuleAuditService.execute` needs the job's own
+  rule pack: the recorder replaces only those executions and rebuilds the module summary from all
+  jobs. Never write `module_summaries` from a single job's score.
+- `IssuesView` reads its filters from the URL: mount at most one per page (render tab content only
+  for the active tab) and pass fixed filters through its `scope` prop.
 - React Query skips the callbacks passed to `mutate()` when the component unmounts first (e.g. a
   connect form replaced by the connected view). Use `await mutateAsync()` for success toasts there.
 - Base UI tabs keep inactive panels mounted: target `getByRole('tabpanel', { name })` in UI tests.
@@ -136,4 +141,6 @@ docs/           PLAN.md (status), DECISIONS.md (why)
 
 ## Git
 
-- Commit only when Aditya asks. **Never** add `Co-Authored-By` or any AI attribution to commits or PRs.
+- Commit locally at the end of every phase (and at verified milestones), only with `pnpm check` green —
+  Aditya asked for this on 2026-11-30. Never push or open PRs unless he asks.
+- **Never** add `Co-Authored-By` or any AI attribution to commits or PRs.

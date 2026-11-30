@@ -7,6 +7,7 @@ import {
   Param,
   Post,
   Query,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -25,13 +26,16 @@ import {
   type StoreArticleDto,
   type StoreCollectionDto,
   type StoreConnectionDto,
+  type StoreExportKind,
   type StoreLocationDto,
   type StoreOverviewDto,
   type StorePageDto,
   type StoreProductDto,
   type SyncRunDto,
   startShopifyOAuthSchema,
+  storeExportKindSchema,
 } from '@qa/core';
+import { csvFile } from '../../common/http/csv.js';
 import {
   type AuthContext,
   CurrentAuth,
@@ -42,6 +46,7 @@ import {
 import { OrgGuard } from '../organizations/org.guard.js';
 import { StoreConnectionService } from './store-connection.service.js';
 import { StoreDataService } from './store-data.service.js';
+import { StoreExportService } from './store-export.service.js';
 
 /** A project's store connection and synced data. Connecting handles credentials → ADMIN. */
 @Controller('projects/:projectId/store')
@@ -50,7 +55,19 @@ export class StoreController {
   constructor(
     private readonly connections: StoreConnectionService,
     private readonly data: StoreDataService,
+    private readonly exports: StoreExportService,
   ) {}
+
+  /** CSV of the synced store data (P4-08): products, variants, inventory, collections, articles. */
+  @Get('export/:kind')
+  async export(
+    @CurrentOrg() org: OrgContext,
+    @Param('projectId', { schema: idParamSchema }) projectId: string,
+    @Param('kind', { schema: storeExportKindSchema }) kind: StoreExportKind,
+  ): Promise<StreamableFile> {
+    const file = await this.exports.open(org.organizationId, projectId, kind);
+    return csvFile(file.filename, file.header, file.rows);
+  }
 
   @Get()
   overview(

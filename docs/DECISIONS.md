@@ -345,3 +345,35 @@ P3-01 re-check of D-005 against Shopify's current docs. What changed and what we
   (`X-Shopify-Hmac-SHA256`), constant-time compare, invalid → 401, deduplicate by delivery id. The three
   mandatory compliance topics (`customers/data_request`, `customers/redact`, `shop/redact`) are app
   configuration (Dev Dashboard / `shopify.app.toml`), not API subscriptions — our endpoint handles them.
+
+### D-028 · Content & Store Data engine (Phase 4) · 2026-11-30
+
+- **Five sub-module jobs, one module.** `product-audit`, `inventory-audit`, `collection-audit`,
+  `blog-audit` and `media-audit` (PRD §14 queues) each run their rule pack on the synced snapshot
+  and fail independently. The issue recorder is job-aware: it replaces only its own rules'
+  executions, stores each execution's score weight, and rebuilds the CONTENT module summary from
+  every job recorded so far (runs record one at a time under a per-run advisory lock), so the module
+  score is always the aggregate. Each job keeps its own sub-module score for the dashboard.
+- **Fresh data only.** Content jobs read the snapshot of the audit's own sync; if that sync failed
+  they skip (never judge stale data). Without a crawl, CONTENT still runs on a synced store and the
+  run ends PARTIAL. A store snapshot is complete, so issues of deleted records verify as fixed.
+- **What is judged.** Live products (ACTIVE + UNLISTED); duplicate SKU/barcode checks also include
+  drafts (not archived). Store-wide observations that would be noise per record (untracked
+  inventory, non-taxable products, unpublished collections, products in no collection, stock
+  uneven across locations) are one store-level finding with a list. "Where applicable" checks
+  (missing barcode, missing tags) are opt-in (`defaultEnabled: false`). Tax findings are
+  configuration observations, never compliance claims; product tax overrides aren't readable with
+  read-only scopes.
+- **Evidence.** Every record finding carries a `record` evidence item (source, platform id, key
+  fields, admin deep link built by the platform adapter); issue titles name the record.
+- **Pure rules.** Descriptions and article bodies are reduced to `HtmlFacts` (text, words,
+  headings, images, links) by the crawler's fragment extractor while loading; rules stay parser- and
+  I/O-free. Image file sizes come from HEAD requests to the platform's own CDN only
+  (`cdn.shopify.com`, ≤ 200 per audit, SSRF-guarded fetcher).
+- **Settings.** Rule overrides (D-025) are edited per project; options are validated against the
+  rule's own schema and invalid values are rejected (400) instead of silently falling back.
+- **Exports.** CSV downloads stream page by page; text cells that a spreadsheet would execute
+  (`= + - @`) are prefixed to block CSV injection.
+- **Deferred to P8:** the "variant without image" check needs `ProductVariant.media`, a third
+  bulk-connection level (`ProductVariant.image` is deprecated); evaluating smart-collection
+  conditions is P8-02.

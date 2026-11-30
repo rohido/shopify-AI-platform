@@ -8,7 +8,7 @@ import { PageHeader } from '@/components/common/page-header';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { ModuleStateBadge, ScoreValue } from '@/components/issues/issue-badges';
 import { ChecksByArea } from '@/components/results/checks-by-area';
-import { ContentFactsView, ModuleJobs } from '@/components/results/content-facts';
+import { ContentDashboard } from '@/components/results/content-dashboard';
 import { SecurityFactsView } from '@/components/results/security-facts';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useModuleResults } from '@/lib/api/results';
@@ -61,7 +61,7 @@ function ModuleResults({ runId, module }: { runId: string; module: AuditModule }
   if (results.isError) {
     return <ErrorState error={results.error} onRetry={() => void results.refetch()} />;
   }
-  const { card, executions, facts, jobs } = results.data;
+  const { card, executions, facts } = results.data;
   const seo = facts.find((item) => item.kind === 'SEO');
   const security = facts.find((item) => item.kind === 'SECURITY');
   const summary = card.summary;
@@ -95,16 +95,12 @@ function ModuleResults({ runId, module }: { runId: string; module: AuditModule }
       </div>
       {seo ? <SeoFactsView facts={seo} /> : null}
       {security ? <SecurityFactsView facts={security} /> : null}
-      {module === 'CONTENT' ? (
-        <>
-          <ModuleJobs jobs={jobs} />
-          <ContentFactsView facts={facts} />
-        </>
-      ) : null}
       {executions.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {card.message ?? 'No checks ran for this module.'}
         </p>
+      ) : module === 'CONTENT' ? (
+        <ContentDashboard results={results.data} />
       ) : (
         <ChecksByArea runId={runId} checks={executions} />
       )}

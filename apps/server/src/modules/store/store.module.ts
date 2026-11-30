@@ -8,6 +8,7 @@ import { ShopifyWebhookService } from './shopify-webhook.service.js';
 import { StoreController } from './store.controller.js';
 import { StoreConnectionService } from './store-connection.service.js';
 import { StoreDataService } from './store-data.service.js';
+import { StoreExportService } from './store-export.service.js';
 import { StoreSyncHandler } from './store-sync.handler.js';
 
 /** API side: connect/disconnect, OAuth callback, webhooks, store data browser. */
@@ -18,6 +19,7 @@ import { StoreSyncHandler } from './store-sync.handler.js';
     ShopifyAccessService,
     StoreConnectionService,
     StoreDataService,
+    StoreExportService,
     ShopifyWebhookService,
   ],
 })

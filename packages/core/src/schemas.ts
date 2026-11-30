@@ -321,3 +321,14 @@ export const listStoreItemsQuerySchema = paginationQuerySchema.extend({
   q: z.string().trim().max(200).optional(),
 });
 export type ListStoreItemsQuery = z.infer<typeof listStoreItemsQuerySchema>;
+
+/** Store data CSV exports (P4-08). */
+export const STORE_EXPORT_KINDS = [
+  'products',
+  'variants',
+  'inventory',
+  'collections',
+  'articles',
+] as const;
+export type StoreExportKind = (typeof STORE_EXPORT_KINDS)[number];
+export const storeExportKindSchema = z.enum(STORE_EXPORT_KINDS);
