@@ -3,19 +3,12 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import type { AddressInfo } from 'node:net';
 import sharp from 'sharp';
 
-/**
- * A small, styled Shopify-like storefront for browser tests and the local demo (P5-08): responsive
- * header with an off-canvas mobile menu (must not count as overflow), a cookie banner, product and
- * collection pages, search, and a cookie-backed cart with Shopify's `/cart.js` API. One page,
- * `/products/broken-layout`, carries known layout defects; the rest are clean controls.
- */
 export interface FixtureShop {
   origin: string;
   port: number;
-  /** Cart contents by cart token (for assertions). */
   carts: Map<string, { variantId: number; quantity: number }[]>;
-  /** Visual regression tests: `sale` adds a red banner on top of every page. */
   setTheme(theme: 'default' | 'sale'): void;
+  setFaults(faults: Partial<FixtureFaults>): void;
   close(): Promise<void>;
 }
 
@@ -48,6 +41,14 @@ footer{border-top:1px solid #eee;padding:24px;margin-top:40px}footer a{margin-ri
 
 let activeTheme: 'default' | 'sale' = 'default';
 
+export interface FixtureFaults {
+  cart: boolean;
+  mobileMenu: boolean;
+  search: boolean;
+}
+const NO_FAULTS: FixtureFaults = { cart: false, mobileMenu: false, search: false };
+let faults: FixtureFaults = { ...NO_FAULTS };
+
 function layout(title: string, template: string, body: string): string {
   const banner =
     activeTheme === 'sale'
@@ -64,7 +65,7 @@ function layout(title: string, template: string, body: string): string {
 <footer><a href="/pages/about">About us</a><a href="/search">Search</a><a href="/policies/refund-policy">Refunds</a></footer>
 <div class="cookie" role="dialog" aria-label="Cookie consent"><span>We use cookies.</span><button type="button">Accept</button></div>
 <script>
-document.querySelector('.menu-toggle').addEventListener('click',function(){var d=document.getElementById('drawer');var o=d.classList.toggle('open');this.setAttribute('aria-expanded',String(o));});
+${faults.mobileMenu ? '' : "document.querySelector('.menu-toggle').addEventListener('click',function(){var d=document.getElementById('drawer');var o=d.classList.toggle('open');this.setAttribute('aria-expanded',String(o));});"}
 var c=document.querySelector('.cookie');if(document.cookie.indexOf('consent=1')>=0){c.remove();}
 c&&c.querySelector('button').addEventListener('click',function(){document.cookie='consent=1;path=/';c.remove();});
 </script></body></html>`;
@@ -101,8 +102,11 @@ function productPage(p: (typeof PRODUCTS)[number]): string {
 <p>Soft, breathable and made to last.</p></div></div>${defects}
 <script>
 document.querySelector('.product-form').addEventListener('submit',function(e){e.preventDefault();
-fetch('/cart/add.js',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:Number(document.getElementById('variant').value),quantity:1})})
-.then(function(r){return r.json()}).then(function(){location.href='/cart';});});
+${
+  faults.cart
+    ? "this.querySelector('button').textContent='Added!';"
+    : "fetch('/cart/add.js',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:Number(document.getElementById('variant').value),quantity:1})}).then(function(r){return r.json()}).then(function(){location.href='/cart';});"
+}});
 </script>`,
   );
 }
@@ -187,6 +191,13 @@ export async function startFixtureShop(
       const file = files[path.slice('/images/'.length)];
       return file ? send(200, file, 'image/png') : send(404, 'Not found', 'text/plain');
     }
+    // Redirect fixtures: one stays on the store, one tries to leave it.
+    if (path === '/go-about') {
+      return send(302, '', 'text/plain', { location: '/pages/about' });
+    }
+    if (path === '/go-away') {
+      return send(302, '', 'text/plain', { location: 'http://elsewhere.test/landing' });
+    }
     if (path === '/robots.txt') {
       return send(200, 'User-agent: *\nDisallow: /cart\nDisallow: /checkouts/\n', 'text/plain');
     }
@@ -253,7 +264,8 @@ export async function startFixtureShop(
     }
     if (path === '/search') {
       const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
-      const found = q ? PRODUCTS.filter((p) => p.title.toLowerCase().includes(q)) : [];
+      const found =
+        q && !faults.search ? PRODUCTS.filter((p) => p.title.toLowerCase().includes(q)) : [];
       return send(
         200,
         layout(
@@ -308,9 +320,13 @@ ${q ? `<p class="results-count">${found.length} results</p><div class="grid sear
     setTheme: (theme) => {
       activeTheme = theme;
     },
+    setFaults: (next) => {
+      faults = { ...faults, ...next };
+    },
     close: () =>
       new Promise((resolve) => {
         activeTheme = 'default';
+        faults = { ...NO_FAULTS };
         server.close(() => resolve());
       }),
   };

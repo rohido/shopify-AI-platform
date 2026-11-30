@@ -1,0 +1,146 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { runUxTests, toWebp, type UxTestResult } from '@qa/browser';
+import { QUEUES } from '@qa/core';
+import { searchTermFrom, UX_RULES, type UxAuditInput, type UxResult, uxFacts } from '@qa/engine';
+import type { Job } from 'bullmq';
+import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
+import type { QueueHandler } from '../../worker/queue-handler.js';
+import { type ModuleJobOutcome, ModuleJobRunner } from '../orchestrator/module-job.runner.js';
+import { RuleAuditService } from '../rule-engine/rule-audit.service.js';
+import { BrowserPool } from './browser-pool.service.js';
+import { type StorefrontSession, StorefrontSessionService } from './storefront-session.service.js';
+
+const DESKTOP = { name: 'desktop', width: 1440, height: 900 };
+const MOBILE = { name: 'mobile', width: 390, height: 844 };
+
+export const uxArtifactKey = (testRunId: string, resultId: string) =>
+  `runs/${testRunId}/ux/${resultId}.webp`;
+
+/** Widest configured viewport for desktop journeys, narrowest under 600 px for mobile ones. */
+function journeyViewports(session: StorefrontSession) {
+  const named = session.configuration.viewports.map((viewport, index) => ({
+    name: viewport.name ?? `viewport-${index + 1}`,
+    width: viewport.width,
+    height: viewport.height,
+  }));
+  const widest = [...named].sort((a, b) => b.width - a.width)[0];
+  const narrowest = [...named].sort((a, b) => a.width - b.width)[0];
+  return {
+    desktop: widest && widest.width >= 1000 ? widest : DESKTOP,
+    mobile: narrowest && narrowest.width < 600 ? narrowest : MOBILE,
+  };
+}
+
+/**
+ * UX Basic (PRD §4, P5-06): core shopping interactions verified by their business outcome — cart
+ * state from `/cart.js`, the checkout redirect — in isolated contexts, one test at a time, never
+ * submitting customer data or going past the checkout redirect (P5-07).
+ */
+@Injectable()
+export class UxAuditHandler implements QueueHandler {
+  readonly queue = QUEUES.uxAudit;
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly runner: ModuleJobRunner,
+    private readonly audit: RuleAuditService,
+    private readonly browsers: BrowserPool,
+    private readonly storefront: StorefrontSessionService,
+    @Inject(ARTIFACT_STORAGE) private readonly storage: ArtifactStorage,
+  ) {}
+
+  handle(job: Job): Promise<void> {
+    return this.runner.run(job, ({ testRunId }) => this.evaluate(testRunId));
+  }
+
+  private async evaluate(testRunId: string): Promise<ModuleJobOutcome> {
+    const started = performance.now();
+    const session = await this.storefront.open(testRunId);
+    try {
+      const browser = await this.browsers.get();
+      const results = await runUxTests(
+        browser,
+        {
+          origin: session.origin,
+          pages: session.sample.map((page) => ({ url: page.url, pageType: page.pageType })),
+          searchTerm: searchTermFrom(session.crawled),
+          ...journeyViewports(session),
+        },
+        {
+          fetcher: session.fetcher,
+          isAllowedHost: session.isAllowedHost,
+          userAgent: session.userAgent,
+          cookies: session.cookies,
+        },
+      );
+      const persisted: UxResult[] = [];
+      for (const result of results) {
+        persisted.push(await this.persist(testRunId, session.projectId, result));
+      }
+      const input: UxAuditInput = { results: persisted, now: new Date().toISOString() };
+      return this.audit.execute({
+        context: {
+          testRunId,
+          organizationId: session.organizationId,
+          projectId: session.projectId,
+          configuration: session.configuration,
+        },
+        module: 'UX',
+        rules: UX_RULES,
+        input,
+        complete: false,
+        facts: () => uxFacts(input, performance.now() - started),
+      });
+    } finally {
+      await session.close();
+    }
+  }
+
+  /** Stores one result (and its screenshot); idempotent per test × viewport. */
+  private async persist(
+    testRunId: string,
+    projectId: string,
+    result: UxTestResult,
+  ): Promise<UxResult> {
+    const data = {
+      name: result.name,
+      status: result.status,
+      preconditions: result.preconditions,
+      pageUrl: result.pageUrl,
+      target: result.target,
+      action: result.action,
+      expected: result.expected,
+      actual: result.actual,
+      failureReason: result.failureReason,
+      durationMs: result.durationMs,
+      details: result.details,
+    };
+    const row = await this.prisma.uxTestResult.upsert({
+      where: {
+        testRunId_testId_viewport: { testRunId, testId: result.testId, viewport: result.viewport },
+      },
+      create: { testRunId, projectId, testId: result.testId, viewport: result.viewport, ...data },
+      update: data,
+      select: { id: true },
+    });
+    let hasScreenshot = false;
+    if (result.screenshot) {
+      const key = uxArtifactKey(testRunId, row.id);
+      await this.storage.put(key, (await toWebp(result.screenshot)).image, 'image/webp');
+      await this.prisma.uxTestResult.update({
+        where: { id: row.id },
+        data: { screenshotKey: key },
+      });
+      hasScreenshot = true;
+    }
+    return {
+      id: row.id,
+      testRunId,
+      testId: result.testId,
+      viewport: result.viewport,
+      ...data,
+      hasScreenshot,
+    };
+  }
+}

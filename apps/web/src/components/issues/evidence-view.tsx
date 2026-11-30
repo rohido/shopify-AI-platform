@@ -3,6 +3,7 @@
 import type { EvidenceItem } from '@qa/core';
 import { ArrowRightIcon, ExternalLinkIcon } from 'lucide-react';
 import { AnnotatedScreenshot } from '@/components/results/annotated-screenshot';
+import { UxResultDetail, UxStatusBadge } from '@/components/results/ux-result-detail';
 import { captureImageUrl } from '@/lib/api/captures';
 import { useActiveOrg } from '@/lib/org-context';
 
@@ -154,6 +155,15 @@ function Item({ item }: { item: EvidenceItem }) {
       return <ScreenshotEvidence item={item} />;
     case 'visual_diff':
       return <VisualDiffEvidence item={item} />;
+    case 'ux_test':
+      return (
+        <div className="space-y-1">
+          <Label>
+            Test · {item.label} · <UxStatusBadge status={item.status} />
+          </Label>
+          <UxResultDetail result={item} />
+        </div>
+      );
     case 'record':
       return (
         <div className="space-y-1.5">

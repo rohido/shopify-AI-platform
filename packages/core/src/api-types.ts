@@ -584,3 +584,21 @@ export interface UiCaptureDetailDto {
     boxes: { x: number; y: number; width: number; height: number; label: string }[];
   }[];
 }
+
+export interface UxResultDto {
+  id: string;
+  testId: string;
+  name: string;
+  viewport: string;
+  status: 'PASSED' | 'FAILED' | 'SKIPPED' | 'ERRORED';
+  preconditions: string;
+  pageUrl: string | null;
+  target: string | null;
+  action: string;
+  expected: string;
+  actual: string;
+  failureReason: string | null;
+  durationMs: number;
+  hasScreenshot: boolean;
+  details: string[];
+}

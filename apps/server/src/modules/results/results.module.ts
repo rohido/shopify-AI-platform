@@ -11,6 +11,7 @@ import { OrgGuard } from '../organizations/org.guard.js';
 import { OrganizationsModule } from '../organizations/organizations.module.js';
 import { ResultsService } from './results.service.js';
 import { UiCapturesController, UiCapturesService } from './ui-captures.controller.js';
+import { UxResultsController, UxResultsService } from './ux-results.controller.js';
 
 @Controller('test-runs/:runId/results')
 @UseGuards(OrgGuard)
@@ -37,8 +38,8 @@ export class ResultsController {
 
 @Module({
   imports: [OrganizationsModule],
-  controllers: [ResultsController, UiCapturesController],
-  providers: [ResultsService, UiCapturesService],
+  controllers: [ResultsController, UiCapturesController, UxResultsController],
+  providers: [ResultsService, UiCapturesService, UxResultsService],
   exports: [ResultsService],
 })
 export class ResultsModule {}

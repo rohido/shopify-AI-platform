@@ -136,6 +136,36 @@ export async function openSession(browser: Browser, options: SessionOptions): Pr
   };
 }
 
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+const MAX_REDIRECTS = 10;
+
+/** Adds the cookies a redirect hop set to the Cookie header of the next hop. */
+function withCookies(
+  header: string | undefined,
+  setCookies: readonly string[],
+): string | undefined {
+  const jar = new Map<string, string>();
+  for (const pair of (header ?? '').split(/;\s*/).filter(Boolean)) {
+    const index = pair.indexOf('=');
+    jar.set(pair.slice(0, index), pair.slice(index + 1));
+  }
+  for (const cookie of setCookies) {
+    const [pair = ''] = cookie.split(';');
+    const index = pair.indexOf('=');
+    if (index > 0) {
+      jar.set(pair.slice(0, index).trim(), pair.slice(index + 1).trim());
+    }
+  }
+  return jar.size === 0
+    ? undefined
+    : [...jar].map(([name, value]) => `${name}=${value}`).join('; ');
+}
+
+/**
+ * Serves one browser request through the guarded fetcher. Redirects are followed here, hop by hop
+ * with the allow-list and safety checks applied to every hop — Chromium never sees a 3xx, because
+ * it would follow it itself, outside the guard.
+ */
 async function serve(route: Route, options: SessionOptions, log: SessionLog): Promise<void> {
   const request = route.request();
   let url: URL;
@@ -145,58 +175,79 @@ async function serve(route: Route, options: SessionOptions, log: SessionLog): Pr
     await route.abort('blockedbyclient');
     return;
   }
-  const method = request.method().toUpperCase();
-  if (
-    (url.protocol !== 'http:' && url.protocol !== 'https:') ||
-    !options.isAllowedHost(url.hostname)
-  ) {
-    push(log.blockedRequests, { url: url.href, reason: 'NOT_ALLOWED' });
-    await route.abort('blockedbyclient');
-    return;
-  }
-  if (
-    options.isForbidden?.(url, method) ||
-    (method !== 'GET' && method !== 'HEAD' && method !== 'POST')
-  ) {
+  let method = request.method().toUpperCase();
+  if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
     push(log.blockedRequests, { url: url.href, reason: 'FORBIDDEN' });
     await route.abort('blockedbyclient');
     return;
   }
+  const headers = Object.fromEntries(
+    Object.entries(await request.allHeaders()).filter(
+      ([name]) => !DROPPED_REQUEST_HEADERS.has(name.toLowerCase()) && !name.startsWith(':'),
+    ),
+  );
+  let cookie = headers.cookie;
+  delete headers.cookie;
+  let body = method === 'POST' ? (request.postData() ?? undefined) : undefined;
+  const setCookies: string[] = [];
   try {
-    const headers = Object.fromEntries(
-      Object.entries(await request.allHeaders()).filter(
-        ([name]) => !DROPPED_REQUEST_HEADERS.has(name.toLowerCase()) && !name.startsWith(':'),
-      ),
-    );
-    const body = request.postData();
-    const response = await options.fetcher.fetch(url.href, {
-      method: method as 'GET' | 'HEAD' | 'POST',
-      headers,
-      ...(body !== null && method === 'POST' ? { body } : {}),
-      followRedirects: false,
-      readBody: method !== 'HEAD',
-    });
-    if (response.bodyTruncated) {
-      push(log.failedRequests, {
-        url: url.href,
-        status: response.status,
-        reason: 'Response too large',
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      if (
+        (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+        !options.isAllowedHost(url.hostname)
+      ) {
+        push(log.blockedRequests, { url: url.href, reason: 'NOT_ALLOWED' });
+        await route.abort('blockedbyclient');
+        return;
+      }
+      if (options.isForbidden?.(url, method)) {
+        push(log.blockedRequests, { url: url.href, reason: 'FORBIDDEN' });
+        await route.abort('blockedbyclient');
+        return;
+      }
+      const response = await options.fetcher.fetch(url.href, {
+        method: method as 'GET' | 'HEAD' | 'POST',
+        headers: { ...headers, ...(cookie ? { cookie } : {}) },
+        ...(body !== undefined && method === 'POST' ? { body } : {}),
+        followRedirects: false,
+        readBody: method !== 'HEAD',
       });
-      await route.abort('failed');
+      setCookies.push(...response.setCookies);
+      const location = response.headers.location;
+      if (REDIRECTS.has(response.status) && location) {
+        cookie = withCookies(cookie, response.setCookies);
+        url = new URL(location, url);
+        if (response.status !== 307 && response.status !== 308) {
+          method = method === 'HEAD' ? 'HEAD' : 'GET';
+          body = undefined;
+        }
+        continue;
+      }
+      if (response.bodyTruncated) {
+        push(log.failedRequests, {
+          url: url.href,
+          status: response.status,
+          reason: 'Response too large',
+        });
+        await route.abort('failed');
+        return;
+      }
+      const responseHeaders = Object.fromEntries(
+        Object.entries(response.headers).filter(([name]) => !DROPPED_RESPONSE_HEADERS.has(name)),
+      );
+      if (setCookies.length > 0) {
+        // Playwright splits a newline-joined value into separate Set-Cookie headers.
+        responseHeaders['set-cookie'] = setCookies.join('\n');
+      }
+      await route.fulfill({
+        status: response.status,
+        headers: responseHeaders,
+        body: response.body ?? Buffer.alloc(0),
+      });
       return;
     }
-    const responseHeaders = Object.fromEntries(
-      Object.entries(response.headers).filter(([name]) => !DROPPED_RESPONSE_HEADERS.has(name)),
-    );
-    if (response.setCookies.length > 0) {
-      // Playwright splits a newline-joined value into separate Set-Cookie headers.
-      responseHeaders['set-cookie'] = response.setCookies.join('\n');
-    }
-    await route.fulfill({
-      status: response.status,
-      headers: responseHeaders,
-      body: response.body ?? Buffer.alloc(0),
-    });
+    push(log.failedRequests, { url: url.href, status: null, reason: 'Too many redirects' });
+    await route.abort('failed');
   } catch (error) {
     if (error instanceof FetchBlockedError) {
       push(log.blockedRequests, { url: url.href, reason: 'PRIVATE_ADDRESS' });

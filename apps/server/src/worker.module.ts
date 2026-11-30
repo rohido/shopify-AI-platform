@@ -9,6 +9,7 @@ import { RedisModule } from './common/redis/redis.module.js';
 import { StorageModule } from './common/storage/artifact-storage.js';
 import { BrowserAuditModule } from './modules/browser-audit/browser-audit.module.js';
 import { UiAuditHandler } from './modules/browser-audit/ui-audit.handler.js';
+import { UxAuditHandler } from './modules/browser-audit/ux-audit.handler.js';
 import { DiscoveryHandler } from './modules/discovery/discovery.handler.js';
 import { DiscoveryModule } from './modules/discovery/discovery.module.js';
 import { OrchestratorHandler } from './modules/orchestrator/orchestrator.handler.js';
@@ -57,6 +58,7 @@ export class WorkerModule {
             SecurityAuditHandler,
             CONTENT_AUDIT_HANDLERS,
             UiAuditHandler,
+            UxAuditHandler,
           ],
         },
       ],

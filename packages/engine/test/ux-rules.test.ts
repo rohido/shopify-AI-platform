@@ -1,0 +1,76 @@
+import { describe, expect, it } from 'vitest';
+import { runRules, UX_RULES, type UxResult, uxFacts } from '../src/index.js';
+
+let seq = 0;
+function result(
+  testId: string,
+  status: UxResult['status'],
+  overrides: Partial<UxResult> = {},
+): UxResult {
+  seq += 1;
+  return {
+    id: `res-${seq}`,
+    testRunId: 'run-1',
+    testId,
+    name: testId,
+    viewport: 'desktop',
+    status,
+    preconditions: 'Product page, empty cart',
+    pageUrl: 'https://demo-store.com/products/tee',
+    target: 'button[name="add"]',
+    action: 'Click “Add to cart”',
+    expected: '/cart.js item count rises by 1',
+    actual: status === 'PASSED' ? 'item count 0 → 1' : 'item count 0 → 0',
+    failureReason: status === 'FAILED' ? 'The button responded but the cart did not change' : null,
+    durationMs: 1200,
+    hasScreenshot: true,
+    details: [],
+    ...overrides,
+  };
+}
+
+describe('UX rules', () => {
+  it('turn failed outcomes into issues, errors into information and skip skipped tests', () => {
+    const data = {
+      now: '2026-11-30T10:00:00Z',
+      results: [
+        result('cart.add_to_cart', 'FAILED'),
+        result('search.results', 'PASSED'),
+        result('nav.mobile_menu', 'ERRORED', {
+          failureReason: 'Timeout 20000ms exceeded',
+          viewport: 'mobile',
+        }),
+        result('checkout.reachable', 'SKIPPED'),
+      ],
+    };
+    const outcome = runRules(UX_RULES, data);
+    const findings = outcome.findings.map((f) => ({
+      rule: f.rule.id,
+      key: f.finding.entityKey,
+      severity: f.severity,
+    }));
+    expect(findings).toEqual([
+      { rule: 'ux.nav.mobile_menu', key: 'ux:nav.mobile_menu@mobile', severity: 'INFO' },
+      { rule: 'ux.cart.add_to_cart', key: 'ux:cart.add_to_cart@desktop', severity: 'CRITICAL' },
+    ]);
+    const add = outcome.findings.find((f) => f.rule.id === 'ux.cart.add_to_cart');
+    expect(add?.finding.evidence[0]).toMatchObject({
+      kind: 'ux_test',
+      expected: '/cart.js item count rises by 1',
+      actual: 'item count 0 → 0',
+      failureReason: 'The button responded but the cart did not change',
+    });
+    const status = (id: string) => outcome.executions.find((e) => e.rule.id === id)?.status;
+    expect(status('ux.checkout.reachable')).toBe('NOT_APPLICABLE');
+    expect(status('ux.search.results')).toBe('EXECUTED');
+    expect(uxFacts(data, 9000)).toEqual({
+      kind: 'UX',
+      tests: 4,
+      passed: 1,
+      failed: 1,
+      skipped: 1,
+      errored: 1,
+      durationMs: 9000,
+    });
+  });
+});

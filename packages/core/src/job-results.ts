@@ -217,8 +217,21 @@ export const uiFactsSchema = z.object({
 });
 export type UiFacts = z.infer<typeof uiFactsSchema>;
 
+/** UX Basic run facts (P5-06). */
+export const uxFactsSchema = z.object({
+  kind: z.literal('UX'),
+  tests: count,
+  passed: count,
+  failed: count,
+  skipped: count,
+  errored: count,
+  durationMs: count,
+});
+export type UxFacts = z.infer<typeof uxFactsSchema>;
+
 export const moduleFactsSchema = z.discriminatedUnion('kind', [
   uiFactsSchema,
+  uxFactsSchema,
   seoFactsSchema,
   securityFactsSchema,
   productFactsSchema,

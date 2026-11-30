@@ -317,6 +317,7 @@ model TestRun {
   ruleRuns     RuleExecution[]
   summaries    ModuleSummary[]
   uiCaptures   UiCapture[]
+  uxResults    UxTestResult[]
 
   @@index([organizationId, createdAt(sort: Desc)])
   @@index([projectId, createdAt(sort: Desc)])
@@ -999,4 +1000,38 @@ model VisualBaseline {
 
   @@unique([projectId, pageKey, viewport])
   @@map("visual_baselines")
+}
+
+enum UxTestStatus {
+  PASSED
+  FAILED
+  SKIPPED
+  ERRORED
+}
+
+/// One UX test of an audit with the PRD §4.7 result model (P5-06).
+model UxTestResult {
+  id            String       @id @default(uuid(7)) @db.Uuid
+  testRunId     String       @map("test_run_id") @db.Uuid
+  projectId     String       @map("project_id") @db.Uuid
+  testId        String       @map("test_id")
+  name          String
+  viewport      String
+  status        UxTestStatus
+  preconditions String
+  pageUrl       String?      @map("page_url")
+  target        String?
+  action        String
+  expected      String
+  actual        String
+  failureReason String?      @map("failure_reason")
+  durationMs    Int          @map("duration_ms")
+  screenshotKey String?      @map("screenshot_key")
+  details       String[]
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  testRun TestRun @relation(fields: [testRunId], references: [id], onDelete: Cascade)
+
+  @@unique([testRunId, testId, viewport])
+  @@map("ux_test_results")
 }

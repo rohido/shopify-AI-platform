@@ -12,3 +12,5 @@ export * from './ui/facts.js';
 export { captureKey, isMobile } from './ui/rules.js';
 export * from './ui/sampling.js';
 export * from './ui/types.js';
+export * from './ux/facts.js';
+export * from './ux/types.js';

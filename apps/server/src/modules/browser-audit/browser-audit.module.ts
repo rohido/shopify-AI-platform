@@ -3,12 +3,14 @@ import { CrawlerNetworkModule } from '../../common/crawler/crawler-network.modul
 import { OrchestratorModule } from '../orchestrator/orchestrator.module.js';
 import { RuleEngineModule } from '../rule-engine/rule-engine.module.js';
 import { BrowserPool } from './browser-pool.service.js';
+import { StorefrontSessionService } from './storefront-session.service.js';
 import { UiAuditHandler } from './ui-audit.handler.js';
+import { UxAuditHandler } from './ux-audit.handler.js';
 
-/** Worker side of the browser modules (UI Basic now, UX Basic with P5-06). */
+/** Worker side of the browser modules: UI Basic and UX Basic. */
 @Module({
   imports: [OrchestratorModule, CrawlerNetworkModule, RuleEngineModule],
-  providers: [BrowserPool, UiAuditHandler],
-  exports: [UiAuditHandler],
+  providers: [BrowserPool, StorefrontSessionService, UiAuditHandler, UxAuditHandler],
+  exports: [UiAuditHandler, UxAuditHandler],
 })
 export class BrowserAuditModule {}

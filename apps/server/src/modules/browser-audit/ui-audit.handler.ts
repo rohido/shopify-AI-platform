@@ -6,22 +6,9 @@ import {
   thumbnail,
   toWebp,
 } from '@qa/browser';
-import {
-  auditConfigurationSchema,
-  layoutFactsSchema,
-  QUEUES,
-  resolveAuditConfiguration,
-} from '@qa/core';
-import { CookieJar, createSafeFetcher, siteHostsFor, unlockStorefront } from '@qa/crawler';
-import { sampleTemplates, UI_RULES, type UiAuditInput, type UiCapture, uiFacts } from '@qa/engine';
-import { SHOPIFY_ASSET_HOSTS } from '@qa/shopify';
-import { type Job, UnrecoverableError } from 'bullmq';
-import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
-import {
-  CRAWLER_NETWORK_OPTIONS,
-  type CrawlerNetworkOptions,
-} from '../../common/crawler/crawler-network.module.js';
-import { SecretBoxService } from '../../common/crypto/secret-box.js';
+import { layoutFactsSchema, QUEUES } from '@qa/core';
+import { UI_RULES, type UiAuditInput, type UiCapture, uiFacts } from '@qa/engine';
+import { type Job } from 'bullmq';
 import { toJsonValue } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
@@ -30,10 +17,10 @@ import { type ModuleJobOutcome, ModuleJobRunner } from '../orchestrator/module-j
 import { RuleAuditService } from '../rule-engine/rule-audit.service.js';
 import { BrowserPool } from './browser-pool.service.js';
 import { pageKeyOf } from './page-key.js';
+import { StorefrontSessionService } from './storefront-session.service.js';
 
 /** Contexts rendered in parallel per job (one Chromium, isolated contexts). */
 const CONCURRENCY = 3;
-const MAX_BODY_BYTES = 20 * 1024 * 1024;
 
 export const captureArtifactKey = (
   testRunId: string,
@@ -57,10 +44,8 @@ export class UiAuditHandler implements QueueHandler {
     private readonly runner: ModuleJobRunner,
     private readonly audit: RuleAuditService,
     private readonly browsers: BrowserPool,
-    private readonly secrets: SecretBoxService,
+    private readonly storefront: StorefrontSessionService,
     @Inject(ARTIFACT_STORAGE) private readonly storage: ArtifactStorage,
-    @Inject(APP_CONFIG) private readonly config: AppConfig,
-    @Inject(CRAWLER_NETWORK_OPTIONS) private readonly network: CrawlerNetworkOptions,
   ) {}
 
   handle(job: Job): Promise<void> {
@@ -69,55 +54,11 @@ export class UiAuditHandler implements QueueHandler {
 
   private async evaluate(testRunId: string): Promise<ModuleJobOutcome> {
     const started = performance.now();
-    const run = await this.prisma.testRun.findUnique({
-      where: { id: testRunId },
-      select: {
-        organizationId: true,
-        projectId: true,
-        configuration: true,
-        project: { select: { websiteUrl: true, storefrontPasswordEncrypted: true } },
-      },
-    });
-    if (!run) {
-      throw new UnrecoverableError('Audit not found');
-    }
-    const parsed = auditConfigurationSchema.safeParse(run.configuration);
-    const configuration = parsed.success ? parsed.data : resolveAuditConfiguration();
-    const origin = new URL(run.project.websiteUrl).origin;
-    const pages = await this.prisma.page.findMany({
-      where: {
-        projectId: run.projectId,
-        snapshots: { some: { testRunId } },
-        httpStatus: 200,
-        contentType: { contains: 'html' },
-      },
-      select: { url: true, finalUrl: true, pageType: true, depth: true, title: true },
-    });
-    const sample = sampleTemplates(
-      pages.map((page) => ({ ...page, url: page.finalUrl ?? page.url })),
-      {
-        origin,
-        perPageType: configuration.samplesPerPageType,
-        maxPages: configuration.maxSampledPages,
-      },
-    );
-    const siteHosts = siteHostsFor(origin);
-    const fetcher = createSafeFetcher({
-      userAgent: this.config.crawlerUserAgent,
-      timeoutMs: 20_000,
-      retries: 1,
-      maxBodyBytes: MAX_BODY_BYTES,
-      ...this.network,
-    });
+    const session = await this.storefront.open(testRunId);
     try {
-      const cookies = await this.unlockCookies(
-        fetcher,
-        origin,
-        run.project.storefrontPasswordEncrypted,
-      );
       const browser = await this.browsers.get();
-      const tasks = sample.flatMap((page) =>
-        configuration.viewports.map((viewport, index) => ({
+      const tasks = session.sample.flatMap((page) =>
+        session.configuration.viewports.map((viewport, index) => ({
           page,
           viewport: {
             name: viewport.name ?? `viewport-${index + 1}`,
@@ -138,12 +79,14 @@ export class UiAuditHandler implements QueueHandler {
           const result = await capturePage(browser, {
             url: task.page.url,
             viewport: task.viewport,
-            fetcher,
-            isAllowedHost: (host) => siteHosts.has(host) || SHOPIFY_ASSET_HOSTS.includes(host),
-            userAgent: this.config.crawlerUserAgent,
-            cookies,
+            fetcher: session.fetcher,
+            isAllowedHost: session.isAllowedHost,
+            userAgent: session.userAgent,
+            cookies: session.cookies,
           });
-          captures.push(await this.persist(testRunId, run.projectId, task.page.pageType, result));
+          captures.push(
+            await this.persist(testRunId, session.projectId, task.page.pageType, result),
+          );
         }
       };
       await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tasks.length) }, worker));
@@ -154,9 +97,9 @@ export class UiAuditHandler implements QueueHandler {
       return this.audit.execute({
         context: {
           testRunId,
-          organizationId: run.organizationId,
-          projectId: run.projectId,
-          configuration,
+          organizationId: session.organizationId,
+          projectId: session.projectId,
+          configuration: session.configuration,
         },
         module: 'UI',
         rules: UI_RULES,
@@ -166,28 +109,8 @@ export class UiAuditHandler implements QueueHandler {
         facts: () => uiFacts(input, performance.now() - started),
       });
     } finally {
-      await fetcher.close();
+      await session.close();
     }
-  }
-
-  /** Cookies that get the browser past a storefront password (same unlock as discovery). */
-  private async unlockCookies(
-    fetcher: ReturnType<typeof createSafeFetcher>,
-    origin: string,
-    passwordEncrypted: string | null,
-  ): Promise<{ name: string; value: string; url: string }[]> {
-    if (!passwordEncrypted) {
-      return [];
-    }
-    const jar = new CookieJar();
-    await unlockStorefront(fetcher, origin, this.secrets.decrypt(passwordEncrypted), jar);
-    return (jar.header(`${origin}/`) ?? '')
-      .split(/;\s*/)
-      .filter(Boolean)
-      .map((pair) => {
-        const index = pair.indexOf('=');
-        return { name: pair.slice(0, index), value: pair.slice(index + 1), url: origin };
-      });
   }
 
   /** Stores the screenshot (WebP + thumbnail) and the capture row; idempotent per page × viewport. */

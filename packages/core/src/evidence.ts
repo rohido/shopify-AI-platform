@@ -46,6 +46,24 @@ export type EvidenceItem =
       baselineCaptureId: string;
       /** Changed share of pixels, 0–1. */
       changedRatio: number;
+    }
+  | {
+      /** A UX test with the PRD §4.7 result model: expected vs actual business outcome. */
+      kind: 'ux_test';
+      label: string;
+      testRunId: string;
+      resultId: string;
+      status: 'PASSED' | 'FAILED' | 'SKIPPED' | 'ERRORED';
+      preconditions: string;
+      pageUrl: string | null;
+      target: string | null;
+      action: string;
+      expected: string;
+      actual: string;
+      failureReason: string | null;
+      durationMs: number;
+      hasScreenshot: boolean;
+      details: string[];
     };
 
 /** Lists are capped so evidence stays small; `total` keeps the true count. */

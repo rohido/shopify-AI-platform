@@ -1,0 +1,114 @@
+import type { INestApplicationContext } from '@nestjs/common';
+import { type FixtureShop, startFixtureShop } from '@qa/browser/testing';
+import type { ModuleResultsDto, TestRunDetailDto, UxResultDto } from '@qa/core';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { CRAWLER_NETWORK_OPTIONS } from '../src/common/crawler/crawler-network.module.js';
+import {
+  createTestApp,
+  createTestWorker,
+  resetState,
+  type TestApp,
+  waitFor,
+} from './helpers/test-app.js';
+import { API, createProject, registerUser, type TestUser } from './helpers/users.js';
+
+const SITE = 'ux-store.com';
+
+describe('UX Basic audit (Phase 5)', () => {
+  let t: TestApp;
+  let shop: FixtureShop;
+  let worker: INestApplicationContext;
+  let owner: TestUser;
+  const org = () => ({ 'x-organization-id': owner.orgId });
+
+  beforeAll(async () => {
+    shop = await startFixtureShop({ publicHost: SITE });
+    t = await createTestApp();
+    await resetState(t);
+    owner = await registerUser(t.http, 'Owner');
+    worker = await createTestWorker([
+      [
+        CRAWLER_NETWORK_OPTIONS,
+        { connectOverrides: { [SITE]: { host: '127.0.0.1', port: shop.port } } },
+      ],
+    ]);
+  });
+  afterAll(async () => {
+    await worker?.close();
+    await t?.close();
+    await shop?.close();
+  });
+
+  async function audit(projectId: string): Promise<string> {
+    const started = await owner.agent
+      .post(`${API}/projects/${projectId}/test-runs`)
+      .set(org())
+      .send({ modules: ['UX'], configuration: { includeExternalLinks: false } })
+      .expect(202);
+    await waitFor(
+      async () => {
+        const body = (await owner.agent.get(`${API}/test-runs/${started.body.id}`).set(org()))
+          .body as TestRunDetailDto;
+        return ['COMPLETED', 'PARTIAL', 'FAILED'].includes(body.status) ? body : undefined;
+      },
+      { timeoutMs: 120_000 },
+    );
+    return started.body.id as string;
+  }
+  const results = async (runId: string) =>
+    (await owner.agent.get(`${API}/test-runs/${runId}/ux-results`).set(org()).expect(200))
+      .body as UxResultDto[];
+
+  it('passes the shopping journey on a healthy store and fails broken outcomes', async () => {
+    const project = await createProject(owner, `http://${SITE}`);
+    const healthy = await audit(project.id);
+    const first = await results(healthy);
+    expect(first.map((result) => [result.testId, result.status])).toEqual([
+      ['page.console_errors', 'PASSED'],
+      ['page.failed_requests', 'PASSED'],
+      ['nav.links_resolve', 'PASSED'],
+      ['nav.mobile_menu', 'PASSED'],
+      ['search.results', 'PASSED'],
+      ['cart.add_to_cart', 'PASSED'],
+      ['cart.page_line', 'PASSED'],
+      ['checkout.reachable', 'PASSED'],
+      ['cart.empty_state', 'PASSED'],
+    ]);
+    expect(first.every((result) => result.hasScreenshot)).toBe(true);
+    expect(await t.prisma.issue.count({ where: { projectId: project.id, module: 'UX' } })).toBe(0);
+    const card = (
+      await owner.agent.get(`${API}/test-runs/${healthy}/results/UX`).set(org()).expect(200)
+    ).body as ModuleResultsDto;
+    expect(card.card.state).toBe('SCORED');
+    expect(card.facts[0]).toMatchObject({ kind: 'UX', tests: 9, passed: 9, failed: 0 });
+    expect([...shop.carts.values()].every((items) => items.length === 0)).toBe(true);
+
+    shop.setFaults({ cart: true, mobileMenu: true });
+    try {
+      const broken = await audit(project.id);
+      const second = await results(broken);
+      const add = second.find((result) => result.testId === 'cart.add_to_cart');
+      expect(add).toMatchObject({
+        status: 'FAILED',
+        expected: expect.stringContaining('/cart.js item count rises by 1'),
+        actual: expect.stringContaining('item count 0 → 0'),
+      });
+      const issues = await t.prisma.issue.findMany({
+        where: { projectId: project.id, module: 'UX' },
+        select: { ruleId: true, severity: true, status: true },
+        orderBy: { ruleId: 'asc' },
+      });
+      expect(issues).toEqual([
+        { ruleId: 'ux.cart.add_to_cart', severity: 'CRITICAL', status: 'OPEN' },
+        { ruleId: 'ux.nav.mobile_menu', severity: 'HIGH', status: 'OPEN' },
+      ]);
+      const image = await owner.agent
+        .get(`${API}/test-runs/${broken}/ux-results/${add?.id}/image?organizationId=${owner.orgId}`)
+        .buffer(true)
+        .expect(200);
+      expect(image.headers['content-type']).toBe('image/webp');
+    } finally {
+      shop.setFaults({ cart: false, mobileMenu: false });
+    }
+  });
+});

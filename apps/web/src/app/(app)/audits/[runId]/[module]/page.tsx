@@ -11,6 +11,7 @@ import { ChecksByArea } from '@/components/results/checks-by-area';
 import { ContentDashboard } from '@/components/results/content-dashboard';
 import { SecurityFactsView } from '@/components/results/security-facts';
 import { UiDashboard } from '@/components/results/ui-dashboard';
+import { UxDashboard } from '@/components/results/ux-dashboard';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useModuleResults } from '@/lib/api/results';
 import { MODULE_INFO } from '@/lib/modules';
@@ -21,6 +22,7 @@ const MODULES: Record<string, AuditModule> = {
   security: 'SECURITY',
   content: 'CONTENT',
   ui: 'UI',
+  ux: 'UX',
 };
 
 function Stat({ label, value }: { label: string; value: React.ReactNode }) {
@@ -105,6 +107,8 @@ function ModuleResults({ runId, module }: { runId: string; module: AuditModule }
         <ContentDashboard results={results.data} />
       ) : module === 'UI' ? (
         <UiDashboard results={results.data} />
+      ) : module === 'UX' ? (
+        <UxDashboard results={results.data} />
       ) : (
         <ChecksByArea runId={runId} checks={executions} />
       )}

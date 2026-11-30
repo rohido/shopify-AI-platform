@@ -7,8 +7,10 @@ import {
   compareScreenshots,
   launchBrowser,
   openSession,
+  runUxTests,
   thumbnail,
   toWebp,
+  type UxPlan,
 } from '../src/index.js';
 import { type FixtureShop, startFixtureShop } from '../src/testing/fixture-shop.js';
 
@@ -120,6 +122,15 @@ describe('browser engine', () => {
       { url: 'http://elsewhere.test/', reason: 'NOT_ALLOWED' },
     ]);
 
+    // Redirects are followed inside the guard: same-site hops load, off-site hops are blocked.
+    const about = await capture('/go-about');
+    expect(about.status).toBe(200);
+    expect(about.layout?.overflowing).toEqual([]);
+    const away = await capture('/go-away');
+    expect(away.log.blockedRequests).toEqual([
+      { url: 'http://elsewhere.test/landing', reason: 'NOT_ALLOWED' },
+    ]);
+
     const session = await openSession(browser, {
       viewport: DESKTOP,
       fetcher,
@@ -153,5 +164,86 @@ describe('browser engine', () => {
     const diff = await compareScreenshots(clean.screenshot, other.screenshot);
     expect(diff.changedRatio).toBeGreaterThan(0.001);
     expect(diff.diff.length).toBeGreaterThan(100);
+  });
+});
+
+describe('UX Basic tests', () => {
+  let shop: FixtureShop;
+  let fetcher: SafeFetcher;
+  let browser: Browser;
+  const plan: UxPlan = {
+    origin: `http://${HOST}`,
+    pages: [
+      { url: `http://${HOST}/`, pageType: 'HOME' },
+      { url: `http://${HOST}/products/linen-shirt`, pageType: 'PRODUCT' },
+      { url: `http://${HOST}/collections/all`, pageType: 'COLLECTION' },
+    ],
+    searchTerm: 'linen',
+    desktop: DESKTOP,
+    mobile: MOBILE,
+  };
+  const run = () =>
+    runUxTests(browser, plan, {
+      fetcher,
+      isAllowedHost: (host) => host === HOST,
+      userAgent: 'QA-Test/1.0',
+    });
+
+  beforeAll(async () => {
+    shop = await startFixtureShop({ publicHost: HOST });
+    fetcher = createSafeFetcher({
+      userAgent: 'QA-Test/1.0',
+      retries: 0,
+      connectOverrides: { [HOST]: { host: '127.0.0.1', port: shop.port } },
+    });
+    browser = await launchBrowser();
+  });
+  afterAll(async () => {
+    await browser?.close();
+    await fetcher?.close();
+    await shop?.close();
+  });
+
+  it('verifies the shopping journey by outcome and leaves no cart behind', async () => {
+    const results = await run();
+    const status = Object.fromEntries(results.map((result) => [result.testId, result.status]));
+    expect(status).toEqual({
+      'page.console_errors': 'PASSED',
+      'page.failed_requests': 'PASSED',
+      'nav.links_resolve': 'PASSED',
+      'nav.mobile_menu': 'PASSED',
+      'search.results': 'PASSED',
+      'cart.add_to_cart': 'PASSED',
+      'cart.page_line': 'PASSED',
+      'checkout.reachable': 'PASSED',
+      'cart.empty_state': 'PASSED',
+    });
+    const add = results.find((result) => result.testId === 'cart.add_to_cart');
+    expect(add?.actual).toBe('item count 0 → 1; variants in cart: 41');
+    expect(results.find((result) => result.testId === 'checkout.reachable')?.actual).toMatch(
+      /^Stopped at .*\/checkouts\//,
+    );
+    expect(results.every((result) => result.screenshot !== null)).toBe(true);
+    // Every cart the tests created was emptied again.
+    expect([...shop.carts.values()].every((items) => items.length === 0)).toBe(true);
+  });
+
+  it('fails tests whose business outcome is wrong even when clicks succeed', async () => {
+    shop.setFaults({ cart: true, mobileMenu: true, search: true });
+    try {
+      const results = await run();
+      const by = (id: string) => results.find((result) => result.testId === id);
+      expect(by('cart.add_to_cart')).toMatchObject({
+        status: 'FAILED',
+        failureReason: 'The button responded but the cart did not change',
+      });
+      expect(by('nav.mobile_menu')?.status).toBe('FAILED');
+      expect(by('search.results')?.status).toBe('FAILED');
+      expect(by('cart.page_line')?.status).toBe('SKIPPED');
+      expect(by('checkout.reachable')?.status).toBe('SKIPPED');
+      expect(by('cart.empty_state')?.status).toBe('PASSED');
+    } finally {
+      shop.setFaults({ cart: false, mobileMenu: false, search: false });
+    }
   });
 });

@@ -8,7 +8,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { MODULE_INFO, MODULE_ORDER } from '@/lib/modules';
 
 /** Modules with a dashboard page in this phase. */
-const DASHBOARDS = new Set(['SEO', 'SECURITY', 'CONTENT', 'UI']);
+const DASHBOARDS = new Set(['SEO', 'SECURITY', 'CONTENT', 'UI', 'UX']);
 
 function ModuleCard({ card, runId }: { card: ModuleCardDto; runId: string }) {
   const summary = card.summary;
