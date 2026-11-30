@@ -9,5 +9,6 @@ import { TestRunsService } from './test-runs.service.js';
   imports: [OrganizationsModule, RunProgressModule],
   controllers: [TestRunsController],
   providers: [TestRunsService, OutboxService],
+  exports: [TestRunsService],
 })
 export class TestRunsModule {}

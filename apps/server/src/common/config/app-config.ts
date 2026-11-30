@@ -36,6 +36,11 @@ const envSchema = z.object({
   SHOPIFY_INSECURE_HTTP: z.stringbool().default(false),
   /** Optional Chromium/Chrome binary for browser checks (default: Playwright's headless shell). */
   BROWSER_EXECUTABLE_PATH: z.string().min(1).optional(),
+  /** `file` writes emails to MAIL_DIR (development); `ses` sends through Amazon SES. */
+  MAIL_DRIVER: z.enum(['file', 'ses']).default('file'),
+  MAIL_FROM: z.string().min(3).default('QA Intelligence <no-reply@qa-intelligence.local>'),
+  MAIL_DIR: z.string().min(1).default('.data/mail'),
+  SES_REGION: z.string().min(1).optional(),
 });
 
 export interface AppConfig {
@@ -59,6 +64,7 @@ export interface AppConfig {
   shopifyApp: { clientId: string; clientSecret: string } | null;
   shopifyInsecureHttp: boolean;
   browserExecutablePath: string | null;
+  mail: { driver: 'file' | 'ses'; from: string; dir: string; sesRegion: string | null };
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -136,6 +142,12 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       env.NODE_ENV === 'production',
     ),
     browserExecutablePath: env.BROWSER_EXECUTABLE_PATH ?? null,
+    mail: {
+      driver: env.MAIL_DRIVER,
+      from: env.MAIL_FROM,
+      dir: env.MAIL_DIR,
+      sesRegion: env.SES_REGION ?? null,
+    },
   };
 }
 

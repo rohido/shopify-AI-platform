@@ -5,7 +5,8 @@ import { Trash2Icon } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/common/page-header';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
-import { AddMemberDialog } from '@/components/members/add-member-dialog';
+import { InviteMemberDialog } from '@/components/members/invite-member-dialog';
+import { PendingInvitations } from '@/components/members/pending-invitations';
 import { ROLE_ITEMS } from '@/components/members/roles';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -141,7 +142,7 @@ export default function SettingsPage() {
               Owners and admins manage access. Viewers can see everything but change nothing.
             </CardDescription>
           </div>
-          {can('ADMIN') ? <AddMemberDialog /> : null}
+          {can('ADMIN') ? <InviteMemberDialog /> : null}
         </CardHeader>
         <CardContent className="overflow-x-auto">
           {members.isPending ? (
@@ -177,6 +178,8 @@ export default function SettingsPage() {
           )}
         </CardContent>
       </Card>
+
+      {can('ADMIN') ? <PendingInvitations /> : null}
     </>
   );
 }

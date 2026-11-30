@@ -7,6 +7,7 @@ import { ApiExceptionFilter } from './common/errors/api-exception.filter.js';
 import { createValidationPipe } from './common/errors/validation.js';
 import { OriginGuard } from './common/http/origin.guard.js';
 import { LoggingModule } from './common/logging/logging.module.js';
+import { MailModule } from './common/mail/mail.module.js';
 import { PrismaModule } from './common/prisma/prisma.module.js';
 import { QueueModule } from './common/queue/queue.module.js';
 import { RedisModule } from './common/redis/redis.module.js';
@@ -14,7 +15,9 @@ import { StorageModule } from './common/storage/artifact-storage.js';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { SessionGuard } from './modules/auth/session.guard.js';
+import { AutomationModule } from './modules/automation/automation.controller.js';
 import { HealthModule } from './modules/health/health.controller.js';
+import { InvitationsModule } from './modules/invitations/invitations.module.js';
 import { IssuesModule } from './modules/issues/issues.module.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
 import { PagesModule } from './modules/pages/pages.controller.js';
@@ -39,6 +42,7 @@ export class AppModule {
         QueueModule,
         CryptoModule,
         StorageModule,
+        MailModule,
         AuditLogsModule,
         HealthModule,
         AuthModule,
@@ -51,6 +55,8 @@ export class AppModule {
         StoreModule,
         RulesModule,
         ReportsModule,
+        AutomationModule,
+        InvitationsModule,
       ],
       providers: [
         { provide: APP_FILTER, useClass: ApiExceptionFilter },

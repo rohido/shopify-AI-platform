@@ -117,5 +117,9 @@ export type ReportJobPayload = z.infer<typeof reportJobPayloadSchema>;
 export const scheduleJobPayloadSchema = z.object({ projectId: z.uuid() });
 export type ScheduleJobPayload = z.infer<typeof scheduleJobPayloadSchema>;
 
-export const notificationJobPayloadSchema = z.object({ testRunId: z.uuid() });
+export const notificationJobPayloadSchema = z.object({
+  testRunId: z.uuid(),
+  /** Emails an earlier attempt of this job already sent; a retry must not send them again. */
+  sent: z.array(z.enum(['AUDIT_COMPLETED', 'NEW_CRITICAL_ISSUES'])).default([]),
+});
 export type NotificationJobPayload = z.infer<typeof notificationJobPayloadSchema>;

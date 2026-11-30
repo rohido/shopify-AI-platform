@@ -22,6 +22,7 @@ export const testRunSelect = {
   completedAt: true,
   cancelledAt: true,
   summary: true,
+  trigger: true,
   project: { select: { name: true } },
   triggeredBy: { select: { id: true, name: true, email: true } },
 } as const satisfies Prisma.TestRunSelect;
@@ -64,6 +65,7 @@ export function toTestRunDto(row: TestRunRow): TestRunDto {
     status: row.status,
     modules: row.modules,
     configuration: parseRunConfiguration(row.configuration),
+    trigger: row.trigger,
     triggeredBy: row.triggeredBy,
     errorMessage: row.errorMessage,
     createdAt: row.createdAt.toISOString(),

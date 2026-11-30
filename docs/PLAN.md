@@ -11,13 +11,13 @@
 
 ## Now
 
-|                     |                                                                                                       |
-| ------------------- | ----------------------------------------------------------------------------------------------------- |
-| **Current phase**   | Phase 6 — Reports, history, schedules, notifications                                                  |
-| **Status**          | 🟡 In progress — P6-01…P6-04, P6-06, P6-08 done (comparison, reports + PDF, CSV exports, share links) |
-| **Next action**     | P6-05 schedules + email notifications → P6-07 invitations                                             |
-| **Last updated**    | 2026-11-30                                                                                            |
-| **Blocked on user** | Shopify Partner account + dev stores, and benchmark store access, for the acceptance items only.      |
+|                     |                                                                                                                       |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------- |
+| **Current phase**   | Phase 7 — SEO Advanced + Performance                                                                                  |
+| **Status**          | ⬜ Not started — Phase 6 complete (SES delivery acceptance waits for the AWS account)                                 |
+| **Next action**     | P7-01 structured data (JSON-LD + microdata, cross-checked with Admin data)                                            |
+| **Last updated**    | 2026-11-30                                                                                                            |
+| **Blocked on user** | Shopify Partner account + dev stores, benchmark store access and an AWS account (SES), for the acceptance items only. |
 
 ## Phase status
 
@@ -31,7 +31,7 @@ Legend: ⬜ not started · 🟡 in progress · ✅ done · ⏸ blocked
 | 3   | Shopify integration & store data sync                                                 | Platform | ✅     |
 | 4   | Content & Store Data Basic (products, inventory, tax, collections, blogs, media)      | Basic    | ✅     |
 | 5   | Browser engine + UI Basic + UX Basic                                                  | Basic    | ✅     |
-| 6   | Reports, history, schedules, notifications                                            | Basic    | 🟡     |
+| 6   | Reports, history, schedules, notifications                                            | Basic    | ✅     |
 | 7   | SEO Advanced + Performance (structured data, Shopify SEO, CWV)                        | Advanced | ⬜     |
 | 8   | Content Advanced — storefront↔admin reconciliation, content graph, media intelligence | Advanced | ⬜     |
 | 9   | UX Advanced — full ecommerce journeys, accessibility                                  | Advanced | ⬜     |
@@ -339,10 +339,11 @@ is decided from cart state; 15 sampled pages × 3 viewports finish in < 6 min on
 - [x] P6-02 Executive report (store overview, audit date, scores, critical/high findings, top recommendations ranked by impact, comparison with previous audit) + five module reports
 - [x] P6-03 PDF export via the browser engine printing a server-rendered report page (no extra PDF library)
 - [x] P6-04 CSV exports for every table (streamed)
-- [ ] P6-05 Scheduled audits (weekly/monthly per project, BullMQ job schedulers) + email notifications (AWS SES) on completion and on new critical issues
+- [x] P6-05 Scheduled audits (weekly/monthly per project, BullMQ job schedulers) + email notifications (AWS SES) on completion and on new critical issues
 - [x] P6-06 Read-only share links (signed, expiring, revocable)
-- [ ] P6-07 Email invitations to organizations (token-based)
+- [x] P6-07 Email invitations to organizations (token-based)
 - [x] P6-08 Rule settings per project: catalogue of every rule (from `ruleCatalog()`), enable/disable, severity, thresholds (rule option schemas), with write-time validation of `configuration.rules` against each rule's schema
+- [ ] P6-09 ⏸ Acceptance with Amazon SES (needs the AWS account + verified sending domain, Phase 13 inputs): a scheduled audit emails its summary and an invitation arrives through SES (verified locally with the file mail driver and a fake SES client)
 
 ### UI — what to check
 
@@ -421,7 +422,7 @@ fixtures; scheduled audit runs unattended and emails the summary.
 - [ ] P13-07 Slim the server runtime image (772 MB today): pnpm resolves `@prisma/client`'s optional peer `prisma` to the CLI, pulling ~250 MB of dev-only packages (Prisma Studio/React, Effect, PGlite, TS native) into `deploy --prod`. Smaller images = faster Fargate starts and less NAT/ECR transfer cost
 - [ ] P13-08 First CI run on GitHub once a remote exists (workflow verified locally: `biome ci` + `turbo run typecheck test build` with CI env vars and no `.env`)
 - [ ] P13-09 S3 artifact storage driver (same `ArtifactStorage` interface as the fs driver) + S3 lifecycle rules for snapshots/screenshots
-- UI: plan & usage page, billing, team invites, audit log viewer, admin queue dashboard.
+- UI: plan & usage page, billing, audit log viewer, admin queue dashboard (team invites shipped in P6-07).
 
 ---
 
@@ -429,6 +430,8 @@ fixtures; scheduled audit runs unattended and emails the summary.
 
 Newest first. One line per meaningful step: date · phase/item · what changed · verification.
 
+- 2026-11-30 · **Phase 6 complete** (P6-09 SES acceptance waits for the AWS account) · Next: Phase 7 · D-030.
+- 2026-11-30 · **P6-05, P6-07** · Scheduled audits: weekly/monthly at a UTC hour per project, mirrored into BullMQ job schedulers (survive restarts, fire unattended), runs created like a member's with `trigger = SCHEDULE` (shown in audit lists and pages), overlapping slots skipped with a note, schedules of archived/deleted projects remove themselves. Email: file (dev) and SES v2 drivers, every attempt logged in `email_messages`, escaped templates with text parts; per-project notifications (completion summary with scores and new/fixed counts, alert on new critical issues; up to 20 recipients) queued once per finished audit and retry-safe. Invitations: 256-bit single-use token (hash stored), 7-day expiry, bound to the invited email, re-invite replaces, revocable, public preview with generic 404; invite page with sign-in/sign-up round trip (`next` carried between auth pages). UI: schedule + notification cards on project Settings, Invite member dialog + pending invitations on org Settings. Verified: integration tests (scheduler sync save/change/pause/remove, firing creates a run, skip while running, deleted project cleans up, real SEO audit → completion email on disk, critical alert only for new issues, retry sends nothing twice, invitation lifecycle incl. wrong account 403 / expired 410 / reuse 404, RBAC, cross-tenant), unit tests (templates, SES transport, mail log, cron), web E2E 5/5 against the live stack (schedule + notifications UI, invite → sign up from the link → join), `pnpm check` green.
 - 2026-11-30 · **P6-02, P6-03, P6-06** · One server-side report renderer (self-contained, script-free, fully escaped HTML) for the executive report (scores, severity counts, comparison with the previous audit, critical/high findings, top recommendations ranked by Σ severity weight × confidence, module summaries) and five module reports (key metrics, issue groups with up to 25 affected records each, checks); PDFs printed by Chromium in the worker (JavaScript off, every request refused, page numbers) and stored as artifacts; in-app preview (sandboxed iframe, CSP `default-src 'none'`, same-origin framing only); read-only share links (256-bit token, hash stored, expiry 1–90 days, revocable, view count, generic 404, `noindex`, no framing). Reports center page (generate/download PDFs, create/revoke links, live preview). Verified: report HTML unit tests (escaping), integration test — PDF of a 200-page/600-issue audit well under 60 s, share link lifecycle, RBAC/tenancy; `pnpm check` green.
 - 2026-11-30 · **P6-01, P6-04, P6-08** · Comparison of any two audits of a project (score deltas, issues new / fixed / reopened / unchanged across intermediate audits via occurrences + status history, severity counts, store snapshot changes from content facts) with a Compare page; streamed CSV exports for pages, audits, module checks, UI captures and UX tests (issues and store data already existed) and export buttons on every table; P6-08 was delivered as P4-01. Verified: history integration test (three audits, pairwise and skip-one comparisons), exports, `pnpm check` green.
 - 2026-11-30 · **Phase 5 complete** (P5-10 benchmark-store acceptance pending) · Next: Phase 6 · D-029. P5-09: web E2E smoke suite (`pnpm --filter @qa/web e2e`) against the live stack — register → project → audit with live completion, viewer can't start audits, 390 px without overflow on dashboard/project/audit/issues, dark mode — 3/3 passed. Performance on the local fixture: UI audit 10 pages × 3 viewports in 13 s, UX journey (9 tests) in 13 s on one worker.

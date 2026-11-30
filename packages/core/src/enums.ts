@@ -188,6 +188,10 @@ export type ReportStatus = (typeof REPORT_STATUSES)[number];
 export const SCHEDULE_FREQUENCIES = ['WEEKLY', 'MONTHLY'] as const;
 export type ScheduleFrequency = (typeof SCHEDULE_FREQUENCIES)[number];
 
+/** Who started an audit: a person, or the project's schedule. */
+export const RUN_TRIGGERS = ['MANUAL', 'SCHEDULE'] as const;
+export type RunTrigger = (typeof RUN_TRIGGERS)[number];
+
 export const UX_TEST_STATUSES = ['PASSED', 'FAILED', 'SKIPPED', 'ERRORED'] as const;
 export type UxTestStatus = (typeof UX_TEST_STATUSES)[number];
 

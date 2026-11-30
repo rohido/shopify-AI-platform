@@ -13,6 +13,8 @@ import { useParams, useRouter } from 'next/navigation';
 import { Controller, useForm } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
+import { NotificationsCard } from '@/components/automation/notifications-card';
+import { ScheduleCard } from '@/components/automation/schedule-card';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { TextField } from '@/components/common/text-field';
 import { StorefrontPasswordCard, VerificationCard } from '@/components/projects/access-cards';
@@ -287,6 +289,13 @@ export default function ProjectSettingsPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <VerificationCard projectId={project.data.id} editable={can('MEMBER')} />
         <StorefrontPasswordCard project={project.data} editable={can('MEMBER')} />
+      </div>
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        <ScheduleCard
+          projectId={project.data.id}
+          editable={can('MEMBER') && project.data.status === 'ACTIVE'}
+        />
+        <NotificationsCard projectId={project.data.id} editable={can('MEMBER')} />
       </div>
       {can('ADMIN') ? <DangerZone project={project.data} /> : null}
     </div>

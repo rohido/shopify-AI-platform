@@ -1,8 +1,8 @@
 'use client';
 
 import { zodResolver } from '@hookform/resolvers/zod';
-import { type AddMemberInput, addMemberSchema } from '@qa/core';
-import { UserPlusIcon } from 'lucide-react';
+import { type CreateInvitationInput, createInvitationSchema } from '@qa/core';
+import { MailPlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -27,26 +27,26 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
-import { useAddMember } from '@/lib/api/organizations';
+import { useCreateInvitation } from '@/lib/api/invitations';
 import { applyServerErrors } from '@/lib/forms';
-import { useActiveOrg } from '@/lib/org-context';
 import { ROLE_ITEMS } from './roles';
 
-export function AddMemberDialog() {
+/** Owners are made by promotion, never by invitation. */
+const INVITABLE_ROLES = ROLE_ITEMS.filter((item) => item.value !== 'OWNER');
+
+export function InviteMemberDialog() {
   const [open, setOpen] = useState(false);
-  const { can } = useActiveOrg();
-  const add = useAddMember();
-  const form = useForm<z.input<typeof addMemberSchema>, unknown, AddMemberInput>({
-    resolver: zodResolver(addMemberSchema),
+  const invite = useCreateInvitation();
+  const form = useForm<z.input<typeof createInvitationSchema>, unknown, CreateInvitationInput>({
+    resolver: zodResolver(createInvitationSchema),
     defaultValues: { email: '', role: 'MEMBER' },
   });
   const { errors, isSubmitting } = form.formState;
-  const assignable = ROLE_ITEMS.filter((item) => item.value !== 'OWNER' || can('OWNER'));
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
-      const member = await add.mutateAsync(values);
-      toast.success(`${member.name} added as ${member.role.toLowerCase()}`);
+      const invitation = await invite.mutateAsync(values);
+      toast.success(`Invitation sent to ${invitation.email}`);
       form.reset();
       setOpen(false);
     } catch (error) {
@@ -62,17 +62,18 @@ export function AddMemberDialog() {
       <DialogTrigger
         render={
           <Button>
-            <UserPlusIcon data-icon="inline-start" />
-            Add member
+            <MailPlusIcon data-icon="inline-start" />
+            Invite member
           </Button>
         }
       />
       <DialogContent>
         <form onSubmit={(event) => void onSubmit(event)} noValidate className="grid gap-5">
           <DialogHeader>
-            <DialogTitle>Add a member</DialogTitle>
+            <DialogTitle>Invite a member</DialogTitle>
             <DialogDescription>
-              They need an account already. Email invitations arrive in Phase 6.
+              We email a link valid for 7 days. They join after signing in or creating an account
+              with this address.
             </DialogDescription>
           </DialogHeader>
           <FieldGroup>
@@ -90,15 +91,15 @@ export function AddMemberDialog() {
                 <Field>
                   <FieldLabel>Role</FieldLabel>
                   <Select
-                    items={assignable}
+                    items={INVITABLE_ROLES}
                     value={field.value ?? 'MEMBER'}
                     onValueChange={(value) => value && field.onChange(value)}
                   >
-                    <SelectTrigger className="w-full">
+                    <SelectTrigger className="w-full" aria-label="Role">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {assignable.map((item) => (
+                      {INVITABLE_ROLES.map((item) => (
                         <SelectItem key={item.value} value={item.value}>
                           {item.label} — {item.description}
                         </SelectItem>
@@ -115,7 +116,7 @@ export function AddMemberDialog() {
             </Button>
             <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? <Spinner data-icon="inline-start" /> : null}
-              Add member
+              Send invitation
             </Button>
           </DialogFooter>
         </form>

@@ -1,4 +1,5 @@
 import type { AuditModule, ModuleFacts, Severity } from '@qa/core';
+import { esc } from '../../common/html/escape.js';
 import type { ReportFinding, ReportModel } from './report-model.service.js';
 
 /**
@@ -22,23 +23,15 @@ const SEVERITY_LABEL: Record<Severity, string> = {
   INFO: 'Info',
 };
 
-const ESCAPES: Record<string, string> = {
-  '&': '&amp;',
-  '<': '&lt;',
-  '>': '&gt;',
-  '"': '&quot;',
-  "'": '&#39;',
-};
-export const esc = (value: unknown): string =>
-  String(value ?? '').replace(/[&<>"']/g, (char) => ESCAPES[char] ?? char);
+export { esc };
 
 const date = (iso: string | null) =>
   iso
-    ? new Date(iso).toLocaleString('en-GB', {
+    ? `${new Date(iso).toLocaleString('en-GB', {
         dateStyle: 'medium',
         timeStyle: 'short',
         timeZone: 'UTC',
-      }) + ' UTC'
+      })} UTC`
     : '—';
 const scoreClass = (score: number | null) =>
   score === null ? 'none' : score >= 90 ? 'good' : score >= 70 ? 'fair' : 'poor';

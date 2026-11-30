@@ -25,7 +25,8 @@ function readStoredOrgId(): string | null {
   }
 }
 
-function storeOrgId(orgId: string): void {
+/** Makes `orgId` the active organization, also on the next load (e.g. right after joining it). */
+export function rememberActiveOrganization(orgId: string): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, orgId);
   } catch {
@@ -47,7 +48,7 @@ export function OrgProvider({
     organizations.find((org) => org.id === selectedId) ?? (organizations[0] as OrganizationDto);
 
   const switchOrganization = useCallback((orgId: string) => {
-    storeOrgId(orgId);
+    rememberActiveOrganization(orgId);
     setSelectedId(orgId);
   }, []);
 

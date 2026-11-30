@@ -1,7 +1,6 @@
 'use client';
 
 import type {
-  AddMemberInput,
   CreateOrganizationInput,
   MemberDto,
   OrganizationDto,
@@ -26,16 +25,6 @@ export function useMembers() {
   return useQuery({
     queryKey: queryKeys.members(orgId),
     queryFn: ({ signal }) => api<MemberDto[]>(`/organizations/${orgId}/members`, { signal }),
-  });
-}
-
-export function useAddMember() {
-  const { orgId } = useActiveOrg();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (input: AddMemberInput) =>
-      api<MemberDto>(`/organizations/${orgId}/members`, { method: 'POST', body: input }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.members(orgId) }),
   });
 }
 

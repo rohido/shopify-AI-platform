@@ -1,0 +1,72 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { QUEUES, scheduleJobPayloadSchema } from '@qa/core';
+import type { Job } from 'bullmq';
+import { AppError } from '../../common/errors/app-error.js';
+import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { QueueService } from '../../common/queue/queue.service.js';
+import type { QueueHandler } from '../../worker/queue-handler.js';
+import { TestRunsService } from '../test-runs/test-runs.service.js';
+import { schedulerId } from './automation.service.js';
+
+/**
+ * Fires a scheduled audit (P6-05): creates the run exactly like a member would (outbox, one
+ * active run per project). Schedules of archived or deleted projects remove themselves.
+ */
+@Injectable()
+export class ScheduleHandler implements QueueHandler {
+  readonly queue = QUEUES.schedules;
+  private readonly logger = new Logger(ScheduleHandler.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly queues: QueueService,
+    private readonly testRuns: TestRunsService,
+  ) {}
+
+  async handle(job: Job): Promise<void> {
+    const { projectId } = scheduleJobPayloadSchema.parse(job.data);
+    const schedule = await this.prisma.auditSchedule.findUnique({
+      where: { projectId },
+      select: {
+        organizationId: true,
+        modules: true,
+        enabled: true,
+        project: { select: { status: true, deletedAt: true } },
+      },
+    });
+    if (!schedule?.enabled || schedule.project.deletedAt || schedule.project.status !== 'ACTIVE') {
+      await this.queues.get(QUEUES.schedules).removeJobScheduler(schedulerId(projectId));
+      return;
+    }
+    try {
+      const run = await this.testRuns.create(
+        { organizationId: schedule.organizationId, role: 'OWNER' },
+        null,
+        projectId,
+        { modules: schedule.modules, configuration: {} },
+        'SCHEDULE',
+      );
+      await this.prisma.auditSchedule.update({
+        where: { projectId },
+        data: { lastRunAt: new Date(), lastRunId: run.id, lastError: null },
+      });
+    } catch (error) {
+      if (error instanceof AppError && error.errorCode === 'RUN_ALREADY_ACTIVE') {
+        // Not a failure worth retrying: the next slot will run.
+        await this.prisma.auditSchedule.update({
+          where: { projectId },
+          data: { lastRunAt: new Date(), lastError: 'Skipped: an audit was already running' },
+        });
+        return;
+      }
+      this.logger.warn({ err: error, projectId }, 'Scheduled audit failed to start');
+      await this.prisma.auditSchedule.update({
+        where: { projectId },
+        data: {
+          lastError: error instanceof Error ? error.message.slice(0, 300) : 'Failed to start',
+        },
+      });
+      throw error;
+    }
+  }
+}

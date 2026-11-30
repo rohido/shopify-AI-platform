@@ -299,6 +299,7 @@ model TestRun {
   organizationId String        @map("organization_id") @db.Uuid
   projectId      String        @map("project_id") @db.Uuid
   status         TestRunStatus @default(PENDING)
+  trigger        RunTrigger    @default(MANUAL)
   triggeredById  String?       @map("triggered_by") @db.Uuid
   modules        AuditModule[]
   /// Fully resolved AuditConfiguration used by this run.
@@ -631,6 +632,11 @@ enum SyncRunStatus {
   RUNNING
   COMPLETED
   FAILED
+}
+
+enum RunTrigger {
+  MANUAL
+  SCHEDULE
 }
 
 enum SyncTrigger {

@@ -23,6 +23,7 @@ function requireEnv(name: string): string {
 /** Fixed key for tests only. */
 const TEST_ENCRYPTION_KEY = Buffer.alloc(32, 7).toString('base64');
 export const TEST_ARTIFACTS_DIR = path.join(tmpdir(), 'qa-intel-test-artifacts');
+export const TEST_MAIL_DIR = path.join(tmpdir(), 'qa-intel-test-mail');
 
 export function testConfig(overrides: Record<string, string> = {}): AppConfig {
   return loadAppConfig({
@@ -36,6 +37,8 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
     WORKER_CONCURRENCY: '4',
     ENCRYPTION_KEY: TEST_ENCRYPTION_KEY,
     ARTIFACTS_DIR: TEST_ARTIFACTS_DIR,
+    MAIL_DRIVER: 'file',
+    MAIL_DIR: TEST_MAIL_DIR,
     // The mock Shopify in tests speaks plain HTTP (refused in production).
     SHOPIFY_INSECURE_HTTP: 'true',
     ...overrides,

@@ -87,7 +87,7 @@ function LoginForm() {
       <CardFooter className="justify-center text-sm text-muted-foreground">
         New here?&nbsp;
         <Link
-          href="/register"
+          href={next === '/dashboard' ? '/register' : `/register?next=${encodeURIComponent(next)}`}
           className="font-medium text-foreground underline-offset-4 hover:underline"
         >
           Create an account

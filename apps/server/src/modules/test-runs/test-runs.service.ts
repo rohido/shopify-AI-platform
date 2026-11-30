@@ -6,6 +6,7 @@ import {
   type ListTestRunsQuery,
   OUTBOX_EVENTS,
   type Paginated,
+  type RunTrigger,
   resolveAuditConfiguration,
   TERMINAL_RUN_STATUSES,
   type TestRunDetailDto,
@@ -55,6 +56,7 @@ export class TestRunsService {
     actorUserId: string | null,
     projectId: string,
     input: CreateTestRunInput,
+    trigger: RunTrigger = 'MANUAL',
   ): Promise<CreatedResponse> {
     const run = await this.prisma.$transaction(async (tx) => {
       const [project] = await tx.$queryRaw<LockedProject[]>`
@@ -87,6 +89,7 @@ export class TestRunsService {
         data: {
           organizationId: org.organizationId,
           projectId,
+          trigger,
           triggeredById: actorUserId,
           modules: input.modules,
           configuration: toJsonObject(configuration),
@@ -102,7 +105,7 @@ export class TestRunsService {
       actorUserId,
       resourceType: 'test_run',
       resourceId: run.id,
-      metadata: { projectId, modules: input.modules },
+      metadata: { projectId, modules: input.modules, trigger },
     });
     return { id: run.id };
   }
@@ -132,6 +135,7 @@ export class TestRunsService {
             startedAt: true,
             completedAt: true,
             summaries: { select: { module: true, score: true } },
+            trigger: true,
             triggeredBy: { select: { email: true } },
           },
         }),
@@ -152,7 +156,7 @@ export class TestRunsService {
           score('UX'),
           run.startedAt,
           run.completedAt,
-          run.triggeredBy?.email ?? 'schedule',
+          run.trigger === 'SCHEDULE' ? 'schedule' : (run.triggeredBy?.email ?? ''),
         ];
       }
     }

@@ -12,6 +12,7 @@ import {
   PROJECT_STATUSES,
   REPORT_SCOPES,
   REPORT_STATUSES,
+  RUN_TRIGGERS,
   SCHEDULE_FREQUENCIES,
   STORE_CONNECTION_MODES,
   STORE_CONNECTION_STATUSES,
@@ -38,6 +39,7 @@ import {
   ProjectStatus,
   ReportScope,
   ReportStatus,
+  RunTrigger,
   ScheduleFrequency,
   StoreConnectionMode,
   StoreConnectionStatus,
@@ -74,6 +76,7 @@ describe('enum parity between Prisma and @qa/core', () => {
     ['ReportScope', ReportScope, REPORT_SCOPES],
     ['ReportStatus', ReportStatus, REPORT_STATUSES],
     ['ScheduleFrequency', ScheduleFrequency, SCHEDULE_FREQUENCIES],
+    ['RunTrigger', RunTrigger, RUN_TRIGGERS],
     ['UxTestStatus', UxTestStatus, UX_TEST_STATUSES],
     ['EmailStatus', EmailStatus, EMAIL_STATUSES],
   ])('%s', (_name, prismaEnum, coreValues) => {

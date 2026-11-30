@@ -16,6 +16,7 @@ import type {
   ReportStatus,
   RuleExecutionStatus,
   RuleScope,
+  RunTrigger,
   ScheduleFrequency,
   Severity,
   StoreConnectionMode,
@@ -218,6 +219,7 @@ export interface TestRunDto {
   status: TestRunStatus;
   modules: AuditModule[];
   configuration: AuditConfiguration;
+  trigger: RunTrigger;
   triggeredBy: UserDto | null;
   errorMessage: string | null;
   createdAt: string;
@@ -687,6 +689,11 @@ export interface AuditScheduleDto {
   lastRunAt: string | null;
   lastRunId: string | null;
   lastError: string | null;
+}
+
+/** GET /projects/:id/schedule: `schedule` stays null until one is created. */
+export interface ProjectScheduleDto {
+  schedule: AuditScheduleDto | null;
 }
 
 export interface NotificationSettingsDto {

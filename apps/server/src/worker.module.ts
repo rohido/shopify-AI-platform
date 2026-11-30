@@ -3,15 +3,21 @@ import type { AppConfig } from './common/config/app-config.js';
 import { ConfigModule } from './common/config/config.module.js';
 import { CryptoModule } from './common/crypto/secret-box.js';
 import { LoggingModule } from './common/logging/logging.module.js';
+import { MailModule } from './common/mail/mail.module.js';
 import { PrismaModule } from './common/prisma/prisma.module.js';
 import { QueueModule } from './common/queue/queue.module.js';
 import { RedisModule } from './common/redis/redis.module.js';
 import { StorageModule } from './common/storage/artifact-storage.js';
+import { AuditLogsModule } from './modules/audit-logs/audit-logs.module.js';
+import { ScheduleHandler } from './modules/automation/schedule.handler.js';
+import { SchedulesWorkerModule } from './modules/automation/schedules-worker.module.js';
 import { BrowserAuditModule } from './modules/browser-audit/browser-audit.module.js';
 import { UiAuditHandler } from './modules/browser-audit/ui-audit.handler.js';
 import { UxAuditHandler } from './modules/browser-audit/ux-audit.handler.js';
 import { DiscoveryHandler } from './modules/discovery/discovery.handler.js';
 import { DiscoveryModule } from './modules/discovery/discovery.module.js';
+import { NotificationHandler } from './modules/notifications/notification.handler.js';
+import { NotificationsWorkerModule } from './modules/notifications/notifications-worker.module.js';
 import { OrchestratorHandler } from './modules/orchestrator/orchestrator.handler.js';
 import { OrchestratorModule } from './modules/orchestrator/orchestrator.module.js';
 import { OutboxDispatcher } from './modules/outbox/outbox-dispatcher.service.js';
@@ -40,12 +46,16 @@ export class WorkerModule {
         QueueModule,
         CryptoModule,
         StorageModule,
+        AuditLogsModule,
         OrchestratorModule,
         DiscoveryModule,
         RuleEngineModule,
         StoreSyncModule,
         BrowserAuditModule,
         ReportsWorkerModule,
+        MailModule,
+        NotificationsWorkerModule,
+        SchedulesWorkerModule,
       ],
       providers: [
         OutboxDispatcher,
@@ -63,6 +73,8 @@ export class WorkerModule {
             UiAuditHandler,
             UxAuditHandler,
             ReportHandler,
+            NotificationHandler,
+            ScheduleHandler,
           ],
         },
       ],

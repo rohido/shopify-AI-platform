@@ -403,3 +403,27 @@ P3-01 re-check of D-005 against Shopify's current docs. What changed and what we
   checkout/payment never loaded, carts emptied afterwards, one test at a time per store.
 - **E2E smoke suite** for the web app runs against a live local stack (`pnpm --filter @qa/web
   e2e`), outside `pnpm check`, reusing the engine's headless shell.
+
+### D-030 · Schedules, email and invitations (Phase 6) · 2026-11-30
+
+- **Schedules live in BullMQ.** A project's schedule (weekly on a weekday or monthly on day 1–28,
+  at a full hour, UTC) is stored in `audit_schedules` and mirrored into a BullMQ job scheduler
+  (`schedule__<projectId>`), so audits fire with nobody signed in and survive restarts. A firing
+  creates the run through `TestRunsService.create` like a member would (outbox, one active run per
+  project) with `trigger = SCHEDULE`; a slot that finds an audit running is skipped and noted in
+  `lastError`, and schedules of archived or deleted projects remove themselves on their next firing.
+- **Email has two drivers behind one interface:** `file` (development and tests; each message is
+  written to `MAIL_DIR`) and Amazon SES v2 (production; standard AWS credential chain). Every
+  attempt is logged in `email_messages`; failures are rethrown so queue jobs retry them. Templates
+  are inline-styled HTML with a text part, every value escaped, subjects forced onto one line.
+- **Notifications are a job per finished audit,** queued by the orchestrator when a run reaches
+  COMPLETED/PARTIAL/FAILED (job id per run). A completion summary and a new-critical-issues alert
+  are configured per project; recipients are any addresses (agencies notify clients who have no
+  account), at most 20, de-duplicated, and only their count reaches the audit log. A retried job
+  never re-sends what it already sent: sent kinds are stored on the job (`job.updateData`).
+- **Invitations replace "add an existing account" in the UI.** A 256-bit single-use token (only its
+  SHA-256 hash is stored), valid 7 days, bound to the invited address: accepting requires signing in
+  with that email. A new invitation for the same address revokes the pending one; admins can revoke;
+  owners are made by promotion, never invited. The preview is public and returns the same 404 for
+  unknown, used and revoked tokens. The direct add-member API stays as an admin API (and test
+  fixture). Non-members calling an organization's routes get 403 (OrgGuard), foreign resource ids 404.

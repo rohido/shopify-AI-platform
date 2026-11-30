@@ -146,6 +146,17 @@ docs/           PLAN.md (status), DECISIONS.md (why)
 - Turborepo runs in strict env mode: declare new env vars in `turbo.json` or tasks won't see them.
 - pnpm 11 blocks dependency install scripts; allow-list them under `allowBuilds` in
   `pnpm-workspace.yaml`.
+- The worker root module doesn't get the API's global modules for free: a worker handler that
+  reuses an API service (e.g. `TestRunsService` → `AuditLogService`) needs that global module
+  (`AuditLogsModule`, `MailModule`) imported in `WorkerModule` too.
+- `OrgGuard` answers 403 `NOT_A_MEMBER` for someone else's organization in the path/header; a
+  foreign resource id inside your own organization is 404. Cross-tenant tests expect exactly that.
+- Queue jobs that send email must stay retry-safe: record what went out on the job
+  (`job.updateData`) before the next step can fail, or a retry repeats it.
+- Development email lands in `apps/server/.data/mail` (file driver); tests point `MAIL_DIR` at a
+  temp dir and read messages back via `email_messages.providerMessageId`.
+- Link-styled buttons (`Button render={<Link/>} nativeButton={false}`) expose `role=button`, not
+  `link`: locate them by text in E2E tests.
 - `apps/web/src/components/ui/*` is vendored shadcn code: regenerate rather than hand-edit; a few
   lint rules are relaxed only for that folder.
 

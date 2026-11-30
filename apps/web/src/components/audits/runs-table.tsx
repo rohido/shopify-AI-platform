@@ -1,6 +1,6 @@
 'use client';
 
-import { ActivityIcon, ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
+import { ActivityIcon, CalendarClockIcon, ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { ExportButton } from '@/components/common/export-button';
@@ -110,7 +110,14 @@ export function RunsTable({
                   </div>
                 </TableCell>
                 <TableCell className="whitespace-nowrap text-muted-foreground">
-                  {formatRelative(run.createdAt)}
+                  <span className="inline-flex items-center gap-1.5">
+                    {formatRelative(run.createdAt)}
+                    {run.trigger === 'SCHEDULE' ? (
+                      <CalendarClockIcon className="size-3.5" aria-label="Scheduled audit">
+                        <title>Scheduled audit</title>
+                      </CalendarClockIcon>
+                    ) : null}
+                  </span>
                 </TableCell>
                 <TableCell className="text-right whitespace-nowrap tabular-nums text-muted-foreground">
                   {formatDuration(run.startedAt, run.completedAt)}

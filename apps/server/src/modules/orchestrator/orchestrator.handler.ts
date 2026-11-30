@@ -257,7 +257,7 @@ export class OrchestratorHandler implements QueueHandler {
       modules: Object.fromEntries(summaries.map((summary) => [summary.module, summary.score])),
     };
     // Guarded update: a cancellation that landed meanwhile wins.
-    await this.prisma.testRun.updateMany({
+    const finished = await this.prisma.testRun.updateMany({
       where: { id: testRunId, status: { notIn: [...TERMINAL_RUN_STATUSES] } },
       data: {
         status,
@@ -271,5 +271,18 @@ export class OrchestratorHandler implements QueueHandler {
       },
     });
     await this.progress.publish(testRunId);
+    if (finished.count > 0) {
+      // Audit emails (P6-05); the job id makes a retried finalize send them once.
+      await this.queues.get(QUEUES.notifications).add(
+        'audit.finished',
+        { testRunId },
+        {
+          jobId: `notify__${testRunId}`,
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 10_000 },
+          removeOnComplete: true,
+        },
+      );
+    }
   }
 }

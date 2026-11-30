@@ -110,6 +110,14 @@ docker build -f infra/docker/web.Dockerfile --build-arg API_URL=http://api:4000 
 Both images run as the non-root `node` user. Configuration is environment-only (see
 `apps/server/.env.example`); the API refuses to start with an invalid configuration.
 
+## Email
+
+The API and worker send email through `MAIL_DRIVER`: `file` (default) writes every message to
+`MAIL_DIR` (`apps/server/.data/mail`, one `.json` + `.html` per email — open the HTML to see
+invitations and audit notifications), `ses` sends through Amazon SES v2 with the standard AWS
+credential chain (`SES_REGION`, verified `MAIL_FROM` domain). Every attempt is logged in the
+`email_messages` table.
+
 ## Testing
 
 Integration tests boot the real NestJS app against `TEST_DATABASE_URL` / `TEST_REDIS_URL`. The
@@ -122,7 +130,11 @@ With the local stack running (web on `E2E_BASE_URL`, default `http://localhost:3
 worker and the demo storefront from `pnpm --filter @qa/browser shop` mapped as `demo-shop.com`):
 
 ```bash
-pnpm --filter @qa/web e2e     # register → project → audit → live completion, roles, 390 px, dark mode
+pnpm --filter @qa/web e2e     # register → project → audit → live completion, roles, 390 px, dark mode,
+                              # schedule + notifications, invite → sign up from the link → join
 ```
+
+The invitation test reads the link from the API's development mailbox (`E2E_MAIL_DIR`, default
+`apps/server/.data/mail`).
 
 The suite is not part of `pnpm check` because it needs live servers.

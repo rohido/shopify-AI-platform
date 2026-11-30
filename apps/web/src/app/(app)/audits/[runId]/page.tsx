@@ -259,7 +259,9 @@ export default function AuditDetailPage() {
                 Crawl capped at {crawlCap} pages until the domain is verified.
               </p>
             ) : null}
-            {data.triggeredBy ? (
+            {data.trigger === 'SCHEDULE' ? (
+              <p className="text-muted-foreground">Started by the project&apos;s schedule</p>
+            ) : data.triggeredBy ? (
               <p className="text-muted-foreground">Triggered by {data.triggeredBy.name}</p>
             ) : null}
           </CardContent>
