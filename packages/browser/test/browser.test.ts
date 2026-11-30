@@ -15,6 +15,8 @@ import {
 import { type FixtureShop, startFixtureShop } from '../src/testing/fixture-shop.js';
 
 const HOST = 'shop.test';
+/** An off-site host (reserved .test TLD) the request guard must refuse. */
+const OFFSITE = 'http://elsewhere.test';
 const DESKTOP = { name: 'desktop', width: 1440, height: 900 };
 const MOBILE = { name: 'mobile', width: 390, height: 844 };
 
@@ -32,12 +34,12 @@ describe('browser engine', () => {
     });
 
   beforeAll(async () => {
-    shop = await startFixtureShop({ publicHost: HOST });
+    shop = await startFixtureShop({ publicHost: HOST, offsiteUrl: `${OFFSITE}/landing` });
     fetcher = createSafeFetcher({
       userAgent: 'QA-Test/1.0',
       retries: 0,
       maxBodyBytes: 15 * 1024 * 1024,
-      connectOverrides: { [HOST]: { host: '127.0.0.1', port: shop.port } },
+      connectOverrides: { [HOST]: { host: shop.address, port: shop.port } },
     });
     browser = await launchBrowser().catch((error: unknown) => {
       throw new Error(
@@ -111,16 +113,14 @@ describe('browser engine', () => {
 
   it('serves every request through the guard: blocked hosts, cookies and carts work', async () => {
     const blocked = await capturePage(browser, {
-      url: 'http://elsewhere.test/',
+      url: `${OFFSITE}/`,
       viewport: DESKTOP,
       fetcher,
       isAllowedHost: (host) => host === HOST,
       userAgent: 'QA-Test/1.0',
     });
     expect(blocked.error).not.toBeNull();
-    expect(blocked.log.blockedRequests).toEqual([
-      { url: 'http://elsewhere.test/', reason: 'NOT_ALLOWED' },
-    ]);
+    expect(blocked.log.blockedRequests).toEqual([{ url: `${OFFSITE}/`, reason: 'NOT_ALLOWED' }]);
 
     // Redirects are followed inside the guard: same-site hops load, off-site hops are blocked.
     const about = await capture('/go-about');
@@ -128,7 +128,7 @@ describe('browser engine', () => {
     expect(about.layout?.overflowing).toEqual([]);
     const away = await capture('/go-away');
     expect(away.log.blockedRequests).toEqual([
-      { url: 'http://elsewhere.test/landing', reason: 'NOT_ALLOWED' },
+      { url: `${OFFSITE}/landing`, reason: 'NOT_ALLOWED' },
     ]);
 
     const session = await openSession(browser, {
@@ -190,11 +190,11 @@ describe('UX Basic tests', () => {
     });
 
   beforeAll(async () => {
-    shop = await startFixtureShop({ publicHost: HOST });
+    shop = await startFixtureShop({ publicHost: HOST, offsiteUrl: `${OFFSITE}/landing` });
     fetcher = createSafeFetcher({
       userAgent: 'QA-Test/1.0',
       retries: 0,
-      connectOverrides: { [HOST]: { host: '127.0.0.1', port: shop.port } },
+      connectOverrides: { [HOST]: { host: shop.address, port: shop.port } },
     });
     browser = await launchBrowser();
   });

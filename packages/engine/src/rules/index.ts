@@ -14,6 +14,7 @@ import * as securityContent from './security/content-rules.js';
 import * as securityTransport from './security/transport-rules.js';
 import * as seoPage from './seo/page-rules.js';
 import * as seoSite from './seo/site-rules.js';
+import * as seoStructured from './seo/structured-data-rules.js';
 
 const rulesIn = <Input>(module: Record<string, unknown>): Rule<Input>[] =>
   Object.values(module).filter(
@@ -24,6 +25,7 @@ const rulesIn = <Input>(module: Record<string, unknown>): Rule<Input>[] =>
 export const SEO_RULES: readonly Rule<CrawlAuditInput>[] = [
   ...rulesIn<CrawlAuditInput>(seoPage),
   ...rulesIn<CrawlAuditInput>(seoSite),
+  ...rulesIn<CrawlAuditInput>(seoStructured),
 ];
 export const SECURITY_RULES: readonly Rule<CrawlAuditInput>[] = [
   ...rulesIn<CrawlAuditInput>(securityTransport),

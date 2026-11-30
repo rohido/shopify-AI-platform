@@ -2,6 +2,7 @@ import type {
   AuditModule,
   EvidenceItem,
   FindingType,
+  InventoryPolicy,
   IssueCategory,
   PageSnapshotMetadata,
   PageType,
@@ -159,6 +160,34 @@ export interface SecretMatch {
   pageUrl: string;
 }
 
+/** Admin catalogue facts for cross-checking product structured data (P7-01). */
+export interface StoreOfferIndex {
+  /** Shop currency (ISO 4217): Admin prices are in this currency. */
+  currency: string;
+  products: StoreOfferProduct[];
+}
+
+export interface StoreOfferProduct {
+  externalId: string;
+  handle: string;
+  title: string;
+  adminUrl: string | null;
+  variants: StoreOfferVariant[];
+}
+
+export interface StoreOfferVariant {
+  externalId: string;
+  /** The id storefront URLs use for this variant (`?variant=`), from the platform adapter. */
+  storefrontId: string | null;
+  title: string;
+  sku: string | null;
+  /** Decimal string in the shop currency. */
+  price: string;
+  inventoryTracked: boolean;
+  inventoryPolicy: InventoryPolicy;
+  inventoryQuantity: number | null;
+}
+
 export interface CrawlAuditInput {
   origin: string;
   siteHosts: string[];
@@ -180,6 +209,8 @@ export interface CrawlAuditInput {
     httpRedirect: { status: number | null; location: string | null; error: string | null } | null;
   } | null;
   secrets: SecretMatch[];
+  /** The store's catalogue from this audit's sync; null/absent without a connected store. */
+  store?: StoreOfferIndex | null;
   /** Evaluation time (ISO); injected so rules stay deterministic. */
   now: string;
 }

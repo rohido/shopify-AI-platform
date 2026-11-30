@@ -13,9 +13,11 @@ import { ContentDashboard } from '@/components/results/content-dashboard';
 import { SecurityFactsView } from '@/components/results/security-facts';
 import { UiDashboard } from '@/components/results/ui-dashboard';
 import { UxDashboard } from '@/components/results/ux-dashboard';
-import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Badge } from '@/components/ui/badge';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useModuleResults } from '@/lib/api/results';
 import { MODULE_INFO } from '@/lib/modules';
+import { PAGE_TYPE_LABELS } from '@/lib/pages';
 
 /** Module dashboards that exist so far (route segment → module). */
 const MODULES: Record<string, AuditModule> = {
@@ -39,13 +41,85 @@ function Stat({ label, value }: { label: string; value: React.ReactNode }) {
 
 function SeoFactsView({ facts }: { facts: SeoFacts }) {
   return (
-    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-      <Stat label="URLs fetched" value={facts.crawledUrls} />
-      <Stat label="HTML pages" value={facts.htmlPages} />
-      <Stat label="Indexable pages" value={facts.indexablePages} />
-      <Stat label="Sitemap URLs" value={facts.sitemapUrls} />
-      <Stat label="Crawl" value={facts.crawlComplete ? 'Complete' : 'Page cap reached'} />
-    </div>
+    <>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <Stat label="URLs fetched" value={facts.crawledUrls} />
+        <Stat label="HTML pages" value={facts.htmlPages} />
+        <Stat label="Indexable pages" value={facts.indexablePages} />
+        <Stat label="Sitemap URLs" value={facts.sitemapUrls} />
+        <Stat label="Crawl" value={facts.crawlComplete ? 'Complete' : 'Page cap reached'} />
+      </div>
+      {facts.structuredData ? <StructuredDataFacts facts={facts.structuredData} /> : null}
+    </>
+  );
+}
+
+function StructuredDataFacts({ facts }: { facts: NonNullable<SeoFacts['structuredData']> }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Structured data</CardTitle>
+        <CardDescription>
+          schema.org markup (JSON-LD and microdata) on indexable pages.{' '}
+          {facts.storeCrossCheck
+            ? 'Product prices and stock were cross-checked with the store admin.'
+            : 'Connect the store to cross-check product prices and stock with the admin.'}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Stat
+            label="Product pages with Product markup"
+            value={`${facts.productPagesWithSchema} / ${facts.productPages}`}
+          />
+          <Stat label="Pages with structured data" value={facts.pagesWithData} />
+          <Stat label="Invalid JSON-LD blocks" value={facts.invalidBlocks} />
+        </div>
+        {facts.types.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {facts.types.map((entry) => (
+              <Badge key={entry.type} variant="outline">
+                {entry.type} · {entry.pages} page{entry.pages === 1 ? '' : 's'}
+              </Badge>
+            ))}
+          </div>
+        ) : null}
+        {facts.templates.length > 0 ? (
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="text-xs text-muted-foreground">
+                <tr>
+                  <th className="py-1.5 text-left font-normal">Template</th>
+                  <th className="py-1.5 text-right font-normal">Pages</th>
+                  <th className="py-1.5 text-right font-normal">With markup</th>
+                  <th className="py-1.5 pl-4 text-left font-normal">Types found</th>
+                </tr>
+              </thead>
+              <tbody>
+                {facts.templates.map((template) => (
+                  <tr key={template.pageType} className="border-t">
+                    <td className="py-1.5">
+                      {PAGE_TYPE_LABELS[template.pageType as keyof typeof PAGE_TYPE_LABELS] ??
+                        template.pageType}
+                    </td>
+                    <td className="py-1.5 text-right tabular-nums">{template.pages}</td>
+                    <td className="py-1.5 text-right tabular-nums">
+                      {template.withData}
+                      {template.withData < template.pages ? (
+                        <span className="text-muted-foreground"> of {template.pages}</span>
+                      ) : null}
+                    </td>
+                    <td className="py-1.5 pl-4 text-muted-foreground">
+                      {template.types.join(', ') || '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }
 

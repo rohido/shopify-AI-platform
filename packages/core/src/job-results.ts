@@ -50,6 +50,29 @@ export const seoFactsSchema = z.object({
   sitemapUrls: z.number(),
   robotsFound: z.boolean(),
   crawlComplete: z.boolean(),
+  /** Structured data coverage on indexable pages (P7-01); absent on audits before it existed. */
+  structuredData: z
+    .object({
+      pagesWithData: z.number(),
+      invalidBlocks: z.number(),
+      types: z.array(z.object({ type: z.string(), pages: z.number() })),
+      productPages: z.number(),
+      productPagesWithSchema: z.number(),
+      /** Per template (page type): indexable pages, those with markup, and the types found. */
+      templates: z
+        .array(
+          z.object({
+            pageType: z.string(),
+            pages: z.number(),
+            withData: z.number(),
+            types: z.array(z.string()),
+          }),
+        )
+        .default([]),
+      /** Product prices/availability were cross-checked with the store admin. */
+      storeCrossCheck: z.boolean(),
+    })
+    .optional(),
 });
 export type SeoFacts = z.infer<typeof seoFactsSchema>;
 

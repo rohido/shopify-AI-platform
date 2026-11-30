@@ -46,6 +46,11 @@ const ADMIN_PATHS: Readonly<Record<string, string>> = {
  * Deep link into the Shopify admin for a record (`https://admin.shopify.com/store/<handle>/…`), or
  * null when the record type has no admin page. Variants open on their product's variant page.
  */
+/** The numeric id storefront URLs use for a Shopify GID (`?variant=123`); null for other ids. */
+export function storefrontId(externalId: string): string | null {
+  return /^gid:\/\/shopify\/[A-Za-z]+\/(\d+)/.exec(externalId)?.[1] ?? null;
+}
+
 export function adminUrl(
   shopDomain: string,
   externalId: string,

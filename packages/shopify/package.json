@@ -21,7 +21,7 @@
     "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "mock": "node scripts/serve-mock.mjs"
+    "mock": "node --env-file-if-exists=.env scripts/serve-mock.mjs"
   },
   "dependencies": {
     "@qa/core": "workspace:*",

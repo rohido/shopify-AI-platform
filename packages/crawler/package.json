@@ -21,7 +21,7 @@
     "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "fixture": "node scripts/serve-fixture.mjs"
+    "fixture": "node --env-file-if-exists=.env scripts/serve-fixture.mjs"
   },
   "dependencies": {
     "@qa/core": "workspace:*",

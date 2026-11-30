@@ -16,6 +16,7 @@ import { SecretScannerService } from './secret-scanner.service.js';
 import { SecurityAuditHandler } from './security-audit.handler.js';
 import { SeoAuditHandler } from './seo-audit.handler.js';
 import { StoreInputLoader } from './store-input.loader.js';
+import { StoreOfferLoader } from './store-offer.loader.js';
 import { TransportProbeService } from './transport-probe.service.js';
 
 /** Worker side of the rule-based modules: SEO, Security and the Content sub-modules. */
@@ -24,6 +25,7 @@ import { TransportProbeService } from './transport-probe.service.js';
   providers: [
     CrawlInputLoader,
     StoreInputLoader,
+    StoreOfferLoader,
     IssueRecorder,
     RuleAuditService,
     SecretScannerService,

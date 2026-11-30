@@ -1,5 +1,7 @@
+import type { StructuredData } from '@qa/core';
 import { type CheerioAPI, load } from 'cheerio';
 import { isInternalUrl, normalizeUrl } from '../url/normalize.js';
+import { extractStructuredData } from './structured-data.js';
 
 export interface ExtractedLink {
   href: string;
@@ -59,6 +61,8 @@ export interface PageExtract {
   stylesheets: string[];
   iframes: string[];
   jsonLd: JsonLdBlock[];
+  /** JSON-LD + microdata normalized for the structured-data checks (P7-01). */
+  structuredData: StructuredData;
   openGraph: Record<string, string>;
   bodyClasses: string[];
   wordCount: number;
@@ -225,6 +229,7 @@ export function extractPage(
       .get()
       .filter((src): src is string => src !== null),
     jsonLd,
+    structuredData: extractStructuredData($, jsonLd, base),
     openGraph,
     bodyClasses: ($('body').attr('class') ?? '').split(/\s+/).filter(Boolean),
     wordCount: countWords($),

@@ -29,6 +29,7 @@ export function detectPlatformHosting(
 
 export function seoFacts(input: CrawlAuditInput, sitemapUrlCount: number): SeoFacts {
   const docs = documents(input);
+  const structuredData = structuredDataFacts(docs.filter(isIndexablePage), input.store != null);
   return {
     kind: 'SEO',
     crawledUrls: input.pages.filter((page) => errorCode(page.error) !== 'ROBOTS_DISALLOWED').length,
@@ -37,6 +38,63 @@ export function seoFacts(input: CrawlAuditInput, sitemapUrlCount: number): SeoFa
     sitemapUrls: sitemapUrlCount,
     robotsFound: input.robots?.found ?? false,
     crawlComplete: input.crawlComplete,
+    ...(structuredData ? { structuredData } : {}),
+  };
+}
+
+/** Coverage of schema.org types across indexable pages; undefined for pre-P7 snapshots. */
+function structuredDataFacts(
+  pages: AuditPage[],
+  storeCrossCheck: boolean,
+): SeoFacts['structuredData'] {
+  const captured = pages.flatMap((page) =>
+    page.meta?.structuredData ? [{ page, data: page.meta.structuredData }] : [],
+  );
+  if (captured.length === 0) {
+    return undefined;
+  }
+  const typeCounts = new Map<string, number>();
+  for (const { data } of captured) {
+    for (const type of new Set(data.blocks.flatMap((block) => block.types))) {
+      typeCounts.set(type, (typeCounts.get(type) ?? 0) + 1);
+    }
+  }
+  const productPages = captured.filter(({ page }) => page.pageType === 'PRODUCT');
+  const byTemplate = new Map<string, { pages: number; withData: number; types: Set<string> }>();
+  for (const { page, data } of captured) {
+    const entry = byTemplate.get(page.pageType) ?? { pages: 0, withData: 0, types: new Set() };
+    entry.pages += 1;
+    if (data.blocks.length > 0) {
+      entry.withData += 1;
+    }
+    for (const block of data.blocks) {
+      for (const type of block.types) {
+        entry.types.add(type);
+      }
+    }
+    byTemplate.set(page.pageType, entry);
+  }
+  return {
+    pagesWithData: captured.filter(({ data }) => data.blocks.length > 0).length,
+    invalidBlocks: captured.reduce(
+      (sum, { data }) => sum + data.blocks.filter((block) => block.error !== null).length,
+      0,
+    ),
+    types: [...typeCounts]
+      .map(([type, count]) => ({ type, pages: count }))
+      .sort((a, b) => b.pages - a.pages || a.type.localeCompare(b.type))
+      .slice(0, 12),
+    productPages: productPages.length,
+    productPagesWithSchema: productPages.filter(({ data }) => data.products.length > 0).length,
+    templates: [...byTemplate]
+      .map(([pageType, entry]) => ({
+        pageType,
+        pages: entry.pages,
+        withData: entry.withData,
+        types: [...entry.types].sort(),
+      }))
+      .sort((a, b) => b.pages - a.pages || a.pageType.localeCompare(b.pageType)),
+    storeCrossCheck,
   };
 }
 

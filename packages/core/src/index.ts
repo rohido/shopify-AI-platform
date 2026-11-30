@@ -6,5 +6,6 @@ export * from './job-results.js';
 export * from './queues.js';
 export * from './schemas.js';
 export * from './store-models.js';
+export * from './structured-data.js';
 export * from './ui-models.js';
 export * from './url.js';

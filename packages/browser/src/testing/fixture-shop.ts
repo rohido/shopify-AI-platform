@@ -4,13 +4,52 @@ import type { AddressInfo } from 'node:net';
 import sharp from 'sharp';
 
 export interface FixtureShop {
+  /** `http://<publicHost>` — what crawls and browsers should request. */
   origin: string;
+  /** Address the server is bound to (pair with `port` for connect overrides). */
+  address: string;
   port: number;
   carts: Map<string, { variantId: number; quantity: number }[]>;
   setTheme(theme: 'default' | 'sale'): void;
   setFaults(faults: Partial<FixtureFaults>): void;
   close(): Promise<void>;
 }
+
+export interface FixtureShopOptions {
+  /** Hostname the shop is reached by; absolute URLs in its pages use it (default: bound address). */
+  publicHost?: string;
+  /** Port to listen on (default: a free port). */
+  port?: number;
+  /** Where `/go-away` redirects — an off-site URL the request guard must refuse (else a 404). */
+  offsiteUrl?: string;
+}
+
+/** The fixture only ever listens on IPv4 loopback. */
+const LOOPBACK = '127.0.0.1';
+/** schema.org vocabulary base: a standard identifier, not a location the shop depends on. */
+const SCHEMA_ORG = 'https://schema.org';
+
+/** Storefront routes the fixture serves — Shopify's standard paths, defined once. */
+const ROUTES = {
+  home: '/',
+  all: '/collections/all',
+  about: '/pages/about',
+  refunds: '/policies/refund-policy',
+  search: '/search',
+  cart: '/cart',
+  cartAddForm: '/cart/add',
+  cartJs: '/cart.js',
+  cartAdd: '/cart/add.js',
+  cartClear: '/cart/clear.js',
+  checkouts: '/checkouts/',
+  checkout: (token: string) => `/checkouts/cn/${token}`,
+  robots: '/robots.txt',
+  images: '/images/',
+  image: (file: string) => `/images/${file}`,
+  product: (handle: string) => `/products/${handle}`,
+  goAbout: '/go-about',
+  goAway: '/go-away',
+} as const;
 
 const PRODUCTS = [
   { handle: 'linen-shirt', title: 'Linen Shirt', variants: [41, 42], price: '48.00' },
@@ -54,15 +93,16 @@ function layout(title: string, template: string, body: string): string {
     activeTheme === 'sale'
       ? '<div class="sale-banner" style="background:#dc2626;color:#fff;padding:24px;text-align:center;font-size:20px">Winter sale — 30% off everything</div>'
       : '';
+  const nav = `<a href="${ROUTES.all}">Shop all</a><a href="${ROUTES.product('linen-shirt')}">Linen shirt</a><a href="${ROUTES.about}">About</a><a href="${ROUTES.cart}">Cart</a>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} — Fixture Shop</title>
 <style>${CSS}</style></head><body class="template-${template}">${banner}
-<header><a class="logo" href="/">Fixture Shop</a>
-<nav class="desktop-nav" aria-label="Main"><a href="/collections/all">Shop all</a><a href="/products/linen-shirt">Linen shirt</a><a href="/pages/about">About</a><a href="/cart">Cart</a></nav>
+<header><a class="logo" href="${ROUTES.home}">Fixture Shop</a>
+<nav class="desktop-nav" aria-label="Main">${nav}</nav>
 <button class="menu-toggle" aria-label="Open menu" aria-controls="drawer" aria-expanded="false">☰</button></header>
-<nav id="drawer" class="drawer" aria-label="Mobile"><a href="/collections/all">Shop all</a><a href="/products/linen-shirt">Linen shirt</a><a href="/pages/about">About</a><a href="/cart">Cart</a></nav>
+<nav id="drawer" class="drawer" aria-label="Mobile">${nav}</nav>
 <main><h1>${title}</h1>${body}</main>
-<footer><a href="/pages/about">About us</a><a href="/search">Search</a><a href="/policies/refund-policy">Refunds</a></footer>
+<footer><a href="${ROUTES.about}">About us</a><a href="${ROUTES.search}">Search</a><a href="${ROUTES.refunds}">Refunds</a></footer>
 <div class="cookie" role="dialog" aria-label="Cookie consent"><span>We use cookies.</span><button type="button">Accept</button></div>
 <script>
 ${faults.mobileMenu ? '' : "document.querySelector('.menu-toggle').addEventListener('click',function(){var d=document.getElementById('drawer');var o=d.classList.toggle('open');this.setAttribute('aria-expanded',String(o));});"}
@@ -72,41 +112,73 @@ c&&c.querySelector('button').addEventListener('click',function(){document.cookie
 }
 
 const card = (p: (typeof PRODUCTS)[number]) =>
-  `<a class="card" href="/products/${p.handle}"><img src="/images/${p.handle}.png" width="600" height="600" alt="${p.title}"><h3>${p.title}</h3><p>$${p.price}</p></a>`;
+  `<a class="card" href="${ROUTES.product(p.handle)}"><img src="${ROUTES.image(`${p.handle}.png`)}" width="600" height="600" alt="${p.title}"><h3>${p.title}</h3><p>$${p.price}</p></a>`;
 
-function productPage(p: (typeof PRODUCTS)[number]): string {
+/**
+ * Product JSON-LD the way Shopify themes print it, with absolute URLs on the shop's own origin
+ * (P7-01 demo). The broken-layout product carries malformed values: a formatted price and a
+ * rating outside its scale.
+ */
+function productJsonLd(p: (typeof PRODUCTS)[number], origin: string): string {
+  const broken = p.handle === 'broken-layout';
+  const data = {
+    '@context': SCHEMA_ORG,
+    '@type': 'Product',
+    name: p.title,
+    image: new URL(ROUTES.image(`${p.handle}.png`), origin).href,
+    description: 'Soft, breathable and made to last.',
+    brand: { '@type': 'Brand', name: 'Fixture Shop' },
+    sku: `FS-${p.variants[0]}`,
+    offers: p.variants.map((id) => {
+      const url = new URL(ROUTES.product(p.handle), origin);
+      url.searchParams.set('variant', String(id));
+      return {
+        '@type': 'Offer',
+        price: broken ? `$${p.price}` : p.price,
+        priceCurrency: 'USD',
+        availability: `${SCHEMA_ORG}/InStock`,
+        url: url.href,
+      };
+    }),
+    ...(broken
+      ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: 6, reviewCount: 4 } }
+      : {}),
+  };
+  return `<script type="application/ld+json">${JSON.stringify(data)}</script>`;
+}
+
+function productPage(p: (typeof PRODUCTS)[number], origin: string): string {
   const options = p.variants
     .map((id, i) => `<option value="${id}">${['Small', 'Large'][i] ?? 'Default'}</option>`)
     .join('');
   const defects =
     p.handle === 'broken-layout'
       ? `<div class="promo" style="width:520px;background:#fde68a;padding:12px">Free shipping on orders over $50 — this banner has a fixed width.</div>
-<div style="position:relative;height:60px;margin:16px 0"><a href="/pages/about" style="display:inline-block;padding:16px">Size guide</a>
+<div style="position:relative;height:60px;margin:16px 0"><a href="${ROUTES.about}" style="display:inline-block;padding:16px">Size guide</a>
 <button type="button" style="position:absolute;left:0;top:0;width:150px;height:56px">Chat with us</button></div>
 <p class="clipped" style="height:24px;overflow:hidden;width:220px">This care description is much longer than the box that is supposed to hold it, so it is cut off.</p>
-<p><a href="/pages/about" style="display:inline-block;width:16px;height:16px;font-size:10px">i</a> <a href="/pages/about" style="display:inline-block;width:16px;height:16px;font-size:10px">?</a></p>
+<p><a href="${ROUTES.about}" style="display:inline-block;width:16px;height:16px;font-size:10px">i</a> <a href="${ROUTES.about}" style="display:inline-block;width:16px;height:16px;font-size:10px">?</a></p>
 <p class="fine-print" style="font-size:10px">Prices include VAT where applicable.</p>
-<img class="missing" src="/images/missing.png" width="120" height="120" alt="Missing">
-<img class="distorted" src="/images/wide.png" style="width:200px;height:200px" alt="Distorted">
-<img class="upscaled" src="/images/tiny.png" width="300" height="300" alt="Upscaled">
-<img class="no-dims" src="/images/square.png" alt="No dimensions">
-<div class="box" style="width:150px"><img class="overflowing" src="/images/square.png" width="300" height="300" alt="Overflowing"></div>`
+<img class="missing" src="${ROUTES.image('missing.png')}" width="120" height="120" alt="Missing">
+<img class="distorted" src="${ROUTES.image('wide.png')}" style="width:200px;height:200px" alt="Distorted">
+<img class="upscaled" src="${ROUTES.image('tiny.png')}" width="300" height="300" alt="Upscaled">
+<img class="no-dims" src="${ROUTES.image('square.png')}" alt="No dimensions">
+<div class="box" style="width:150px"><img class="overflowing" src="${ROUTES.image('square.png')}" width="300" height="300" alt="Overflowing"></div>`
       : '';
+  const addToCart = faults.cart
+    ? "this.querySelector('button').textContent='Added!';"
+    : `fetch('${ROUTES.cartAdd}',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:Number(document.getElementById('variant').value),quantity:1})}).then(function(r){return r.json()}).then(function(){location.href='${ROUTES.cart}';});`;
   return layout(
     p.title,
     'product',
-    `<div class="grid"><div class="product-media"><img src="/images/${p.handle}.png" width="600" height="600" alt="${p.title}"></div>
-<div><p class="price">$${p.price}</p><form action="/cart/add" method="post" class="product-form">
+    `<div class="grid"><div class="product-media"><img src="${ROUTES.image(`${p.handle}.png`)}" width="600" height="600" alt="${p.title}"></div>
+<div><p class="price">$${p.price}</p><form action="${ROUTES.cartAddForm}" method="post" class="product-form">
 <label for="variant">Size</label><select id="variant" name="id">${options}</select>
 <input type="hidden" name="quantity" value="1"><p><button class="btn" type="submit" name="add">Add to cart</button></p></form>
-<p>Soft, breathable and made to last.</p></div></div>${defects}
+<p>Soft, breathable and made to last.</p></div></div>${defects}${productJsonLd(p, origin)}
 <script>
 document.querySelector('.product-form').addEventListener('submit',function(e){e.preventDefault();
-${
-  faults.cart
-    ? "this.querySelector('button').textContent='Added!';"
-    : "fetch('/cart/add.js',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:Number(document.getElementById('variant').value),quantity:1})}).then(function(r){return r.json()}).then(function(){location.href='/cart';});"
-}});
+${addToCart}});
 </script>`,
   );
 }
@@ -132,14 +204,14 @@ async function images(): Promise<Record<string, Buffer>> {
   return Object.fromEntries(entries);
 }
 
-export async function startFixtureShop(
-  options: { port?: number; publicHost?: string } = {},
-): Promise<FixtureShop> {
+export async function startFixtureShop(options: FixtureShopOptions = {}): Promise<FixtureShop> {
   const files = await images();
   const carts = new Map<string, { variantId: number; quantity: number }[]>();
+  // Set once the server is bound, before the first request can arrive.
+  let origin = '';
 
   const handler = async (req: IncomingMessage, res: ServerResponse) => {
-    const url = new URL(req.url ?? '/', 'http://fixture.local');
+    const url = new URL(req.url ?? ROUTES.home, origin);
     const path = url.pathname;
     const cookieHeader = req.headers.cookie ?? '';
     let token = /(?:^|;\s*)cart=([a-f0-9]+)/.exec(cookieHeader)?.[1];
@@ -187,24 +259,28 @@ export async function startFixtureShop(
       });
     };
 
-    if (path.startsWith('/images/')) {
-      const file = files[path.slice('/images/'.length)];
+    if (path.startsWith(ROUTES.images)) {
+      const file = files[path.slice(ROUTES.images.length)];
       return file ? send(200, file, 'image/png') : send(404, 'Not found', 'text/plain');
     }
     // Redirect fixtures: one stays on the store, one tries to leave it.
-    if (path === '/go-about') {
-      return send(302, '', 'text/plain', { location: '/pages/about' });
+    if (path === ROUTES.goAbout) {
+      return send(302, '', 'text/plain', { location: ROUTES.about });
     }
-    if (path === '/go-away') {
-      return send(302, '', 'text/plain', { location: 'http://elsewhere.test/landing' });
+    if (path === ROUTES.goAway && options.offsiteUrl) {
+      return send(302, '', 'text/plain', { location: options.offsiteUrl });
     }
-    if (path === '/robots.txt') {
-      return send(200, 'User-agent: *\nDisallow: /cart\nDisallow: /checkouts/\n', 'text/plain');
+    if (path === ROUTES.robots) {
+      return send(
+        200,
+        `User-agent: *\nDisallow: ${ROUTES.cart}\nDisallow: ${ROUTES.checkouts}\n`,
+        'text/plain',
+      );
     }
-    if (path === '/cart.js') {
+    if (path === ROUTES.cartJs) {
       return send(200, cartJson(), 'application/json');
     }
-    if (path === '/cart/add.js' && req.method === 'POST') {
+    if (path === ROUTES.cartAdd && req.method === 'POST') {
       const raw = await readBody();
       let id = 0;
       let quantity = 1;
@@ -233,17 +309,17 @@ export async function startFixtureShop(
       }
       return send(200, JSON.stringify({ id, variant_id: id, quantity }), 'application/json');
     }
-    if (path === '/cart/clear.js' && req.method === 'POST') {
+    if (path === ROUTES.cartClear && req.method === 'POST') {
       if (token) {
         carts.set(token, []);
       }
       return send(200, cartJson(), 'application/json');
     }
-    if (path === '/cart' && req.method === 'POST') {
+    if (path === ROUTES.cart && req.method === 'POST') {
       // Shopify sends the checkout button here; it redirects to the checkout.
-      return send(302, '', 'text/plain', { location: `/checkouts/cn/${token ?? 'empty'}` });
+      return send(302, '', 'text/plain', { location: ROUTES.checkout(token ?? 'empty') });
     }
-    if (path === '/cart') {
+    if (path === ROUTES.cart) {
       const items = token ? (carts.get(token) ?? []) : [];
       const lines = items
         .map((item) => {
@@ -257,12 +333,12 @@ export async function startFixtureShop(
           'Your cart',
           'cart',
           items.length === 0
-            ? '<p class="cart-empty">Your cart is empty.</p><p><a class="btn" href="/collections/all">Continue shopping</a></p>'
-            : `<table class="cart-items"><tbody>${lines}</tbody></table><form action="/cart" method="post"><button class="btn" type="submit" name="checkout">Check out</button></form>`,
+            ? `<p class="cart-empty">Your cart is empty.</p><p><a class="btn" href="${ROUTES.all}">Continue shopping</a></p>`
+            : `<table class="cart-items"><tbody>${lines}</tbody></table><form action="${ROUTES.cart}" method="post"><button class="btn" type="submit" name="checkout">Check out</button></form>`,
         ),
       );
     }
-    if (path === '/search') {
+    if (path === ROUTES.search) {
       const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
       const found =
         q && !faults.search ? PRODUCTS.filter((p) => p.title.toLowerCase().includes(q)) : [];
@@ -271,33 +347,31 @@ export async function startFixtureShop(
         layout(
           'Search',
           'search',
-          `<form action="/search"><input type="search" name="q" aria-label="Search" value="${q.replace(/"/g, '')}"> <button class="btn">Search</button></form>
+          `<form action="${ROUTES.search}"><input type="search" name="q" aria-label="Search" value="${q.replace(/"/g, '')}"> <button class="btn">Search</button></form>
 ${q ? `<p class="results-count">${found.length} results</p><div class="grid search-results">${found.map(card).join('')}</div>` : ''}`,
         ),
       );
     }
-    if (path === '/' || path === '/collections/all') {
-      const visible = PRODUCTS.filter(
-        (p) => p.handle !== 'broken-layout' || path === '/collections/all',
-      );
+    if (path === ROUTES.home || path === ROUTES.all) {
+      const visible = PRODUCTS.filter((p) => p.handle !== 'broken-layout' || path === ROUTES.all);
       return send(
         200,
         layout(
-          path === '/' ? 'Fixture Shop' : 'All products',
-          path === '/' ? 'index' : 'collection',
+          path === ROUTES.home ? 'Fixture Shop' : 'All products',
+          path === ROUTES.home ? 'index' : 'collection',
           `<div class="grid">${visible.map(card).join('')}</div>`,
         ),
       );
     }
-    const product = PRODUCTS.find((p) => path === `/products/${p.handle}`);
+    const product = PRODUCTS.find((p) => path === ROUTES.product(p.handle));
     if (product) {
-      return send(200, productPage(product));
+      return send(200, productPage(product, origin));
     }
-    if (path === '/pages/about' || path === '/policies/refund-policy') {
+    if (path === ROUTES.about || path === ROUTES.refunds) {
       return send(
         200,
         layout(
-          path.includes('about') ? 'About us' : 'Refund policy',
+          path === ROUTES.about ? 'About us' : 'Refund policy',
           'page',
           '<p>We make everyday clothing from natural fibres.</p>',
         ),
@@ -311,10 +385,12 @@ ${q ? `<p class="results-count">${found.length} results</p><div class="grid sear
       res.writeHead(500).end();
     });
   });
-  await new Promise<void>((resolve) => server.listen(options.port ?? 0, '127.0.0.1', resolve));
+  await new Promise<void>((resolve) => server.listen(options.port ?? 0, LOOPBACK, resolve));
   const { port } = server.address() as AddressInfo;
+  origin = `http://${options.publicHost ?? `${LOOPBACK}:${port}`}`;
   return {
-    origin: `http://${options.publicHost ?? `127.0.0.1:${port}`}`,
+    origin,
+    address: LOOPBACK,
     port,
     carts,
     setTheme: (theme) => {

@@ -22,7 +22,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "install-browser": "playwright-core install chromium-headless-shell",
-    "shop": "node scripts/serve-fixture-shop.mjs"
+    "shop": "node --env-file-if-exists=.env scripts/serve-fixture-shop.mjs"
   },
   "dependencies": {
     "@qa/core": "workspace:*",

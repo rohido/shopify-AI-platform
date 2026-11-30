@@ -427,3 +427,21 @@ P3-01 re-check of D-005 against Shopify's current docs. What changed and what we
   owners are made by promotion, never invited. The preview is public and returns the same 404 for
   unknown, used and revoked tokens. The direct add-member API stays as an admin API (and test
   fixture). Non-members calling an organization's routes get 403 (OrgGuard), foreign resource ids 404.
+
+### D-031 · Structured data checks (Phase 7) · 2026-11-30
+
+- **One normalized model for both formats.** JSON-LD (arrays, `@graph`, WebPage `mainEntity` and
+  `breadcrumb`) and microdata (converted to the same node shape) become typed Product, Breadcrumb,
+  Article and Organization items on the page snapshot. A ProductGroup's variants are folded into its
+  offers (current Shopify themes). Values stay as written so format checks can judge them.
+- **Only pages indexed as themselves are judged** (no noindex, canonical self), so collection-scoped
+  and `?variant=` URLs don't repeat their canonical's findings; snapshots captured before P7-01 are
+  skipped, never reported as "missing".
+- **Cross-check with the store admin only on fresh data:** the catalogue must come from a store sync
+  that completed in the same audit. Offers are matched to variants by the storefront variant id
+  (derived by the platform adapter, so the engine stays platform-neutral), then by SKU, then by the
+  only variant; unmatched offers and price ranges are compared with the variant prices. Offers in
+  another currency than the shop's (Markets) are not compared.
+- **Availability: definite contradictions only.** "In stock" for a tracked, no-overselling variant
+  with nothing available, or "out of stock" for one that can always be bought. Stock that exists only
+  at locations that can't ship may legitimately read "sold out", so that case is never flagged.

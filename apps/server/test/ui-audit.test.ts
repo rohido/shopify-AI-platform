@@ -29,7 +29,7 @@ describe('UI Basic audit (Phase 5)', () => {
     worker = await createTestWorker([
       [
         CRAWLER_NETWORK_OPTIONS,
-        { connectOverrides: { [SITE]: { host: '127.0.0.1', port: shop.port } } },
+        { connectOverrides: { [SITE]: { host: shop.address, port: shop.port } } },
       ],
     ]);
   });
@@ -163,7 +163,7 @@ describe('visual regression (P5-05)', () => {
     worker = await createTestWorker([
       [
         CRAWLER_NETWORK_OPTIONS,
-        { connectOverrides: { [SHOP_HOST]: { host: '127.0.0.1', port: shop.port } } },
+        { connectOverrides: { [SHOP_HOST]: { host: shop.address, port: shop.port } } },
       ],
     ]);
   });

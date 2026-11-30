@@ -14,6 +14,7 @@ import {
 import { usePage } from '@/lib/api/pages';
 import { PAGE_TYPE_LABELS, pathOf, statusTone } from '@/lib/pages';
 import { cn } from '@/lib/utils';
+import { StructuredDataSection } from './structured-data-section';
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -97,18 +98,27 @@ function Detail({ page }: { page: PageDetailDto }) {
             <Fact label="Meta description" value={meta.metaDescription} />
             <Fact label="Robots" value={meta.metaRobots ?? meta.headers['x-robots-tag'] ?? null} />
             <Fact label="Language" value={meta.htmlLang} />
-            <Fact
-              label="Structured data"
-              value={
-                meta.jsonLd.length > 0
-                  ? meta.jsonLd
-                      .map((b) => (b.valid ? (b.type ?? 'unknown') : 'invalid JSON'))
-                      .join(', ')
-                  : null
-              }
-            />
+            {meta.structuredData ? null : (
+              // Snapshots from before P7-01 only carry this JSON-LD summary.
+              <Fact
+                label="Structured data"
+                value={
+                  meta.jsonLd.length > 0
+                    ? meta.jsonLd
+                        .map((b) => (b.valid ? (b.type ?? 'unknown') : 'invalid JSON'))
+                        .join(', ')
+                    : null
+                }
+              />
+            )}
             <Fact label="Words" value={meta.wordCount} />
           </dl>
+        </Section>
+      ) : null}
+
+      {meta?.structuredData ? (
+        <Section title="Structured data">
+          <StructuredDataSection data={meta.structuredData} />
         </Section>
       ) : null}
 

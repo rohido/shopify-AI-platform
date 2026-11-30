@@ -29,7 +29,7 @@ describe('UX Basic audit (Phase 5)', () => {
     worker = await createTestWorker([
       [
         CRAWLER_NETWORK_OPTIONS,
-        { connectOverrides: { [SITE]: { host: '127.0.0.1', port: shop.port } } },
+        { connectOverrides: { [SITE]: { host: shop.address, port: shop.port } } },
       ],
     ]);
   });
@@ -116,5 +116,6 @@ describe('UX Basic audit (Phase 5)', () => {
     } finally {
       shop.setFaults({ cart: false, mobileMenu: false });
     }
-  });
+    // Two full browser audits: ~30 s on an idle machine, so the default timeout is too tight.
+  }, 120_000);
 });
