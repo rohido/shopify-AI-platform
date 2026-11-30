@@ -106,6 +106,11 @@ docs/           PLAN.md (status), DECISIONS.md (why)
 
 ## Gotchas (learned the hard way)
 
+- Browser requests are served by `@qa/browser`'s route guard; never let Chromium see a 3xx (it
+  follows redirects itself, outside the guard) and never use `context.request`/`route.fetch` (they
+  bypass the SSRF-guarded fetcher).
+- UX tests judge outcomes (`/cart.js`, checkout redirect), not clicks; only cart endpoints may get
+  POSTs (`isForbiddenUx`).
 - Browser screenshots are stored at device resolution (2× on mobile) but every box and stored
   size is in CSS px. Measure element boxes with the _current_ scroll offset (the probe scrolls).
 - shadcn `SheetContent` widths need the side variant (`data-[side=right]:sm:max-w-xl`); a plain

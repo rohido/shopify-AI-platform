@@ -6,7 +6,6 @@ import { useState } from 'react';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useUxResults } from '@/lib/api/ux';
-import { ChecksByArea } from './checks-by-area';
 import { UxResultDetail, UxStatusBadge } from './ux-result-detail';
 
 function Stat({ label, value }: { label: string; value: React.ReactNode }) {
@@ -91,7 +90,6 @@ export function UxDashboard({ results }: { results: ModuleResultsDto }) {
           </ul>
         )}
       </section>
-      <ChecksByArea runId={results.testRunId} checks={results.executions} />
     </div>
   );
 }

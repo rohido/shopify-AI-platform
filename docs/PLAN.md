@@ -11,13 +11,13 @@
 
 ## Now
 
-|                     |                                                                                                             |
-| ------------------- | ----------------------------------------------------------------------------------------------------------- |
-| **Current phase**   | Phase 5 — Browser engine + UI Basic + UX Basic                                                              |
-| **Status**          | 🟡 In progress — P5-01…P5-08 done (browser engine, UI Basic, visual regression, UX Basic, safety, fixtures) |
-| **Next action**     | P5-09 web app E2E smoke suite, then Phase 5 wrap-up (D-029, benchmark-store acceptance item)                |
-| **Last updated**    | 2026-11-30                                                                                                  |
-| **Blocked on user** | Shopify Partner account + 1–2 dev stores for the real-store acceptance items only.                          |
+|                     |                                                                                                            |
+| ------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **Current phase**   | Phase 6 — Reports, history, schedules, notifications                                                       |
+| **Status**          | ⬜ Not started (Phases 0–5 ✅; acceptance items P1-14, P3-11, P4-11, P5-10 wait for a dev/benchmark store) |
+| **Next action**     | P6-01 (read the Phase 6 section first)                                                                     |
+| **Last updated**    | 2026-11-30                                                                                                 |
+| **Blocked on user** | Shopify Partner account + dev stores, and benchmark store access, for the acceptance items only.           |
 
 ## Phase status
 
@@ -30,7 +30,7 @@ Legend: ⬜ not started · 🟡 in progress · ✅ done · ⏸ blocked
 | 2   | Issue engine + SEO Basic + Security Basic (passive)                                   | Basic    | ✅     |
 | 3   | Shopify integration & store data sync                                                 | Platform | ✅     |
 | 4   | Content & Store Data Basic (products, inventory, tax, collections, blogs, media)      | Basic    | ✅     |
-| 5   | Browser engine + UI Basic + UX Basic                                                  | Basic    | 🟡     |
+| 5   | Browser engine + UI Basic + UX Basic                                                  | Basic    | ✅     |
 | 6   | Reports, history, schedules, notifications                                            | Basic    | ⬜     |
 | 7   | SEO Advanced + Performance (structured data, Shopify SEO, CWV)                        | Advanced | ⬜     |
 | 8   | Content Advanced — storefront↔admin reconciliation, content graph, media intelligence | Advanced | ⬜     |
@@ -313,7 +313,8 @@ outcome (cart state), not by "the click didn't throw".
 - [x] P5-06 UX Basic tests with the PRD §4.7 result model: console errors & uncaught exceptions; failed resource requests; header/footer nav targets resolve; mobile menu opens and lists items; search for a term taken from a real product title returns results; PDP add-to-cart verified via `/cart.js` (item count + variant id); cart page renders line; empty-cart state; checkout button reaches the checkout domain then **stops**
 - [x] P5-07 Safety: no form submissions with data, payment endpoints blocked, carts cleared after tests, isolated contexts, per-domain concurrency limits
 - [x] P5-08 Tests: fixture pages with known layout defects; UX tests against a local mock Shopify storefront (cart.js simulation)
-- [ ] P5-09 Web app E2E smoke suite (Playwright, reusing the browser engine setup): register → project → audit → live completion, role-based UI hiding, mobile 390 px, dark mode (Phase 0 UI was verified with an ad-hoc Playwright script, not yet a committed suite)
+- [x] P5-09 Web app E2E smoke suite (Playwright, reusing the browser engine setup): register → project → audit → live completion, role-based UI hiding, mobile 390 px, dark mode (Phase 0 UI was verified with an ad-hoc Playwright script, not yet a committed suite)
+- [ ] P5-10 ⏸ Acceptance on benchmark stores (needs store access): off-canvas menus raise no overflow false positives, add-to-cart pass/fail from cart state, 15 sampled pages × 3 viewports < 6 min on one worker (local fixture: 10 × 3 in 13 s)
 
 ### UI — what to check
 
@@ -428,6 +429,7 @@ fixtures; scheduled audit runs unattended and emails the summary.
 
 Newest first. One line per meaningful step: date · phase/item · what changed · verification.
 
+- 2026-11-30 · **Phase 5 complete** (P5-10 benchmark-store acceptance pending) · Next: Phase 6 · D-029. P5-09: web E2E smoke suite (`pnpm --filter @qa/web e2e`) against the live stack — register → project → audit with live completion, viewer can't start audits, 390 px without overflow on dashboard/project/audit/issues, dark mode — 3/3 passed. Performance on the local fixture: UI audit 10 pages × 3 viewports in 13 s, UX journey (9 tests) in 13 s on one worker.
 - 2026-11-30 · **P5-06…P5-08** · UX Basic: nine journey tests with the PRD §4.7 result model (console errors, failed requests, header/footer links resolve, mobile menu opens, search finds a real product, add to cart verified via `/cart.js` count + variant, cart page lists the line, checkout reached then stopped, empty-cart state); `ux_test_results` table + screenshots; one UX rule per test (add-to-cart/checkout CRITICAL; errored runs INFO, skipped not applicable); UX dashboard with expected vs actual and evidence. Safety: POSTs only to cart endpoints, checkout/payment hosts blocked, carts cleared through the guarded fetcher, isolated contexts, one test at a time. **Security fix:** redirects are now followed inside the request guard hop by hop (Chromium followed fulfilled 3xx responses itself, bypassing the allow-list/SSRF checks). Verified: browser tests (journey passes; faults where clicks succeed but outcomes fail are caught), server integration test (9/9 pass; faults → CRITICAL add-to-cart + HIGH mobile-menu issues), `pnpm check` green.
 - 2026-11-30 · **P5-05** · Visual regression: first capture of a page × viewport becomes its baseline (`visual_baselines`); later captures are compared WebP-to-WebP with pixelmatch (masks + AA tolerance), the changed share and a diff image are stored, `ui.visual.changed` flags changes over a configurable tolerance (default 1%); members accept a capture as the new baseline (audit-logged) and the next audit verifies the issue. UI: Current/Baseline/Diff toggle and Δ badges in the gallery, visual-diff evidence in the issue drawer. Verified: integration test (baseline → identical = 0% → theme change flagged with diff → accept → VERIFIED only for the accepted page); live demo boxes aligned (CSS-px sizing fix, live scroll offsets).
 - 2026-11-30 · **P5-01…P5-04** · `packages/browser`: Playwright 1.65 headless shell, fresh context per page, every request served through the SSRF-guarded fetcher (allow-list: store hosts + Shopify asset CDN; websockets/service workers blocked), stabilization (no animations, fonts ready, lazy-load scroll, quiet network), popup dismissal, dynamic-region masks, in-page layout probe, WebP screenshots + thumbnails, pixelmatch diff helper, styled fixture shop with seeded layout defects and a `/cart.js` cart. Engine: template sampling + 12 UI rules (sideways scroll, cut-off content, covered controls, clipped text, mobile tap targets/text size, broken/distorted/upscaled/undimensioned/overflowing images, render failures). Server: `ui-audit` job (3 parallel contexts, storefront-password cookies), `ui_captures` table, tenant-scoped screenshot API. UI: Pages × viewports gallery with annotated screenshot viewer; screenshot evidence in the issue drawer. Verified: `pnpm check` green (browser 4 real-Chromium tests; server UI audit integration test: seeded defects only on the defect page, clean templates 0 findings).

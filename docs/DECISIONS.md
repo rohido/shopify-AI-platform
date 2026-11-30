@@ -377,3 +377,29 @@ P3-01 re-check of D-005 against Shopify's current docs. What changed and what we
 - **Deferred to P8:** the "variant without image" check needs `ProductVariant.media`, a third
   bulk-connection level (`ProductVariant.image` is deprecated); evaluating smart-collection
   conditions is P8-02.
+
+### D-029 · Browser engine (Phase 5) · 2026-11-30
+
+- **Chromium never touches the network.** Every request of a page (documents, scripts, images,
+  XHR) is intercepted and served through the same SSRF-guarded fetcher as the crawler; only the
+  store's hosts and Shopify's asset CDN are allowed, websockets and service workers are blocked.
+  Redirects are followed inside the guard hop by hop (allow-list and safety checks on every hop):
+  Chromium follows a fulfilled 3xx by itself, outside the interception, so it never receives one.
+  Trade-off: third-party widgets (reviews, chat, analytics) don't render in audits; findings are
+  about the store's own theme, and the request log shows what was blocked.
+- **Isolation and determinism.** One Chromium per worker, a fresh context per page or test,
+  reduced motion, animations frozen, fonts awaited, lazy content scrolled in, popups dismissed,
+  dynamic regions (carousels, timers, iframes, video) masked. Browser work runs on sampled
+  templates (D-020): home, cart, search and up to N pages per template, capped per audit.
+- **Measure in the page, judge in the engine.** An in-page probe records layout facts (overflow,
+  covered controls by hit-testing, clipped text, mobile tap targets/text size, image natural vs
+  rendered size); pure UI rules decide. Screenshots are stored as WebP at device resolution but
+  sized in CSS px, the space element boxes are measured in.
+- **Visual regression** compares against an accepted baseline per page × viewport (the first
+  capture), WebP to WebP so identical pages compare equal; changes stay flagged until fixed or
+  accepted as the new baseline.
+- **UX tests verify outcomes** (PRD §4.7): add to cart is judged by `/cart.js`, checkout by the
+  checkout redirect — a successful click is never enough. Safety: POSTs only to cart endpoints,
+  checkout/payment never loaded, carts emptied afterwards, one test at a time per store.
+- **E2E smoke suite** for the web app runs against a live local stack (`pnpm --filter @qa/web
+  e2e`), outside `pnpm check`, reusing the engine's headless shell.

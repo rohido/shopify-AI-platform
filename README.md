@@ -115,3 +115,14 @@ Both images run as the non-root `node` user. Configuration is environment-only (
 Integration tests boot the real NestJS app against `TEST_DATABASE_URL` / `TEST_REDIS_URL`. The
 suite applies migrations with `prisma migrate deploy` and truncates tables between tests, and it
 refuses to run against any database whose name doesn't contain `test`.
+
+## End-to-end smoke tests
+
+With the local stack running (web on `E2E_BASE_URL`, default `http://localhost:3100`, plus the API,
+worker and the demo storefront from `pnpm --filter @qa/browser shop` mapped as `demo-shop.com`):
+
+```bash
+pnpm --filter @qa/web e2e     # register → project → audit → live completion, roles, 390 px, dark mode
+```
+
+The suite is not part of `pnpm check` because it needs live servers.
