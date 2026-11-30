@@ -101,7 +101,7 @@ function CaptureViewer({
   const capture = detail.data?.capture;
   return (
     <Sheet open={captureId !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-5xl">
+      <SheetContent className="w-full overflow-y-auto data-[side=right]:sm:max-w-5xl">
         <SheetHeader>
           <SheetTitle className="pr-6">
             {capture ? `${pathOf(capture.pageUrl)} · ${capture.viewport}` : 'Screenshot'}

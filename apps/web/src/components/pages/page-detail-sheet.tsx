@@ -170,7 +170,7 @@ export function PageDetailSheet({
   const page = usePage(projectId, pageId);
   return (
     <Sheet open={pageId !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
+      <SheetContent className="w-full overflow-y-auto data-[side=right]:sm:max-w-xl">
         <SheetHeader>
           <SheetTitle className="truncate pr-6">
             {page.data ? pathOf(page.data.url) : 'Page'}

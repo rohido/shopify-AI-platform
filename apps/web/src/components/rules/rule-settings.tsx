@@ -434,7 +434,7 @@ export function RuleSettings({ projectId }: { projectId: string }) {
       )}
 
       <Sheet open={open !== null} onOpenChange={(next) => !next && setOpenId(null)}>
-        <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
+        <SheetContent className="w-full overflow-y-auto data-[side=right]:sm:max-w-lg">
           {open ? (
             <RuleEditor
               key={open.id}

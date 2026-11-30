@@ -11,8 +11,6 @@ export function collectLayout(): LayoutFacts {
   const MAX = 50;
   const MOBILE = window.innerWidth < 600;
   const vw = document.documentElement.clientWidth;
-  const sx = window.scrollX;
-  const sy = window.scrollY;
   const style = (el: Element) => getComputedStyle(el);
   const hiddenByAncestor = (el: Element): boolean =>
     el.closest('[aria-hidden="true"], [inert]') !== null;
@@ -24,9 +22,10 @@ export function collectLayout(): LayoutFacts {
     const r = el.getBoundingClientRect();
     return r.width > 0 && r.height > 0 && !hiddenByAncestor(el);
   };
+  // Current scroll offset at measurement time: hit-testing below scrolls the page.
   const box = (r: DOMRect): Box => ({
-    x: Math.round(r.left + sx),
-    y: Math.round(r.top + sy),
+    x: Math.round(r.left + window.scrollX),
+    y: Math.round(r.top + window.scrollY),
     width: Math.round(r.width),
     height: Math.round(r.height),
   });

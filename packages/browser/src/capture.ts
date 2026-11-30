@@ -15,7 +15,7 @@ export interface CaptureOptions {
   dismissSelectors?: readonly string[];
   /** Extra dynamic regions to mask in screenshots (project setting). */
   maskSelectors?: readonly string[];
-  /** Screenshots stop at this height (CSS px) to keep storage bounded. */
+  /** Screenshots stop at this height (CSS px): storage stays bounded and 2× captures stay under WebP's 16,383 px limit. */
   maxHeight?: number;
   timeoutMs?: number;
 }
@@ -43,7 +43,7 @@ export async function capturePage(
   options: CaptureOptions,
 ): Promise<CaptureResult> {
   const started = performance.now();
-  const maxHeight = options.maxHeight ?? 10_000;
+  const maxHeight = options.maxHeight ?? 8_000;
   const session = await openSession(browser, {
     viewport: options.viewport,
     fetcher: options.fetcher,

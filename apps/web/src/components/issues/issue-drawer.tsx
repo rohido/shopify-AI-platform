@@ -253,7 +253,7 @@ export function IssueDrawer({ issueId, onClose }: { issueId: string | null; onCl
   const issue = useIssue(issueId);
   return (
     <Sheet open={issueId !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
+      <SheetContent className="w-full overflow-y-auto data-[side=right]:sm:max-w-xl">
         <SheetHeader>
           <SheetTitle className="pr-8">{issue.data?.title ?? 'Issue'}</SheetTitle>
           <SheetDescription className="break-all">

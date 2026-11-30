@@ -229,11 +229,19 @@ export class UiAuditHandler implements QueueHandler {
         this.storage.put(screenshotKey, full.image, 'image/webp'),
         this.storage.put(thumbnailKey, thumb, 'image/webp'),
       ]);
+      // Stored at device resolution (sharp on 2× screens) but sized in CSS px, the space the
+      // element boxes are measured in.
+      const dpr = result.layout?.viewport.dpr ?? 1;
+      screenshot = { width: Math.round(full.width / dpr), height: Math.round(full.height / dpr) };
       await this.prisma.uiCapture.update({
         where: { id: row.id },
-        data: { screenshotKey, thumbnailKey, imageWidth: full.width, imageHeight: full.height },
+        data: {
+          screenshotKey,
+          thumbnailKey,
+          imageWidth: screenshot.width,
+          imageHeight: screenshot.height,
+        },
       });
-      screenshot = { width: full.width, height: full.height };
     }
     const layout = result.layout ? layoutFactsSchema.parse(result.layout) : null;
     return {

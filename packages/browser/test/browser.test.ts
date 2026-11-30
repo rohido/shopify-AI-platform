@@ -73,6 +73,9 @@ describe('browser engine', () => {
     expect(layout?.overflowing.map((item) => item.selector)).toEqual([
       expect.stringContaining('div.promo'),
     ]);
+    // Measured after scrolling for hit-testing: still in document coordinates, under the button.
+    const pair = layout?.obscuredControls[0];
+    expect(Math.abs((pair?.control.box.y ?? 0) - (pair?.coveredBy.box.y ?? -999))).toBeLessThan(10);
     expect(layout?.obscuredControls[0]).toMatchObject({
       control: { text: 'Size guide' },
       coveredBy: { text: 'Chat with us' },

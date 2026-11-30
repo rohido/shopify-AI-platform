@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 export interface ScreenshotBox {
   x: number;
@@ -33,12 +33,28 @@ export function AnnotatedScreenshot({
   maxHeight?: number;
 }) {
   const [failed, setFailed] = useState(false);
+  const scroller = useRef<HTMLDivElement>(null);
+  const target = highlight === null || highlight === undefined ? null : boxes[highlight];
+  // Bring the selected element into view inside the (scrollable) screenshot.
+  useEffect(() => {
+    const element = scroller.current;
+    if (element && target) {
+      element.scrollTo({
+        top: Math.max(0, (target.y / height) * element.scrollHeight - element.clientHeight / 3),
+        behavior: 'smooth',
+      });
+    }
+  }, [target, height]);
   if (failed) {
     return <p className="text-sm text-muted-foreground">The screenshot is no longer available.</p>;
   }
   const pct = (value: number, total: number) => `${(value / total) * 100}%`;
   return (
-    <div className="overflow-y-auto rounded-md ring-1 ring-foreground/10" style={{ maxHeight }}>
+    <div
+      ref={scroller}
+      className="overflow-y-auto rounded-md ring-1 ring-foreground/10"
+      style={{ maxHeight }}
+    >
       <div className="relative w-full" style={{ aspectRatio: `${width} / ${height}` }}>
         {/* biome-ignore lint/performance/noImgElement: authenticated API image, not a static asset */}
         <img
