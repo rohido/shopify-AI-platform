@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import {
+  API_PREFIX,
   type CreatedShareLinkDto,
   type CreateShareLinkInput,
   QUEUES,
@@ -10,7 +11,6 @@ import {
 } from '@qa/core';
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { AppError } from '../../common/errors/app-error.js';
-import { API_PREFIX } from '../../common/http/api-prefix.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { QueueService } from '../../common/queue/queue.service.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';

@@ -1,7 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { API_PREFIX } from '@qa/core';
 import type { NextFunction, Request, Response } from 'express';
 import type { AppConfig } from './common/config/app-config.js';
-import { API_PREFIX } from './common/http/api-prefix.js';
 
 function securityHeaders(_req: Request, res: Response, next: NextFunction): void {
   res.setHeader('X-Content-Type-Options', 'nosniff');

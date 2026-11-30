@@ -1,5 +1,6 @@
 'use client';
 
+import { SHOPIFY_STORE_DOMAIN } from '@qa/core';
 import { PlugIcon } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -22,11 +23,11 @@ function useShopField(initial: string) {
     field: (
       <TextField
         label="Shop domain"
-        placeholder="your-store.myshopify.com"
+        placeholder={`your-store.${SHOPIFY_STORE_DOMAIN}`}
         value={shop}
         autoComplete="off"
         onChange={(event) => setShop(event.target.value)}
-        description="The store’s permanent myshopify.com address (Settings → Domains in Shopify)."
+        description={`The store’s permanent ${SHOPIFY_STORE_DOMAIN} address (Settings → Domains in Shopify).`}
         required
       />
     ),

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { SHOPIFY_STORE_DOMAIN } from './constants.js';
 import {
   AUDIT_MODULES,
   FINDING_TYPES,
@@ -266,18 +267,21 @@ export const moduleParamSchema = z.enum(AUDIT_MODULES);
 
 // ---------- store integration ----------
 
+const STORE_DOMAIN_SUFFIX = `.${SHOPIFY_STORE_DOMAIN}`;
+const STORE_DOMAIN = new RegExp(
+  `^[a-z0-9][a-z0-9-]{0,62}${STORE_DOMAIN_SUFFIX.replaceAll('.', '\\.')}$`,
+);
+
 /** Accepts `store`, `store.myshopify.com` or a pasted admin/storefront URL on that domain. */
 export const shopDomainSchema = z
   .string()
   .trim()
   .toLowerCase()
   .transform((value) => value.replace(/^https?:\/\//, '').replace(/[/?#].*$/, ''))
-  .transform((value) => (value.endsWith('.myshopify.com') ? value : `${value}.myshopify.com`))
-  .pipe(
-    z
-      .string()
-      .regex(/^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/, 'Enter the store’s myshopify.com domain'),
-  );
+  .transform((value) =>
+    value.endsWith(STORE_DOMAIN_SUFFIX) ? value : `${value}${STORE_DOMAIN_SUFFIX}`,
+  )
+  .pipe(z.string().regex(STORE_DOMAIN, `Enter the store’s ${SHOPIFY_STORE_DOMAIN} domain`));
 
 const clientIdSchema = z.string().trim().min(8, 'Paste the app’s client ID').max(100);
 const clientSecretSchema = z.string().trim().min(8, 'Paste the app’s client secret').max(200);

@@ -1,9 +1,11 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import {
+  API_PREFIX,
   type ConnectShopifyClientCredentialsInput,
   type ConnectShopifyTokenInput,
   type OAuthStartDto,
   QUEUES,
+  SHOPIFY_STORE_DOMAIN,
   STORE_SYNC_JOB,
   type StartShopifyOAuthInput,
   type StoreConnectionDto,
@@ -35,7 +37,6 @@ import { z } from 'zod';
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { SecretBoxService } from '../../common/crypto/secret-box.js';
 import { AppError } from '../../common/errors/app-error.js';
-import { API_PREFIX } from '../../common/http/api-prefix.js';
 import { toJsonObject } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { DEFAULT_JOB_OPTIONS, QueueService } from '../../common/queue/queue.service.js';
@@ -83,7 +84,7 @@ function connectionFailure(error: unknown): AppError {
   } else if (error instanceof ShopifyApiError) {
     message = `Shopify returned an error: ${error.message}`;
   } else if (error instanceof FetchBlockedError || error instanceof FetchNetworkError) {
-    message = 'Could not reach the store. Check the myshopify.com domain.';
+    message = `Could not reach the store. Check the ${SHOPIFY_STORE_DOMAIN} domain.`;
   }
   return new AppError(HttpStatus.BAD_GATEWAY, 'STORE_CONNECTION_FAILED', message);
 }

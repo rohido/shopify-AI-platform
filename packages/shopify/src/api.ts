@@ -1,3 +1,5 @@
+import { SHOPIFY_STORE_DOMAIN, shopDomainSchema } from '@qa/core';
+
 /** Pinned GraphQL Admin API version (DECISIONS D-027); upgrade deliberately each quarter. */
 export const SHOPIFY_API_VERSION = '2026-10';
 
@@ -24,14 +26,12 @@ export function missingScopes(
 
 /** `store.myshopify.com`, or null when the value isn't a valid shop domain. */
 export function normalizeShopDomain(value: string): string | null {
-  const host = value
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, '')
-    .replace(/[/?#].*$/, '');
-  const domain = host.endsWith('.myshopify.com') ? host : `${host}.myshopify.com`;
-  return /^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/.test(domain) ? domain : null;
+  const parsed = shopDomainSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
 }
+
+/** Origin of the Shopify admin (a platform constant, the same for every store). */
+export const SHOPIFY_ADMIN_ORIGIN = 'https://admin.shopify.com';
 
 /** Admin sections that have a page per record, keyed by GID resource type. */
 const ADMIN_PATHS: Readonly<Record<string, string>> = {
@@ -42,27 +42,30 @@ const ADMIN_PATHS: Readonly<Record<string, string>> = {
   Location: 'settings/locations',
 };
 
-/**
- * Deep link into the Shopify admin for a record (`https://admin.shopify.com/store/<handle>/…`), or
- * null when the record type has no admin page. Variants open on their product's variant page.
- */
 /** The numeric id storefront URLs use for a Shopify GID (`?variant=123`); null for other ids. */
 export function storefrontId(externalId: string): string | null {
   return /^gid:\/\/shopify\/[A-Za-z]+\/(\d+)/.exec(externalId)?.[1] ?? null;
 }
 
+/**
+ * Deep link into the Shopify admin for a record (`<admin>/store/<handle>/…`), or null when the
+ * record type has no admin page. Variants open on their product's variant page.
+ */
 export function adminUrl(
   shopDomain: string,
   externalId: string,
   productExternalId?: string,
 ): string | null {
-  const store = shopDomain.replace(/\.myshopify\.com$/i, '');
+  const suffix = `.${SHOPIFY_STORE_DOMAIN}`;
+  const store = shopDomain.toLowerCase().endsWith(suffix)
+    ? shopDomain.slice(0, -suffix.length)
+    : shopDomain;
   const match = /^gid:\/\/shopify\/([A-Za-z]+)\/(\d+)/.exec(externalId);
   if (!match) {
     return null;
   }
   const [, type = '', id = ''] = match;
-  const base = `https://admin.shopify.com/store/${store}`;
+  const base = `${SHOPIFY_ADMIN_ORIGIN}/store/${store}`;
   if (type === 'ProductVariant') {
     const product = productExternalId ? /\/(\d+)$/.exec(productExternalId)?.[1] : undefined;
     return product ? `${base}/products/${product}/variants/${id}` : null;

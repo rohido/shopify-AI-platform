@@ -143,6 +143,9 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   `WEB_ORIGIN` (and `E2E_BASE_URL` for the E2E suites), or every mutation fails.
 - A running `next dev` reloads `next.config.ts` on every save: change it in one write. A
   half-applied multi-step edit crashes the dev server.
+- `next.config.ts` imports `API_PREFIX` from `@qa/core`'s build, and Next re-reads it only when the
+  config file changes: rebuild `@qa/core` first, or restart `next dev` after rebuilding — otherwise
+  the prefix is `undefined` and every `/api/v1` call 404s.
 - Prisma refuses destructive commands (`migrate reset`) when run by an AI agent. Never set its
   consent variable yourself; tests use `migrate deploy` + TRUNCATE on the `*_test` database instead.
 - Server test runs share `qa_test` and Valkey db 15 and truncate them between cases, so two runs

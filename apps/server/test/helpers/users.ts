@@ -1,8 +1,8 @@
 import type { MeResponse, ProjectDto } from '@qa/core';
+import { API_PREFIX } from '@qa/core';
 import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import { expect } from 'vitest';
-import { API_PREFIX } from '../../src/common/http/api-prefix.js';
 
 export const API = `/${API_PREFIX}`;
 export const PASSWORD = 'correct horse battery staple';

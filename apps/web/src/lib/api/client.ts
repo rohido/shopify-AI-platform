@@ -1,6 +1,6 @@
-import type { ApiErrorBody, ApiFieldError, ErrorCode } from '@qa/core';
+import { API_PREFIX, type ApiErrorBody, type ApiFieldError, type ErrorCode } from '@qa/core';
 
-export const API_BASE = '/api/v1';
+export const API_BASE = `/${API_PREFIX}`;
 export const ORG_HEADER = 'x-organization-id';
 
 /** Error thrown for every non-2xx API response, carrying the server's ApiErrorBody. */

@@ -1,9 +1,10 @@
 import path from 'node:path';
+import { API_PREFIX } from '@qa/core';
 import type { NextConfig } from 'next';
 import { z } from 'zod';
 
 /**
- * Base URL of the NestJS API behind the /api/v1 rewrite: `API_URL` from apps/web/.env locally, a
+ * Base URL of the NestJS API behind the API_PREFIX rewrite: `API_URL` from apps/web/.env locally, a
  * build arg in Docker. There is no default because a guessed URL proxies to the wrong API. Next
  * evaluates the rewrites in `next dev`, `next build` and `next typegen`, so all three need it.
  */
@@ -24,10 +25,10 @@ const nextConfig: NextConfig = {
   // workspace packages (@qa/core) are included.
   output: 'standalone',
   outputFileTracingRoot: path.join(import.meta.dirname, '../..'),
-  // Browser calls stay same-origin (/api/v1/...), so the session cookie is first-party and no CORS
+  // Browser calls stay same-origin (/<API_PREFIX>/...), so the session cookie is first-party and no CORS
   // is needed. In production the load balancer routes /api to the API service directly.
   async rewrites() {
-    return [{ source: '/api/v1/:path*', destination: `${apiUrl()}/api/v1/:path*` }];
+    return [{ source: `/${API_PREFIX}/:path*`, destination: `${apiUrl()}/${API_PREFIX}/:path*` }];
   },
   async headers() {
     return [

@@ -1,7 +1,7 @@
 import { type DynamicModule, Module } from '@nestjs/common';
+import { API_PREFIX } from '@qa/core';
 import { LoggerModule } from 'nestjs-pino';
 import type { AppConfig } from '../config/app-config.js';
-import { API_PREFIX } from '../http/api-prefix.js';
 
 /** Paths removed from every log line; secrets must never reach logs (PRD §18.3). */
 export const REDACTED_LOG_PATHS = [
