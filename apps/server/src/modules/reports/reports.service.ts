@@ -10,6 +10,7 @@ import {
 } from '@qa/core';
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { AppError } from '../../common/errors/app-error.js';
+import { API_PREFIX } from '../../common/http/api-prefix.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { QueueService } from '../../common/queue/queue.service.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
@@ -182,7 +183,7 @@ export class ReportsService {
       metadata: { shareLinkId: link.id, scope: input.scope, expiresInDays: input.expiresInDays },
     });
     // The token is shown once; only its hash is stored.
-    return { ...toShareDto(link), url: `${this.config.publicUrl}/api/v1/share/${token}` };
+    return { ...toShareDto(link), url: `${this.config.publicUrl}/${API_PREFIX}/share/${token}` };
   }
 
   async listShareLinks(organizationId: string, testRunId: string): Promise<ShareLinkDto[]> {

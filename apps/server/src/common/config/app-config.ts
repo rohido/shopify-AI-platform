@@ -4,8 +4,10 @@ import { z } from 'zod';
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
-  API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
-  WEB_ORIGIN: z.url().default('http://localhost:3000'),
+  // Ports, origins and the sender address have no defaults: a guessed value quietly breaks the
+  // Origin guard, links in emails or SES delivery, so a missing one stops startup instead.
+  API_PORT: z.coerce.number().int().min(1).max(65535),
+  WEB_ORIGIN: z.url(),
   DATABASE_URL: z.url(),
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
   REDIS_URL: z.url(),
@@ -38,7 +40,7 @@ const envSchema = z.object({
   BROWSER_EXECUTABLE_PATH: z.string().min(1).optional(),
   /** `file` writes emails to MAIL_DIR (development); `ses` sends through Amazon SES. */
   MAIL_DRIVER: z.enum(['file', 'ses']).default('file'),
-  MAIL_FROM: z.string().min(3).default('QA Intelligence <no-reply@qa-intelligence.local>'),
+  MAIL_FROM: z.string().min(3),
   MAIL_DIR: z.string().min(1).default('.data/mail'),
   SES_REGION: z.string().min(1).optional(),
 });

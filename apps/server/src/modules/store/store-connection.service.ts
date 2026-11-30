@@ -35,6 +35,7 @@ import { z } from 'zod';
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { SecretBoxService } from '../../common/crypto/secret-box.js';
 import { AppError } from '../../common/errors/app-error.js';
+import { API_PREFIX } from '../../common/http/api-prefix.js';
 import { toJsonObject } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { DEFAULT_JOB_OPTIONS, QueueService } from '../../common/queue/queue.service.js';
@@ -109,11 +110,11 @@ export class StoreConnectionService {
   ) {}
 
   get callbackUrl(): string {
-    return `${this.config.publicUrl}/api/v1/integrations/shopify/callback`;
+    return `${this.config.publicUrl}/${API_PREFIX}/integrations/shopify/callback`;
   }
 
   get webhookUrl(): string {
-    return `${this.config.publicUrl}/api/v1/webhooks/shopify`;
+    return `${this.config.publicUrl}/${API_PREFIX}/webhooks/shopify`;
   }
 
   async overview(organizationId: string, projectId: string): Promise<StoreOverviewDto> {

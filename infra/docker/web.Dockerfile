@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1.7
-# Next.js standalone server. API_URL is baked into the /api rewrite at build time; in production
-# the load balancer usually routes /api/* to the API service directly.
+# Next.js standalone server. API_URL is baked into the /api rewrite at build time and has no
+# default (the build fails without it); in production the load balancer usually routes /api/* to
+# the API service directly.
 #   docker build -f infra/docker/web.Dockerfile --build-arg API_URL=http://api:4000 -t qa-web .
 
 ARG NODE_VERSION=26
@@ -10,7 +11,7 @@ RUN npm install -g pnpm@11.22.0 && npm cache clean --force
 WORKDIR /repo
 
 FROM base AS build
-ARG API_URL=http://api:4000
+ARG API_URL
 ENV API_URL=${API_URL} NEXT_TELEMETRY_DISABLED=1
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
 COPY packages/core/package.json packages/core/

@@ -23,7 +23,8 @@ Prerequisites: Node 26 (`.nvmrc`), pnpm 11, Docker.
 ```bash
 docker compose up -d                                # Postgres :5433, Valkey :6380 (+ qa_test DB)
 pnpm install
-cp apps/server/.env.example apps/server/.env
+cp apps/server/.env.example apps/server/.env         # API + worker settings
+cp apps/web/.env.example apps/web/.env               # API_URL (+ E2E settings)
 pnpm db:migrate                                     # apply migrations to the dev database
 pnpm dev                                            # web :3000 · api :4000 · worker
 ```
@@ -31,13 +32,20 @@ pnpm dev                                            # web :3000 · api :4000 · 
 Open http://localhost:3000, create an account, add a project and start an audit — the run flows
 through the real queue pipeline and its progress streams live.
 
+Addresses, origins and ports have no defaults in code: each app reads them from its own `.env`
+(or the environment) and refuses to start without them. To serve the web app on another port, run
+`PORT=3100 pnpm --filter @qa/web dev` and set the API's `WEB_ORIGIN` to match.
+
 ## Local demo store
 
 Audits crawl real storefronts. To develop without touching anyone's store, run the bundled
-Shopify-like fixture and route a demo hostname to it (development only — refused in production):
+Shopify-like fixture and route a demo hostname to it (development only — refused in production).
+Each demo server reads its host and port from its package's `.env` (copy the `.env.example` next
+to it); the values below are the examples':
 
 ```bash
-pnpm --filter @qa/crawler fixture                    # serves http://demo-store.com on 127.0.0.1:4500
+cp packages/crawler/.env.example packages/crawler/.env   # DEMO_STORE_HOST, DEMO_STORE_PORT
+pnpm --filter @qa/crawler fixture                        # serves http://demo-store.com on port 4500
 # apps/server/.env
 CRAWLER_HOST_OVERRIDES=demo-store.com=127.0.0.1:4500
 ```
@@ -45,14 +53,15 @@ CRAWLER_HOST_OVERRIDES=demo-store.com=127.0.0.1:4500
 Then create a project for `http://demo-store.com` and start an audit.
 
 Browser checks (UI/UX) need Chromium once: `pnpm --filter @qa/browser install-browser`. A styled
-demo storefront with seeded layout defects runs with `pnpm --filter @qa/browser shop` (map
-`demo-shop.com=127.0.0.1:4700` in `CRAWLER_HOST_OVERRIDES`, then create a project for
-`http://demo-shop.com`).
+demo storefront with seeded layout defects runs with `pnpm --filter @qa/browser shop`
+(`DEMO_SHOP_HOST` / `DEMO_SHOP_PORT` in `packages/browser/.env`; map `demo-shop.com=127.0.0.1:4700`
+in `CRAWLER_HOST_OVERRIDES`, then create a project for `http://demo-shop.com`).
 
 To try the Shopify integration without a real store, run the mock Admin API too:
 
 ```bash
-pnpm --filter @qa/shopify mock                       # demo-store.myshopify.com on 127.0.0.1:4600
+cp packages/shopify/.env.example packages/shopify/.env   # MOCK_SHOP_DOMAIN, MOCK_SHOP_PORT
+pnpm --filter @qa/shopify mock                           # demo-store.myshopify.com on port 4600
 # apps/server/.env (development only — both are refused in production)
 CRAWLER_HOST_OVERRIDES=demo-store.com=127.0.0.1:4500,demo-store.myshopify.com=127.0.0.1:4600
 SHOPIFY_INSECURE_HTTP=true
@@ -108,15 +117,16 @@ docker build -f infra/docker/web.Dockerfile --build-arg API_URL=http://api:4000 
 ```
 
 Both images run as the non-root `node` user. Configuration is environment-only (see
-`apps/server/.env.example`); the API refuses to start with an invalid configuration.
+`apps/server/.env.example`); the API refuses to start with an invalid configuration. The web image
+needs `--build-arg API_URL=…` (no default; the build fails without it).
 
 ## Email
 
 The API and worker send email through `MAIL_DRIVER`: `file` (default) writes every message to
 `MAIL_DIR` (`apps/server/.data/mail`, one `.json` + `.html` per email — open the HTML to see
 invitations and audit notifications), `ses` sends through Amazon SES v2 with the standard AWS
-credential chain (`SES_REGION`, verified `MAIL_FROM` domain). Every attempt is logged in the
-`email_messages` table.
+credential chain (`SES_REGION`). `MAIL_FROM` is always required (with SES, on a verified domain).
+Every attempt is logged in the `email_messages` table.
 
 ## Testing
 
@@ -126,15 +136,20 @@ refuses to run against any database whose name doesn't contain `test`.
 
 ## End-to-end smoke tests
 
-With the local stack running (web on `E2E_BASE_URL`, default `http://localhost:3100`, plus the API,
-worker and the demo storefront from `pnpm --filter @qa/browser shop` mapped as `demo-shop.com`):
+With the local stack running (web app, API, worker and the demo storefront from
+`pnpm --filter @qa/browser shop`, mapped with `CRAWLER_HOST_OVERRIDES`) and the `E2E_*` settings
+in `apps/web/.env` (see `apps/web/.env.example`; no defaults, the suite stops if one is missing):
 
 ```bash
 pnpm --filter @qa/web e2e     # register → project → audit → live completion, roles, 390 px, dark mode,
                               # schedule + notifications, invite → sign up from the link → join
 ```
 
-The invitation test reads the link from the API's development mailbox (`E2E_MAIL_DIR`, default
-`apps/server/.data/mail`).
+| Variable        | What it is                                                                      |
+| --------------- | ------------------------------------------------------------------------------- |
+| `E2E_BASE_URL`  | The web app under test; the API's `WEB_ORIGIN` must be the same origin          |
+| `E2E_STORE_URL` | The store the suite audits (its host mapped to the demo storefront)             |
+| `E2E_PASSWORD`  | Password of the throwaway accounts the suite registers (10+ characters)         |
+| `E2E_MAIL_DIR`  | The API's `MAIL_DIR`, relative to `apps/web`; invitation links are read from it |
 
 The suite is not part of `pnpm check` because it needs live servers.

@@ -32,12 +32,15 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
     LOG_LEVEL: 'silent',
     DATABASE_URL: assertTestDatabase(process.env.TEST_DATABASE_URL),
     REDIS_URL: requireEnv('TEST_REDIS_URL'),
+    // Supertest drives the app in-process: nothing listens on API_PORT or serves WEB_ORIGIN.
+    API_PORT: '4000',
     WEB_ORIGIN: 'http://localhost:3000',
     WORKER_QUEUES: '*',
     WORKER_CONCURRENCY: '4',
     ENCRYPTION_KEY: TEST_ENCRYPTION_KEY,
     ARTIFACTS_DIR: TEST_ARTIFACTS_DIR,
     MAIL_DRIVER: 'file',
+    MAIL_FROM: 'QA Intelligence <no-reply@example.com>',
     MAIL_DIR: TEST_MAIL_DIR,
     // The mock Shopify in tests speaks plain HTTP (refused in production).
     SHOPIFY_INSECURE_HTTP: 'true',

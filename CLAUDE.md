@@ -45,6 +45,11 @@ docs/           PLAN.md (status), DECISIONS.md (why)
 - Tests with every change: unit tests for logic (every audit rule: positive, negative, edge case),
   integration tests against real Postgres/Valkey for API endpoints. No internet in tests — use local fixture servers.
 - Delete dead code. No TODO without a matching PLAN.md item.
+- No hardcoded URLs, hosts or ports — anywhere, tests and fixtures included. Deployment-dependent
+  values (web/API origins, ports, mail/storage endpoints, demo and fixture hosts) come from the
+  zod-validated config/env or from the caller (a fixture's options, a test's config); URLs are
+  built from that base plus route constants. Fixed identifiers of standards (schema.org
+  vocabulary, XML namespaces) are named constants defined once. Aditya asked for this on 2026-11-30.
 
 **Modularity**
 
@@ -133,8 +138,11 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   after a migration or new columns look missing to TypeScript.
 - Rules should return `checked` (entity keys they evaluated). Without it a fixed issue only
   auto-verifies after a complete crawl (DECISIONS D-022) — page-capped stores would keep it open.
-- The API's Origin guard only accepts `WEB_ORIGIN`. Serving the web app on another port (e.g. 3100
-  when 3000 is taken) needs the API started with a matching `WEB_ORIGIN`, or every mutation fails.
+- The API's Origin guard only accepts `WEB_ORIGIN`. Serving the web app on another port
+  (`PORT=3100 pnpm --filter @qa/web dev` when 3000 is taken) needs the API started with a matching
+  `WEB_ORIGIN` (and `E2E_BASE_URL` for the E2E suites), or every mutation fails.
+- A running `next dev` reloads `next.config.ts` on every save: change it in one write. A
+  half-applied multi-step edit crashes the dev server.
 - Prisma refuses destructive commands (`migrate reset`) when run by an AI agent. Never set its
   consent variable yourself; tests use `migrate deploy` + TRUNCATE on the `*_test` database instead.
 - NestJS DI needs emitted decorator metadata: `tsc` builds the server and Vitest uses oxc with

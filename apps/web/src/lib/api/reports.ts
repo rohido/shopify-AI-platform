@@ -9,13 +9,13 @@ import type {
 } from '@qa/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useActiveOrg } from '../org-context';
-import { api } from './client';
+import { API_BASE, api } from './client';
 
 export const reportDownloadUrl = (orgId: string, reportId: string) =>
-  `/api/v1/reports/${reportId}/download?organizationId=${orgId}`;
+  `${API_BASE}/reports/${reportId}/download?organizationId=${orgId}`;
 
 export const reportPreviewUrl = (orgId: string, testRunId: string, scope: ReportScope) =>
-  `/api/v1/test-runs/${testRunId}/report/preview?scope=${scope}&organizationId=${orgId}`;
+  `${API_BASE}/test-runs/${testRunId}/report/preview?scope=${scope}&organizationId=${orgId}`;
 
 const keys = {
   reports: (orgId: string, runId: string) => ['org', orgId, 'run', runId, 'reports'] as const,

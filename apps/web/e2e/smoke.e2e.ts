@@ -1,14 +1,14 @@
 import { launchBrowser } from '@qa/browser';
 import type { Browser, BrowserContext, Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { API_BASE } from '../src/lib/api/client';
+import { e2eEnv } from './e2e-env';
 
 /**
  * Web app smoke suite (P5-09) against a running local stack — see README "End-to-end smoke
  * tests". It drives the real UI in Playwright's headless shell (the browser engine's setup).
  */
-const BASE = process.env.E2E_BASE_URL ?? 'http://localhost:3100';
-const STORE = process.env.E2E_STORE_URL ?? 'http://demo-shop.com';
-const PASSWORD = 'e2e-password-123';
+const { baseUrl: BASE, storeUrl: STORE, password: PASSWORD } = e2eEnv;
 const stamp = Date.now();
 
 async function register(context: BrowserContext, name: string, email: string): Promise<Page> {
@@ -74,16 +74,19 @@ describe('web app smoke (P5-09)', () => {
     const viewerEmail = `e2e-viewer-${stamp}@example.com`;
     const viewerContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const viewer = await register(viewerContext, 'E2E Viewer', viewerEmail);
-    const added = await page.evaluate(async (email) => {
-      const me = await (await fetch('/api/v1/auth/me')).json();
-      const orgId = me.organizations[0].id as string;
-      const response = await fetch(`/api/v1/organizations/${orgId}/members`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ email, role: 'VIEWER' }),
-      });
-      return { status: response.status, orgId };
-    }, viewerEmail);
+    const added = await page.evaluate(
+      async ({ api, email }) => {
+        const me = await (await fetch(`${api}/auth/me`)).json();
+        const orgId = me.organizations[0].id as string;
+        const response = await fetch(`${api}/organizations/${orgId}/members`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ email, role: 'VIEWER' }),
+        });
+        return { status: response.status, orgId };
+      },
+      { api: API_BASE, email: viewerEmail },
+    );
     expect(added.status).toBe(201);
     await viewer.evaluate(
       (orgId) => window.localStorage.setItem('qa.activeOrganization', orgId),

@@ -3,10 +3,10 @@
 import type { UxResultDto } from '@qa/core';
 import { useQuery } from '@tanstack/react-query';
 import { useActiveOrg } from '../org-context';
-import { api } from './client';
+import { API_BASE, api } from './client';
 
 export function uxImageUrl(orgId: string, testRunId: string, resultId: string): string {
-  return `/api/v1/test-runs/${testRunId}/ux-results/${resultId}/image?organizationId=${orgId}`;
+  return `${API_BASE}/test-runs/${testRunId}/ux-results/${resultId}/image?organizationId=${orgId}`;
 }
 
 export function useUxResults(testRunId: string) {

@@ -3,7 +3,7 @@
 import type { UiCaptureDetailDto, UiCaptureDto } from '@qa/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useActiveOrg } from '../org-context';
-import { api } from './client';
+import { API_BASE, api } from './client';
 
 /** Screenshot URL for <img>: same-origin, cookie-authenticated, org in the query. */
 export function captureImageUrl(
@@ -12,7 +12,7 @@ export function captureImageUrl(
   captureId: string,
   variant: 'full' | 'thumb' | 'diff' | 'baseline',
 ): string {
-  return `/api/v1/test-runs/${testRunId}/ui-captures/${captureId}/image/${variant}?organizationId=${orgId}`;
+  return `${API_BASE}/test-runs/${testRunId}/ui-captures/${captureId}/image/${variant}?organizationId=${orgId}`;
 }
 
 export function useUiCaptures(testRunId: string) {

@@ -1,3 +1,5 @@
+import { API_BASE } from './client';
+
 /**
  * Same-origin URL of a CSV download. Links can't send headers, so the organization goes in the
  * query (the API's org guard accepts `?organizationId=`); the session cookie authenticates.
@@ -13,5 +15,5 @@ export function downloadUrl(
       query.set(key, String(value));
     }
   }
-  return `/api/v1${path}?${query}`;
+  return `${API_BASE}${path}?${query}`;
 }

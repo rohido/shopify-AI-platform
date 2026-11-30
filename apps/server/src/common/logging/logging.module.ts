@@ -1,6 +1,7 @@
 import { type DynamicModule, Module } from '@nestjs/common';
 import { LoggerModule } from 'nestjs-pino';
 import type { AppConfig } from '../config/app-config.js';
+import { API_PREFIX } from '../http/api-prefix.js';
 
 /** Paths removed from every log line; secrets must never reach logs (PRD §18.3). */
 export const REDACTED_LOG_PATHS = [
@@ -25,7 +26,7 @@ export class LoggingModule {
           pinoHttp: {
             level: config.logLevel,
             redact: { paths: REDACTED_LOG_PATHS, censor: '[redacted]' },
-            autoLogging: { ignore: (req) => req.url?.startsWith('/api/v1/health') ?? false },
+            autoLogging: { ignore: (req) => req.url?.startsWith(`/${API_PREFIX}/health`) ?? false },
             customProps: () => ({ service }),
             // Log what's needed to trace a request, not every header (less noise, less exposure).
             serializers: {

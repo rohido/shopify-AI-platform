@@ -3,14 +3,13 @@ import path from 'node:path';
 import { launchBrowser } from '@qa/browser';
 import type { Browser, BrowserContext, Page } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { e2eEnv } from './e2e-env';
 
 /**
  * Schedules, notifications and invitations (P6-05, P6-07) through the real UI. Invitation links
  * are read from the API's file mail driver (MAIL_DIR), as a developer would.
  */
-const BASE = process.env.E2E_BASE_URL ?? 'http://localhost:3100';
-const MAIL_DIR = process.env.E2E_MAIL_DIR ?? path.resolve('../server/.data/mail');
-const PASSWORD = 'e2e-password-123';
+const { baseUrl: BASE, storeUrl: STORE, password: PASSWORD, mailDir: MAIL_DIR } = e2eEnv;
 const stamp = Date.now();
 const inviteeEmail = `e2e-invitee-${stamp}@example.com`;
 
@@ -75,7 +74,7 @@ describe('team and automation (P6-05, P6-07)', () => {
   it('schedules weekly audits and email notifications for a project', async () => {
     await page.getByRole('button', { name: 'New project' }).first().click();
     await page.getByLabel('Project name').fill(`Scheduled store ${stamp}`);
-    await page.getByLabel('Store URL').fill('http://demo-shop.com');
+    await page.getByLabel('Store URL').fill(STORE);
     await page.getByRole('button', { name: 'Create project' }).click();
     await page.waitForURL('**/projects/*');
     await page.goto(`${page.url()}/settings`);
