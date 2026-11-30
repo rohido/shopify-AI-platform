@@ -145,6 +145,10 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   half-applied multi-step edit crashes the dev server.
 - Prisma refuses destructive commands (`migrate reset`) when run by an AI agent. Never set its
   consent variable yourself; tests use `migrate deploy` + TRUNCATE on the `*_test` database instead.
+- Server test runs share `qa_test` and Valkey db 15 and truncate them between cases, so two runs
+  at once (e.g. parallel agent sessions) fail at random: lost runs, 401s, `ENOTFOUND` fixture
+  hosts. Take turns, or give one run its own `TEST_DATABASE_URL` (name must contain `test`) and
+  `TEST_REDIS_URL` db index.
 - NestJS DI needs emitted decorator metadata: `tsc` builds the server and Vitest uses oxc with
   `decorator.emitDecoratorMetadata`. Don't run the server through tsx/esbuild. Injected classes must
   be value imports (Biome `useImportType` is off in `apps/server` for this reason).
