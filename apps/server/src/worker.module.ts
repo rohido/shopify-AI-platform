@@ -15,6 +15,8 @@ import { DiscoveryModule } from './modules/discovery/discovery.module.js';
 import { OrchestratorHandler } from './modules/orchestrator/orchestrator.handler.js';
 import { OrchestratorModule } from './modules/orchestrator/orchestrator.module.js';
 import { OutboxDispatcher } from './modules/outbox/outbox-dispatcher.service.js';
+import { ReportHandler } from './modules/reports/report.handler.js';
+import { ReportsWorkerModule } from './modules/reports/reports-worker.module.js';
 import { CONTENT_AUDIT_HANDLERS } from './modules/rule-engine/content-audit.service.js';
 import { RuleEngineModule } from './modules/rule-engine/rule-engine.module.js';
 import { SecurityAuditHandler } from './modules/rule-engine/security-audit.handler.js';
@@ -43,6 +45,7 @@ export class WorkerModule {
         RuleEngineModule,
         StoreSyncModule,
         BrowserAuditModule,
+        ReportsWorkerModule,
       ],
       providers: [
         OutboxDispatcher,
@@ -59,6 +62,7 @@ export class WorkerModule {
             CONTENT_AUDIT_HANDLERS,
             UiAuditHandler,
             UxAuditHandler,
+            ReportHandler,
           ],
         },
       ],

@@ -181,12 +181,20 @@ export default function AuditDetailPage() {
               View project
             </Link>
             {isTerminalRunStatus(data.status) ? (
-              <Link
-                href={`/audits/${data.id}/compare`}
-                className="underline-offset-4 hover:underline"
-              >
-                Compare
-              </Link>
+              <>
+                <Link
+                  href={`/audits/${data.id}/compare`}
+                  className="underline-offset-4 hover:underline"
+                >
+                  Compare
+                </Link>
+                <Link
+                  href={`/reports?run=${data.id}`}
+                  className="underline-offset-4 hover:underline"
+                >
+                  Report
+                </Link>
+              </>
             ) : null}
           </span>
         }

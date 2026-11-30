@@ -19,6 +19,7 @@ import { IssuesModule } from './modules/issues/issues.module.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
 import { PagesModule } from './modules/pages/pages.controller.js';
 import { ProjectsModule } from './modules/projects/projects.module.js';
+import { ReportsModule } from './modules/reports/reports.module.js';
 import { ResultsModule } from './modules/results/results.module.js';
 import { RulesModule } from './modules/rules/rules.module.js';
 import { StoreModule } from './modules/store/store.module.js';
@@ -49,6 +50,7 @@ export class AppModule {
         IssuesModule,
         StoreModule,
         RulesModule,
+        ReportsModule,
       ],
       providers: [
         { provide: APP_FILTER, useClass: ApiExceptionFilter },

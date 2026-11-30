@@ -11,9 +11,10 @@ import {
 } from '@qa/core';
 import { csvFile } from '../../common/http/csv.js';
 import { CurrentOrg, type OrgContext } from '../../common/http/request-context.js';
+import { ComparisonService } from '../history/comparison.service.js';
+import { HistoryModule } from '../history/history.module.js';
 import { OrgGuard } from '../organizations/org.guard.js';
 import { OrganizationsModule } from '../organizations/organizations.module.js';
-import { ComparisonService } from './comparison.service.js';
 import { ResultsService } from './results.service.js';
 import { UiCapturesController, UiCapturesService } from './ui-captures.controller.js';
 import { UxResultsController, UxResultsService } from './ux-results.controller.js';
@@ -97,9 +98,9 @@ export class ResultsController {
 }
 
 @Module({
-  imports: [OrganizationsModule],
+  imports: [OrganizationsModule, HistoryModule],
   controllers: [ResultsController, UiCapturesController, UxResultsController],
-  providers: [ResultsService, UiCapturesService, UxResultsService, ComparisonService],
+  providers: [ResultsService, UiCapturesService, UxResultsService],
   exports: [ResultsService],
 })
 export class ResultsModule {}
