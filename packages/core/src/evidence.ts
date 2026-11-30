@@ -35,6 +35,17 @@ export type EvidenceItem =
       width: number;
       height: number;
       boxes: { x: number; y: number; width: number; height: number; label: string }[];
+    }
+  | {
+      /** Visual regression: the current screenshot against the accepted baseline (P5-05). */
+      kind: 'visual_diff';
+      label: string;
+      testRunId: string;
+      captureId: string;
+      baselineTestRunId: string;
+      baselineCaptureId: string;
+      /** Changed share of pixels, 0–1. */
+      changedRatio: number;
     };
 
 /** Lists are capped so evidence stays small; `total` keeps the true count. */

@@ -283,6 +283,7 @@ model Project {
   pages        Page[]
   issues       Issue[]
   integration  ProjectIntegration?
+  baselines    VisualBaseline[]
   syncRuns     SyncRun[]
 
   @@index([organizationId, deletedAt])
@@ -947,32 +948,55 @@ model ShopPage {
 /// One sampled page rendered at one viewport in an audit (P5-02/P5-03): screenshot artifacts,
 /// measured layout facts and what happened on the wire.
 model UiCapture {
-  id            String   @id @default(uuid(7)) @db.Uuid
-  testRunId     String   @map("test_run_id") @db.Uuid
-  projectId     String   @map("project_id") @db.Uuid
-  pageUrl       String   @map("page_url")
-  pageType      PageType @map("page_type")
-  viewport      String
-  width         Int
-  height        Int
-  httpStatus    Int?     @map("http_status")
-  error         String?
-  screenshotKey String?  @map("screenshot_key")
-  thumbnailKey  String?  @map("thumbnail_key")
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  testRunId          String   @map("test_run_id") @db.Uuid
+  projectId          String   @map("project_id") @db.Uuid
+  pageUrl            String   @map("page_url")
+  pageType           PageType @map("page_type")
+  viewport           String
+  width              Int
+  height             Int
+  httpStatus         Int?     @map("http_status")
+  error              String?
+  screenshotKey      String?  @map("screenshot_key")
+  thumbnailKey       String?  @map("thumbnail_key")
   /// Stored screenshot size (CSS px; capped height) and the full page height.
-  imageWidth    Int?     @map("image_width")
-  imageHeight   Int?     @map("image_height")
-  fullHeight    Int?     @map("full_height")
+  imageWidth         Int?     @map("image_width")
+  imageHeight        Int?     @map("image_height")
+  fullHeight         Int?     @map("full_height")
   /// LayoutFacts (@qa/core ui-models.ts).
-  layout        Json?
+  layout             Json?
   /// Console errors, failed and blocked requests (SessionLog).
-  log           Json?
-  durationMs    Int      @map("duration_ms")
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  log                Json?
+  /// Visual regression (P5-05): the baseline capture compared against, the changed share of
+  /// pixels and the stored diff image (only when something changed).
+  baselineCaptureId  String?  @map("baseline_capture_id") @db.Uuid
+  visualChangedRatio Float?   @map("visual_changed_ratio")
+  diffKey            String?  @map("diff_key")
+  durationMs         Int      @map("duration_ms")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   testRun TestRun @relation(fields: [testRunId], references: [id], onDelete: Cascade)
 
   @@unique([testRunId, pageUrl, viewport])
   @@index([projectId, pageUrl, viewport])
   @@map("ui_captures")
+}
+
+/// The approved look of a page × viewport (P5-05). The first capture becomes the baseline; later
+/// captures are compared with it until someone accepts a new one.
+model VisualBaseline {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  projectId    String   @map("project_id") @db.Uuid
+  /// Path + query of the page (stable across hosts and trailing slashes).
+  pageKey      String   @map("page_key")
+  viewport     String
+  captureId    String   @map("capture_id") @db.Uuid
+  acceptedById String?  @map("accepted_by") @db.Uuid
+  acceptedAt   DateTime @default(now()) @map("accepted_at") @db.Timestamptz(3)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, pageKey, viewport])
+  @@map("visual_baselines")
 }

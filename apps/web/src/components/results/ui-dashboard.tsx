@@ -5,9 +5,11 @@ import { AlertTriangleIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { SeverityBadge } from '@/components/issues/issue-badges';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Sheet,
@@ -16,7 +18,13 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import { captureImageUrl, useUiCapture, useUiCaptures } from '@/lib/api/captures';
+import {
+  captureImageUrl,
+  useAcceptBaseline,
+  useUiCapture,
+  useUiCaptures,
+} from '@/lib/api/captures';
+import { errorMessage } from '@/lib/forms';
 import { useActiveOrg } from '@/lib/org-context';
 import { pathOf } from '@/lib/pages';
 import { AnnotatedScreenshot } from './annotated-screenshot';
@@ -71,6 +79,15 @@ function CaptureTile({
             {capture.findings}
           </span>
         ) : null}
+        {capture.visual && capture.visual.changedRatio > 0 ? (
+          <span className="absolute bottom-1 left-1 rounded bg-amber-500 px-1 text-[10px] font-medium text-white tabular-nums">
+            Δ {(capture.visual.changedRatio * 100).toFixed(1)}%
+          </span>
+        ) : capture.isBaseline ? (
+          <span className="absolute bottom-1 left-1 rounded bg-foreground/70 px-1 text-[10px] font-medium text-background">
+            Baseline
+          </span>
+        ) : null}
       </div>
       <div className="flex items-center justify-between gap-1 px-0.5 text-xs">
         <span className="font-medium capitalize">{capture.viewport}</span>
@@ -79,6 +96,12 @@ function CaptureTile({
     </button>
   );
 }
+
+const VIEW_MODES = [
+  ['full', 'Current'],
+  ['baseline', 'Baseline'],
+  ['diff', 'Diff'],
+] as const;
 
 function CaptureViewer({
   testRunId,
@@ -91,9 +114,11 @@ function CaptureViewer({
   captureId: string | null;
   onClose: () => void;
 }) {
-  const { orgId } = useActiveOrg();
+  const { orgId, can } = useActiveOrg();
   const detail = useUiCapture(testRunId, captureId);
+  const accept = useAcceptBaseline(testRunId);
   const [selected, setSelected] = useState<number | null>(null);
+  const [mode, setMode] = useState<'full' | 'baseline' | 'diff'>('full');
   const findings = detail.data?.findings ?? [];
   const boxes = findings.flatMap((finding, index) =>
     finding.boxes.map((box) => ({ ...box, finding: index })),
@@ -125,17 +150,69 @@ function CaptureViewer({
             ) : detail.isError ? (
               <ErrorState error={detail.error} onRetry={() => void detail.refetch()} />
             ) : capture?.hasScreenshot && capture.imageWidth && capture.imageHeight ? (
-              <AnnotatedScreenshot
-                src={captureImageUrl(orgId, testRunId, capture.id, 'full')}
-                width={capture.imageWidth}
-                height={capture.imageHeight}
-                boxes={boxes}
-                highlight={
-                  selected === null ? null : boxes.findIndex((box) => box.finding === selected)
-                }
-                alt={`Screenshot of ${pathOf(capture.pageUrl)} at ${capture.viewport}`}
-                maxHeight={1200}
-              />
+              <div className="space-y-2">
+                {capture.visual ? (
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <fieldset
+                      className="inline-flex rounded-md ring-1 ring-foreground/15"
+                      aria-label="Screenshot view"
+                    >
+                      {VIEW_MODES.filter(
+                        ([value]) => value !== 'diff' || capture.visual?.hasDiff,
+                      ).map(([value, label]) => (
+                        <button
+                          key={value}
+                          type="button"
+                          aria-pressed={mode === value}
+                          onClick={() => setMode(value)}
+                          className={`px-3 py-1.5 first:rounded-l-md last:rounded-r-md ${mode === value ? 'bg-foreground text-background' : 'hover:bg-muted'}`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </fieldset>
+                    <span className="text-muted-foreground">
+                      {(capture.visual.changedRatio * 100).toFixed(2)}% of pixels changed vs
+                      baseline
+                    </span>
+                    {can('MEMBER') && capture.visual.changedRatio > 0 && !capture.isBaseline ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={accept.isPending}
+                        onClick={async () => {
+                          try {
+                            await accept.mutateAsync(capture.id);
+                            toast.success(
+                              'Accepted as the new baseline — the next audit compares against it',
+                            );
+                          } catch (error) {
+                            toast.error(errorMessage(error));
+                          }
+                        }}
+                      >
+                        Accept as baseline
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : capture.isBaseline ? (
+                  <p className="text-sm text-muted-foreground">
+                    This screenshot is the baseline for this page and viewport.
+                  </p>
+                ) : null}
+                <AnnotatedScreenshot
+                  key={mode}
+                  src={captureImageUrl(orgId, testRunId, capture.id, mode)}
+                  width={capture.imageWidth}
+                  height={capture.imageHeight}
+                  boxes={mode === 'full' ? boxes : []}
+                  highlight={
+                    selected === null ? null : boxes.findIndex((box) => box.finding === selected)
+                  }
+                  alt={`Screenshot of ${pathOf(capture.pageUrl)} at ${capture.viewport}`}
+                  maxHeight={1200}
+                />
+              </div>
             ) : (
               <p className="text-sm text-muted-foreground">
                 {capture?.error ?? 'No screenshot was stored.'}

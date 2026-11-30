@@ -139,3 +139,118 @@ describe('UI Basic audit (Phase 5)', () => {
       .expect(404);
   });
 });
+
+describe('visual regression (P5-05)', () => {
+  let t: TestApp;
+  let shop: FixtureShop;
+  let worker: INestApplicationContext;
+  let owner: TestUser;
+  const org = () => ({ 'x-organization-id': owner.orgId });
+  const SHOP_HOST = 'visual-store.com';
+
+  beforeAll(async () => {
+    shop = await startFixtureShop({ publicHost: SHOP_HOST });
+    t = await createTestApp();
+    await resetState(t);
+    owner = await registerUser(t.http, 'Owner');
+    worker = await createTestWorker([
+      [
+        CRAWLER_NETWORK_OPTIONS,
+        { connectOverrides: { [SHOP_HOST]: { host: '127.0.0.1', port: shop.port } } },
+      ],
+    ]);
+  });
+  afterAll(async () => {
+    await worker?.close();
+    await t?.close();
+    await shop?.close();
+  });
+
+  async function audit(projectId: string): Promise<string> {
+    const started = await owner.agent
+      .post(`${API}/projects/${projectId}/test-runs`)
+      .set(org())
+      .send({
+        modules: ['UI'],
+        configuration: {
+          samplesPerPageType: 1,
+          maxSampledPages: 3,
+          includeExternalLinks: false,
+          viewports: [{ name: 'desktop', width: 1280, height: 800 }],
+        },
+      })
+      .expect(202);
+    await waitFor(
+      async () => {
+        const body = (await owner.agent.get(`${API}/test-runs/${started.body.id}`).set(org()))
+          .body as TestRunDetailDto;
+        return body.status === 'COMPLETED' ? body : undefined;
+      },
+      { timeoutMs: 90_000 },
+    );
+    return started.body.id as string;
+  }
+  const captures = async (runId: string) =>
+    (await owner.agent.get(`${API}/test-runs/${runId}/ui-captures`).set(org()).expect(200))
+      .body as UiCaptureDto[];
+  const visualIssues = (projectId: string) =>
+    t.prisma.issue.findMany({
+      where: { projectId, ruleId: 'ui.visual.changed' },
+      select: { entityKey: true, status: true },
+    });
+
+  it('baselines the first capture, flags a changed look, and verifies it once accepted', async () => {
+    const project = await createProject(owner, `http://${SHOP_HOST}`);
+    const first = await audit(project.id);
+    const firstCaptures = await captures(first);
+    expect(firstCaptures.every((capture) => capture.isBaseline && capture.visual === null)).toBe(
+      true,
+    );
+
+    // Unchanged pages compare equal (WebP against WebP).
+    const second = await audit(project.id);
+    expect((await captures(second)).every((capture) => capture.visual?.changedRatio === 0)).toBe(
+      true,
+    );
+    expect(await visualIssues(project.id)).toEqual([]);
+
+    shop.setTheme('sale');
+    const third = await audit(project.id);
+    const changed = await captures(third);
+    expect(
+      changed.every(
+        (capture) => (capture.visual?.changedRatio ?? 0) > 0.01 && capture.visual?.hasDiff,
+      ),
+    ).toBe(true);
+    expect((await visualIssues(project.id)).map((issue) => issue.status)).toEqual(
+      changed.map(() => 'OPEN'),
+    );
+    const diff = await owner.agent
+      .get(
+        `${API}/test-runs/${third}/ui-captures/${changed[0]?.id}/image/diff?organizationId=${owner.orgId}`,
+      )
+      .buffer(true)
+      .expect(200);
+    expect(diff.headers['content-type']).toBe('image/webp');
+
+    // Accept the new look for the home page only; the next audit verifies just that one.
+    const home = changed.find((capture) => new URL(capture.pageUrl).pathname === '/');
+    await owner.agent
+      .post(`${API}/test-runs/${third}/ui-captures/${home?.id}/accept-baseline`)
+      .set(org())
+      .expect(204);
+    await audit(project.id);
+    const statuses = Object.fromEntries(
+      (await visualIssues(project.id)).map((issue) => [
+        new URL(issue.entityKey.split(' @')[0] ?? '').pathname,
+        issue.status,
+      ]),
+    );
+    expect(statuses['/']).toBe('VERIFIED');
+    expect(
+      Object.entries(statuses)
+        .filter(([path]) => path !== '/')
+        .every(([, status]) => status === 'OPEN'),
+    ).toBe(true);
+  });
+});

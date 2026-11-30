@@ -1,10 +1,12 @@
 import {
   Controller,
   Get,
+  HttpCode,
   HttpStatus,
   Inject,
   Injectable,
   Param,
+  Post,
   StreamableFile,
   UseGuards,
 } from '@nestjs/common';
@@ -16,12 +18,21 @@ import {
 } from '@qa/core';
 import { z } from 'zod';
 import { AppError } from '../../common/errors/app-error.js';
-import { CurrentOrg, type OrgContext } from '../../common/http/request-context.js';
+import {
+  type AuthContext,
+  CurrentAuth,
+  CurrentOrg,
+  MinRole,
+  type OrgContext,
+} from '../../common/http/request-context.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
+import { AuditLogService } from '../audit-logs/audit-log.service.js';
+import { pageKeyOf } from '../browser-audit/page-key.js';
 import { OrgGuard } from '../organizations/org.guard.js';
 
-const variantSchema = z.enum(['full', 'thumb']);
+const variantSchema = z.enum(['full', 'thumb', 'diff', 'baseline']);
+type ImageVariant = z.infer<typeof variantSchema>;
 const countOf = (value: unknown, key: string): number => {
   const list = (value as Record<string, unknown> | null)?.[key];
   return Array.isArray(list) ? list.length : 0;
@@ -32,12 +43,13 @@ const countOf = (value: unknown, key: string): number => {
 export class UiCapturesService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly auditLog: AuditLogService,
     @Inject(ARTIFACT_STORAGE) private readonly storage: ArtifactStorage,
   ) {}
 
   async list(organizationId: string, testRunId: string): Promise<UiCaptureDto[]> {
     const run = await this.run(organizationId, testRunId);
-    const [captures, issues] = await Promise.all([
+    const [captures, issues, baselines] = await Promise.all([
       this.prisma.uiCapture.findMany({
         where: { testRunId },
         orderBy: [{ pageUrl: 'asc' }, { width: 'desc' }],
@@ -47,8 +59,24 @@ export class UiCapturesService {
         where: { projectId: run.projectId, module: 'UI', occurrences: { some: { testRunId } } },
         _count: { _all: true },
       }),
+      this.prisma.visualBaseline.findMany({
+        where: { projectId: run.projectId },
+        select: { captureId: true },
+      }),
     ]);
     const findings = new Map(issues.map((row) => [row.entityKey, row._count._all]));
+    const baselineIds = new Set(baselines.map((row) => row.captureId));
+    const referenceIds = [
+      ...new Set(captures.flatMap((c) => (c.baselineCaptureId ? [c.baselineCaptureId] : []))),
+    ];
+    const references = new Map(
+      (
+        await this.prisma.uiCapture.findMany({
+          where: { id: { in: referenceIds }, projectId: run.projectId },
+          select: { id: true, testRunId: true },
+        })
+      ).map((row) => [row.id, row.testRunId]),
+    );
     return captures.map((capture) => ({
       id: capture.id,
       pageUrl: capture.pageUrl,
@@ -66,6 +94,16 @@ export class UiCapturesService {
       findings: findings.get(`${capture.pageUrl} @${capture.viewport}`) ?? 0,
       consoleErrors: countOf(capture.log, 'consoleErrors') + countOf(capture.log, 'pageErrors'),
       failedRequests: countOf(capture.log, 'failedRequests'),
+      isBaseline: baselineIds.has(capture.id),
+      visual:
+        capture.baselineCaptureId && capture.visualChangedRatio !== null
+          ? {
+              baselineCaptureId: capture.baselineCaptureId,
+              baselineTestRunId: references.get(capture.baselineCaptureId) ?? testRunId,
+              changedRatio: capture.visualChangedRatio,
+              hasDiff: capture.diffKey !== null,
+            }
+          : null,
     }));
   }
 
@@ -121,19 +159,67 @@ export class UiCapturesService {
     organizationId: string,
     testRunId: string,
     captureId: string,
-    variant: 'full' | 'thumb',
+    variant: ImageVariant,
   ): Promise<Buffer> {
-    await this.run(organizationId, testRunId);
+    const run = await this.run(organizationId, testRunId);
     const capture = await this.prisma.uiCapture.findFirst({
       where: { id: captureId, testRunId },
-      select: { screenshotKey: true, thumbnailKey: true },
+      select: { screenshotKey: true, thumbnailKey: true, diffKey: true, baselineCaptureId: true },
     });
-    const key = variant === 'full' ? capture?.screenshotKey : capture?.thumbnailKey;
+    let key: string | null | undefined;
+    if (variant === 'baseline') {
+      const reference = capture?.baselineCaptureId
+        ? await this.prisma.uiCapture.findFirst({
+            where: { id: capture.baselineCaptureId, projectId: run.projectId },
+            select: { screenshotKey: true },
+          })
+        : null;
+      key = reference?.screenshotKey;
+    } else {
+      key = { full: capture?.screenshotKey, thumb: capture?.thumbnailKey, diff: capture?.diffKey }[
+        variant
+      ];
+    }
     const body = key ? await this.storage.get(key) : null;
     if (!body) {
       throw AppError.notFound('Screenshot');
     }
     return body;
+  }
+
+  /** Makes this capture the accepted look of its page × viewport (P5-05). */
+  async acceptBaseline(
+    organizationId: string,
+    actorUserId: string,
+    testRunId: string,
+    captureId: string,
+  ): Promise<void> {
+    const run = await this.run(organizationId, testRunId);
+    const capture = await this.prisma.uiCapture.findFirst({
+      where: { id: captureId, testRunId, screenshotKey: { not: null } },
+      select: { pageUrl: true, viewport: true },
+    });
+    if (!capture) {
+      throw AppError.notFound('Capture');
+    }
+    const key = {
+      projectId: run.projectId,
+      pageKey: pageKeyOf(capture.pageUrl),
+      viewport: capture.viewport,
+    };
+    await this.prisma.visualBaseline.upsert({
+      where: { projectId_pageKey_viewport: key },
+      create: { ...key, captureId, acceptedById: actorUserId },
+      update: { captureId, acceptedById: actorUserId, acceptedAt: new Date() },
+    });
+    await this.auditLog.record({
+      action: 'visual.baseline_accepted',
+      organizationId,
+      actorUserId,
+      resourceType: 'project',
+      resourceId: run.projectId,
+      metadata: { captureId, page: key.pageKey, viewport: key.viewport },
+    });
   }
 
   private async run(organizationId: string, testRunId: string) {
@@ -161,6 +247,18 @@ export class UiCapturesController {
     return this.captures.list(org.organizationId, testRunId);
   }
 
+  @Post(':captureId/accept-baseline')
+  @HttpCode(204)
+  @MinRole('MEMBER')
+  async acceptBaseline(
+    @CurrentOrg() org: OrgContext,
+    @CurrentAuth() auth: AuthContext,
+    @Param('testRunId', { schema: idParamSchema }) testRunId: string,
+    @Param('captureId', { schema: idParamSchema }) captureId: string,
+  ): Promise<void> {
+    await this.captures.acceptBaseline(org.organizationId, auth.userId, testRunId, captureId);
+  }
+
   @Get(':captureId')
   detail(
     @CurrentOrg() org: OrgContext,
@@ -176,7 +274,7 @@ export class UiCapturesController {
     @CurrentOrg() org: OrgContext,
     @Param('testRunId', { schema: idParamSchema }) testRunId: string,
     @Param('captureId', { schema: idParamSchema }) captureId: string,
-    @Param('variant', { schema: variantSchema }) variant: 'full' | 'thumb',
+    @Param('variant', { schema: variantSchema }) variant: ImageVariant,
   ): Promise<StreamableFile> {
     const body = await this.captures.image(org.organizationId, testRunId, captureId, variant);
     return new StreamableFile(body, {

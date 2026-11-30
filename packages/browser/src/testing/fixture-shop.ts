@@ -14,6 +14,8 @@ export interface FixtureShop {
   port: number;
   /** Cart contents by cart token (for assertions). */
   carts: Map<string, { variantId: number; quantity: number }[]>;
+  /** Visual regression tests: `sale` adds a red banner on top of every page. */
+  setTheme(theme: 'default' | 'sale'): void;
   close(): Promise<void>;
 }
 
@@ -44,10 +46,16 @@ footer{border-top:1px solid #eee;padding:24px;margin-top:40px}footer a{margin-ri
 @media (max-width:700px){.desktop-nav{display:none}.menu-toggle{display:inline-block}}
 `;
 
+let activeTheme: 'default' | 'sale' = 'default';
+
 function layout(title: string, template: string, body: string): string {
+  const banner =
+    activeTheme === 'sale'
+      ? '<div class="sale-banner" style="background:#dc2626;color:#fff;padding:24px;text-align:center;font-size:20px">Winter sale — 30% off everything</div>'
+      : '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} — Fixture Shop</title>
-<style>${CSS}</style></head><body class="template-${template}">
+<style>${CSS}</style></head><body class="template-${template}">${banner}
 <header><a class="logo" href="/">Fixture Shop</a>
 <nav class="desktop-nav" aria-label="Main"><a href="/collections/all">Shop all</a><a href="/products/linen-shirt">Linen shirt</a><a href="/pages/about">About</a><a href="/cart">Cart</a></nav>
 <button class="menu-toggle" aria-label="Open menu" aria-controls="drawer" aria-expanded="false">☰</button></header>
@@ -297,6 +305,13 @@ ${q ? `<p class="results-count">${found.length} results</p><div class="grid sear
     origin: `http://${options.publicHost ?? `127.0.0.1:${port}`}`,
     port,
     carts,
-    close: () => new Promise((resolve) => server.close(() => resolve())),
+    setTheme: (theme) => {
+      activeTheme = theme;
+    },
+    close: () =>
+      new Promise((resolve) => {
+        activeTheme = 'default';
+        server.close(() => resolve());
+      }),
   };
 }

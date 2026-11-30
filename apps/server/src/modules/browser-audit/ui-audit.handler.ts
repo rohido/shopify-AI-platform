@@ -1,5 +1,11 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { type CaptureResult, capturePage, thumbnail, toWebp } from '@qa/browser';
+import {
+  type CaptureResult,
+  capturePage,
+  compareScreenshots,
+  thumbnail,
+  toWebp,
+} from '@qa/browser';
 import {
   auditConfigurationSchema,
   layoutFactsSchema,
@@ -23,6 +29,7 @@ import type { QueueHandler } from '../../worker/queue-handler.js';
 import { type ModuleJobOutcome, ModuleJobRunner } from '../orchestrator/module-job.runner.js';
 import { RuleAuditService } from '../rule-engine/rule-audit.service.js';
 import { BrowserPool } from './browser-pool.service.js';
+import { pageKeyOf } from './page-key.js';
 
 /** Contexts rendered in parallel per job (one Chromium, isolated contexts). */
 const CONCURRENCY = 3;
@@ -31,8 +38,11 @@ const MAX_BODY_BYTES = 20 * 1024 * 1024;
 export const captureArtifactKey = (
   testRunId: string,
   captureId: string,
-  variant: 'full' | 'thumb',
+  variant: 'full' | 'thumb' | 'diff',
 ) => `runs/${testRunId}/ui/${captureId}-${variant}.webp`;
+
+/** Below this share of changed pixels no diff image is kept (pure noise). */
+const DIFF_FLOOR = 0.0005;
 
 /**
  * UI Basic (PRD §3, P5-02–P5-04): renders the sampled templates at every configured viewport in
@@ -218,11 +228,13 @@ export class UiAuditHandler implements QueueHandler {
       select: { id: true },
     });
     let screenshot: UiCapture['screenshot'] = null;
+    let webp: Buffer | null = null;
     if (result.screenshot) {
       const [full, thumb] = await Promise.all([
         toWebp(result.screenshot),
         thumbnail(result.screenshot),
       ]);
+      webp = full.image;
       const screenshotKey = captureArtifactKey(testRunId, row.id, 'full');
       const thumbnailKey = captureArtifactKey(testRunId, row.id, 'thumb');
       await Promise.all([
@@ -244,6 +256,9 @@ export class UiAuditHandler implements QueueHandler {
       });
     }
     const layout = result.layout ? layoutFactsSchema.parse(result.layout) : null;
+    const visual = webp
+      ? await this.compareWithBaseline(testRunId, projectId, row.id, result, webp)
+      : null;
     return {
       id: row.id,
       testRunId,
@@ -253,6 +268,67 @@ export class UiAuditHandler implements QueueHandler {
       layout,
       error: result.error,
       screenshot,
+      visual,
+    };
+  }
+
+  /**
+   * Visual regression (P5-05): compares the stored WebP with the page × viewport's accepted
+   * baseline (WebP vs WebP, so identical pages compare equal). The first capture becomes the
+   * baseline; a diff image is kept only when something actually changed.
+   */
+  private async compareWithBaseline(
+    testRunId: string,
+    projectId: string,
+    captureId: string,
+    result: CaptureResult,
+    webp: Buffer,
+  ): Promise<UiCapture['visual']> {
+    const key = { projectId, pageKey: pageKeyOf(result.url), viewport: result.viewport.name };
+    const baseline = await this.prisma.visualBaseline.findUnique({
+      where: { projectId_pageKey_viewport: key },
+      select: { captureId: true },
+    });
+    if (!baseline) {
+      await this.prisma.visualBaseline.create({ data: { ...key, captureId } });
+      return null;
+    }
+    if (baseline.captureId === captureId) {
+      return null;
+    }
+    const reference = await this.prisma.uiCapture.findUnique({
+      where: { id: baseline.captureId },
+      select: { testRunId: true, screenshotKey: true },
+    });
+    const image = reference?.screenshotKey ? await this.storage.get(reference.screenshotKey) : null;
+    if (!reference || !image) {
+      // The baseline's files expired: start over from this capture.
+      await this.prisma.visualBaseline.update({
+        where: { projectId_pageKey_viewport: key },
+        data: { captureId, acceptedById: null, acceptedAt: new Date() },
+      });
+      return null;
+    }
+    const comparison = await compareScreenshots(image, webp);
+    const diffKey =
+      comparison.changedRatio > DIFF_FLOOR
+        ? captureArtifactKey(testRunId, captureId, 'diff')
+        : null;
+    if (diffKey) {
+      await this.storage.put(diffKey, comparison.diff, 'image/webp');
+    }
+    await this.prisma.uiCapture.update({
+      where: { id: captureId },
+      data: {
+        baselineCaptureId: baseline.captureId,
+        visualChangedRatio: comparison.changedRatio,
+        diffKey,
+      },
+    });
+    return {
+      baselineCaptureId: baseline.captureId,
+      baselineTestRunId: reference.testRunId,
+      changedRatio: comparison.changedRatio,
     };
   }
 }

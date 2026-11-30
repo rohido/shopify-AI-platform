@@ -393,3 +393,48 @@ export const captureFailed = defineRule<UiAuditInput>({
     };
   },
 });
+
+// ---------- visual regression (P5-05) ----------
+
+export const visualChange = defineRule<UiAuditInput, { maxChangedPercent: number }>({
+  ...ui,
+  id: 'ui.visual.changed',
+  severity: 'MEDIUM',
+  findingType: 'WARNING',
+  title: 'Page looks different from its baseline',
+  description:
+    'The screenshot differs from the accepted baseline beyond the tolerance. Carousels, timers and embeds are masked; anti-aliasing is tolerated. Intended redesigns are accepted as the new baseline.',
+  recommendation: 'Review the diff: fix the regression, or accept the new look as the baseline.',
+  options: z.object({ maxChangedPercent: z.number().min(0.01).max(50).default(1) }),
+  evaluate(input, { maxChangedPercent }) {
+    const compared = input.captures.filter(
+      (capture) => capture.visual !== null && capture.layout !== null,
+    );
+    const findings: Finding[] = [];
+    for (const capture of compared) {
+      const visual = capture.visual;
+      if (!visual || visual.changedRatio * 100 <= maxChangedPercent) {
+        continue;
+      }
+      const percent = Math.round(visual.changedRatio * 1000) / 10;
+      findings.push({
+        entityKey: captureKey(capture),
+        pageUrl: capture.pageUrl,
+        title: `Page looks different from its baseline — ${pathOf(capture.pageUrl)} (${capture.viewport.name})`,
+        detail: `${percent}% of pixels changed (tolerance ${maxChangedPercent}%)`,
+        evidence: [
+          {
+            kind: 'visual_diff',
+            label: `${capture.viewport.name} · ${capture.viewport.width}×${capture.viewport.height}`,
+            testRunId: capture.testRunId,
+            captureId: capture.id,
+            baselineTestRunId: visual.baselineTestRunId,
+            baselineCaptureId: visual.baselineCaptureId,
+            changedRatio: visual.changedRatio,
+          },
+        ],
+      });
+    }
+    return { applicable: compared.length, findings, checked: compared.map(captureKey) };
+  },
+});

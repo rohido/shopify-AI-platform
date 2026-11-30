@@ -107,7 +107,7 @@ docs/           PLAN.md (status), DECISIONS.md (why)
 ## Gotchas (learned the hard way)
 
 - Browser screenshots are stored at device resolution (2× on mobile) but every box and stored
-  size is in CSS px. Measure element boxes with the *current* scroll offset (the probe scrolls).
+  size is in CSS px. Measure element boxes with the _current_ scroll offset (the probe scrolls).
 - shadcn `SheetContent` widths need the side variant (`data-[side=right]:sm:max-w-xl`); a plain
   `sm:max-w-*` loses to the base `data-[side=right]:sm:max-w-sm`.
 - Chromium for tests/dev: `pnpm --filter @qa/browser install-browser` (headless shell, once).

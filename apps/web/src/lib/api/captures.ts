@@ -1,7 +1,7 @@
 'use client';
 
 import type { UiCaptureDetailDto, UiCaptureDto } from '@qa/core';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useActiveOrg } from '../org-context';
 import { api } from './client';
 
@@ -10,7 +10,7 @@ export function captureImageUrl(
   orgId: string,
   testRunId: string,
   captureId: string,
-  variant: 'full' | 'thumb',
+  variant: 'full' | 'thumb' | 'diff' | 'baseline',
 ): string {
   return `/api/v1/test-runs/${testRunId}/ui-captures/${captureId}/image/${variant}?organizationId=${orgId}`;
 }
@@ -34,5 +34,20 @@ export function useUiCapture(testRunId: string, captureId: string | null) {
         signal,
       }),
     enabled: captureId !== null,
+  });
+}
+
+/** Accept a capture as the new look of its page × viewport (visual regression). */
+export function useAcceptBaseline(testRunId: string) {
+  const { orgId } = useActiveOrg();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (captureId: string) =>
+      api<void>(`/test-runs/${testRunId}/ui-captures/${captureId}/accept-baseline`, {
+        method: 'POST',
+        orgId,
+      }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ['org', orgId, 'run', testRunId, 'ui-captures'] }),
   });
 }

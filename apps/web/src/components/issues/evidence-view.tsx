@@ -53,6 +53,39 @@ function ScreenshotEvidence({ item }: { item: Extract<EvidenceItem, { kind: 'scr
   );
 }
 
+function VisualDiffEvidence({ item }: { item: Extract<EvidenceItem, { kind: 'visual_diff' }> }) {
+  const { orgId } = useActiveOrg();
+  const panes = [
+    ['Baseline', captureImageUrl(orgId, item.testRunId, item.captureId, 'baseline')],
+    ['Current', captureImageUrl(orgId, item.testRunId, item.captureId, 'full')],
+    ['Diff', captureImageUrl(orgId, item.testRunId, item.captureId, 'diff')],
+  ] as const;
+  return (
+    <div className="space-y-1">
+      <Label>
+        Visual change · {item.label} · {(item.changedRatio * 100).toFixed(2)}% of pixels
+      </Label>
+      <div className="grid grid-cols-3 gap-2">
+        {panes.map(([label, src]) => (
+          <a
+            key={label}
+            href={src}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="space-y-0.5"
+          >
+            <div className="max-h-64 overflow-hidden rounded ring-1 ring-foreground/10">
+              {/* biome-ignore lint/performance/noImgElement: authenticated API image */}
+              <img src={src} alt={`${label} screenshot`} loading="lazy" className="w-full" />
+            </div>
+            <span className="text-xs text-muted-foreground">{label}</span>
+          </a>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Item({ item }: { item: EvidenceItem }) {
   switch (item.kind) {
     case 'text':
@@ -119,6 +152,8 @@ function Item({ item }: { item: EvidenceItem }) {
       );
     case 'screenshot':
       return <ScreenshotEvidence item={item} />;
+    case 'visual_diff':
+      return <VisualDiffEvidence item={item} />;
     case 'record':
       return (
         <div className="space-y-1.5">

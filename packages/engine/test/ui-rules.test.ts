@@ -60,6 +60,7 @@ function capture(
     layout: facts,
     error: facts ? null : 'Timeout 30000ms exceeded',
     screenshot: facts ? { width: viewport.width, height: 2000 } : null,
+    visual: null,
   };
 }
 const MOBILE = { name: 'mobile', width: 390, height: 844 };
@@ -289,5 +290,30 @@ describe('template sampling', () => {
       'SEARCH',
     ]);
     expect(searchTermFrom([page('/products/x', 'PRODUCT', 1, '—')])).toBe('shirt');
+  });
+});
+
+describe('visual regression', () => {
+  it('flags captures that changed beyond the tolerance against the baseline', () => {
+    const changed = {
+      ...capture(layout()),
+      visual: { baselineCaptureId: 'base-1', baselineTestRunId: 'run-0', changedRatio: 0.034 },
+    };
+    const noise = {
+      ...capture(layout()),
+      visual: { baselineCaptureId: 'base-2', baselineTestRunId: 'run-0', changedRatio: 0.004 },
+    };
+    const first = capture(layout());
+    const result = run(U.visualChange, input(changed, noise, first));
+    expect(result.execution?.applicable).toBe(2);
+    expect(result.findings).toMatchObject([
+      { entityKey: `${changed.pageUrl} @desktop`, detail: '3.4% of pixels changed (tolerance 1%)' },
+    ]);
+    expect(result.findings[0]?.evidence[0]).toMatchObject({
+      kind: 'visual_diff',
+      baselineCaptureId: 'base-1',
+      changedRatio: 0.034,
+    });
+    expect(run(U.visualChange, input(changed), { maxChangedPercent: 5 }).findings).toEqual([]);
   });
 });

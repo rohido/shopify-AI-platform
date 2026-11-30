@@ -560,6 +560,15 @@ export interface UiCaptureDto {
   findings: number;
   consoleErrors: number;
   failedRequests: number;
+  /** This capture is the accepted look of its page × viewport. */
+  isBaseline: boolean;
+  /** Comparison with the baseline (null for the first capture of a page × viewport). */
+  visual: {
+    baselineCaptureId: string;
+    baselineTestRunId: string;
+    changedRatio: number;
+    hasDiff: boolean;
+  } | null;
 }
 
 /** One capture with its UI findings and the boxes to draw over the screenshot. */

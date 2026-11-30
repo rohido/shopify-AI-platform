@@ -12,6 +12,8 @@ export interface UiCapture {
   error: string | null;
   /** Stored screenshot size in CSS px, when one was taken. */
   screenshot: { width: number; height: number } | null;
+  /** Comparison with the accepted baseline; null when this capture is (or set) the baseline. */
+  visual: { baselineCaptureId: string; baselineTestRunId: string; changedRatio: number } | null;
 }
 
 /** Input of the UI Basic rules: every capture of one audit. */
