@@ -1,0 +1,71 @@
+import type { AuditModule } from '@qa/core';
+import * as contentBlog from '../content/rules/blog-rules.js';
+import * as contentCollection from '../content/rules/collection-rules.js';
+import * as contentInventory from '../content/rules/inventory-rules.js';
+import * as contentMedia from '../content/rules/media-rules.js';
+import * as contentProduct from '../content/rules/product-rules.js';
+import type { StoreAuditInput } from '../content/types.js';
+import type { CrawlAuditInput, Rule, RuleMeta } from '../types.js';
+import * as securityContent from './security/content-rules.js';
+import * as securityTransport from './security/transport-rules.js';
+import * as seoPage from './seo/page-rules.js';
+import * as seoSite from './seo/site-rules.js';
+
+const rulesIn = <Input>(module: Record<string, unknown>): Rule<Input>[] =>
+  Object.values(module).filter(
+    (value): value is Rule<Input> =>
+      typeof value === 'object' && value !== null && 'evaluate' in value && 'id' in value,
+  );
+
+export const SEO_RULES: readonly Rule<CrawlAuditInput>[] = [
+  ...rulesIn<CrawlAuditInput>(seoPage),
+  ...rulesIn<CrawlAuditInput>(seoSite),
+];
+export const SECURITY_RULES: readonly Rule<CrawlAuditInput>[] = [
+  ...rulesIn<CrawlAuditInput>(securityTransport),
+  ...rulesIn<CrawlAuditInput>(securityContent),
+];
+
+/** Content & Store Data rule packs, one per sub-module job (MODULE_JOBS.CONTENT). */
+export const CONTENT_RULES_BY_JOB = {
+  'product-audit': rulesIn<StoreAuditInput>(contentProduct),
+  'inventory-audit': rulesIn<StoreAuditInput>(contentInventory),
+  'collection-audit': rulesIn<StoreAuditInput>(contentCollection),
+  'blog-audit': rulesIn<StoreAuditInput>(contentBlog),
+  'media-audit': rulesIn<StoreAuditInput>(contentMedia),
+} as const satisfies Record<string, readonly Rule<StoreAuditInput>[]>;
+export type ContentJobType = keyof typeof CONTENT_RULES_BY_JOB;
+
+export const CONTENT_RULES: readonly Rule<StoreAuditInput>[] =
+  Object.values(CONTENT_RULES_BY_JOB).flat();
+
+/** Rule packs per module (UI/UX packs join in later phases). */
+export const RULES_BY_MODULE: Readonly<
+  Partial<Record<AuditModule, readonly (Rule<CrawlAuditInput> | Rule<StoreAuditInput>)[]>>
+> = {
+  SEO: SEO_RULES,
+  SECURITY: SECURITY_RULES,
+  CONTENT: CONTENT_RULES,
+};
+
+const ALL_RULES = Object.values(RULES_BY_MODULE).flatMap((rules) => rules ?? []);
+
+/** A rule definition by id (for validating project settings). */
+export function findRule(id: string): Rule<CrawlAuditInput> | Rule<StoreAuditInput> | undefined {
+  return ALL_RULES.find((rule) => rule.id === id);
+}
+
+export interface RuleCatalogEntry extends RuleMeta {
+  defaultEnabled: boolean;
+  /** Default values of the rule's tunables (null when it has none). */
+  defaultOptions: unknown;
+}
+
+/** Static metadata of every rule (for the API/UI: check lists, settings). */
+export function ruleCatalog(): RuleCatalogEntry[] {
+  return ALL_RULES.map(({ evaluate: _evaluate, optionsSchema, ...meta }) => ({
+    ...meta,
+    defaultEnabled: meta.defaultEnabled ?? true,
+    defaultOptions: optionsSchema ? optionsSchema.parse({}) : null,
+  }));
+}

@@ -1,0 +1,347 @@
+# Decision Log
+
+Short, dated records of decisions that shape the code. Add a new entry instead of rewriting an old
+one; mark superseded entries. Format: context → decision → consequences.
+
+---
+
+## Product decisions (open questions from the PRD review)
+
+### D-001 · Password-protected storefronts · 2026-11-26
+
+**Context.** Development and staging Shopify stores usually sit behind the storefront password page;
+an anonymous crawler only sees `/password`.
+**Decision.** Projects get an optional _storefront password_, stored encrypted (same envelope
+encryption as integration tokens, D-016) and never returned by the API. Before crawling, the crawler
+detects the password page (redirect to `/password` or the password template), POSTs the Shopify
+password form, and reuses the resulting `storefront_digest` session cookie for the whole run
+(crawler, browser engine, link checks of internal URLs). Missing/wrong password fails the discovery
+job fast with an actionable message instead of producing a misleading audit.
+**Consequences.** PageSpeed Insights cannot reach such stores → performance falls back to local
+Lighthouse (D-018).
+
+### D-002 · Public URL audits and domain ownership · 2026-11-26
+
+**Context.** A public-URL audit (no Shopify connection) means anyone could point the platform at any
+website. Passive checks are harmless; heavier crawling and any active security testing require
+consent from the site owner.
+**Decision.** Three trust levels per project:
+
+| Level                                                                                                 | How obtained                                                                                             | Allowed                                                                                                           |
+| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `UNVERIFIED`                                                                                          | default                                                                                                  | passive checks only (SEO, UI/UX rendering, passive security), robots.txt respected, max 50 pages, low concurrency |
+| `VERIFIED`                                                                                            | DNS TXT record `qa-verify=<token>` **or** connected Shopify store whose primary/myshopify domain matches | configured crawl limits, standard security checks                                                                 |
+| `AUTHORIZED_ACTIVE`                                                                                   | verified **plus** explicit per-run consent ("I am authorized to test this site"), audit-logged           | non-destructive active security checks (Phase 11)                                                                 |
+| SSRF protection applies at every level.                                                               |
+| **Consequences.** DNS verification + trust level live on `projects`; the orchestrator enforces limits |
+| server-side regardless of what the client requests.                                                   |
+
+### D-003 · Pricing model · 2026-11-26 · _recommendation, to confirm with client_
+
+**Decision.** Per-store subscription tiers with metered limits; an agency tier bundles many stores.
+Indicative structure (prices to validate against the market):
+
+| Tier                                                                                                    | Stores | Pages / audit | Audits  | Modules                           |
+| ------------------------------------------------------------------------------------------------------- | ------ | ------------- | ------- | --------------------------------- |
+| Free                                                                                                    | 1      | 50            | monthly | SEO + Security passive            |
+| Starter                                                                                                 | 1      | 500           | weekly  | + Shopify data audit              |
+| Pro                                                                                                     | 1      | 2,000         | daily   | + UI/UX, Figma, AI                |
+| Agency                                                                                                  | 15+    | 2,000         | daily   | all + white-label PDF, team seats |
+| We build **usage metering** (audits, pages crawled, browser minutes, AI tokens, stores) and             |
+| **config-driven plan limits** (Phase 13) so the final prices can change without code changes.           |
+| **Consequences.** Billing provider: Stripe for direct agency subscriptions; Shopify Billing API only if |
+| the app is listed on the Shopify App Store (App Store apps must charge through Shopify).                |
+
+### D-004 · AI provider and per-audit cost budget · 2026-11-26 · _model choice superseded by D-008, then D-026_
+
+**Decision.** Claude via the official `@anthropic-ai/sdk` behind a small provider interface.
+
+- Default model `claude-opus-5-5` ($4 / $20 per MTok), configurable with `AI_MODEL`.
+- Deterministic engines first; AI only explains, groups, summarizes and recommends (PRD §13).
+- Cost levers, in order: Message Batches API for all non-interactive analysis (−50%); prompt caching of
+  stable instructions; content-hash cache so unchanged content is never re-analyzed; analyze only the
+  top grouped findings and changed content; vision only on cropped diff regions; per-audit budget
+  (default $1.00) and per-org monthly cap, hard-enforced; AI entirely optional (feature flag).
+- Estimated AI cost per typical audit with the defaults above: **≈ $0.50–1.00** on Opus 5.5 via Batches.
+  **Pending user decision.** Bulk per-item analysis (hundreds of product descriptions/articles) could run
+  on `claude-haiku-5-5` ($0.10 / $0.50 per MTok), cutting that part ~40×. This trades quality for cost, so
+  it's Aditya's call; until then everything uses the configured default model.
+
+### D-005 · Shopify app distribution · 2026-11-26 · _connection modes and token rules updated by D-027_
+
+**Decision.** The code implements the standard OAuth authorization-code flow (identical for custom,
+unlisted and public distribution — distribution is a Partner/Dev Dashboard setting) **plus** a manual
+Admin API access-token mode (merchant/agency-created custom app). Read-only scopes only
+(`read_products`, `read_inventory`, `read_locations`, `read_content`, optional `read_themes`); no
+customer/order scopes, so no protected-customer-data review is needed.
+Go-to-market: internal agency phase → custom-distribution install links or manual tokens per client
+store; SaaS phase → public App Store submission (mandatory compliance webhooks are built in Phase 3).
+**Consequences.** Re-verify the then-current Shopify distribution/scope rules at the start of Phase 3
+(P3-01) and record them here.
+
+### D-006 · Figma frame mapping effort · 2026-11-26
+
+**Decision.** Map at **template level** (page type × viewport), not per URL: Shopify renders all
+products from the product template, so ~5 templates × 3 viewports ≈ 15 mappings cover a store.
+Mappings are auto-suggested from frame names (home, product/PDP, collection/PLP, cart, blog, article,
+page) and frame widths (≈1440 desktop, ≈768 tablet, ≈375–430 mobile); the user only confirms or
+corrects. Manual reference-screenshot upload is the no-Figma alternative. Personal access token first;
+Figma OAuth when going SaaS.
+
+### D-007 · First delivery scope · 2026-11-26
+
+**Decision.** All five modules are delivered, each complete, in the basic → advanced order of
+`PLAN.md` (agreed with Aditya: "pehle jo easily ban sakta hai, phir advanced"). Each phase ends in a
+demoable, tested increment.
+
+### D-008 · AI models: cheapest-that-holds-quality, pluggable providers · 2026-11-26 · _provider and routing superseded by D-026_
+
+**Context.** Aditya asked whether a cheap Chinese model could be used instead ("sasta aur best").
+Prices compared on 2026-11-26, per 1M tokens input / output (Chinese model prices from third-party
+aggregators — verify on official pages before committing; Claude prices from Anthropic's rate card):
+
+| Model                              | Input  | Output      | Notes                                                             |
+| ---------------------------------- | ------ | ----------- | ----------------------------------------------------------------- |
+| Claude Haiku 5.5                   | $0.10  | $0.50       | Batch API −50% → $0.05 / $0.25; vision; strict structured outputs |
+| Claude Opus 5.5                    | $4.00  | $20.00      | Batch → $2 / $10                                                  |
+| DeepSeek V4.1 Flash                | $0.30  | $1.20       | peak; off-peak half; China-hosted API                             |
+| Qwen 3.8 Flash                     | ~$0.15 | ~$0.47      | Alibaba Model Studio (Singapore region available)                 |
+| GLM-5.3 Flash / MiniMax M3.1 Flash | ~$0.15 | ~$0.50–0.60 |                                                                   |
+| Qwen3 32B on AWS Bedrock           | $0.20  | $0.78       | open weights, stays inside our AWS account                        |
+
+Our heaviest AI job (content QA over ~500 products + 50 articles ≈ 0.9M input / 0.09M output tokens
+per audit) costs ≈ **$0.07** on Haiku 5.5 Batch, ≈ $0.09–0.18 on Qwen Flash, ≈ $0.19–0.38 on DeepSeek
+Flash. The workload is input-heavy, so the low input price decides; every option is cents per audit.
+
+**Decision.**
+
+1. Provider-agnostic AI layer with exactly two adapters: Anthropic (official SDK — prompt caching,
+   Batches, strict structured outputs) and **OpenAI-compatible** (covers DeepSeek, Qwen, GLM, MiniMax,
+   Kimi, OpenRouter, or a self-hosted vLLM serving open weights).
+2. Per-task routing in config, no code change to switch:
+   `bulk` (content QA, linking candidates) → `claude-haiku-5-5` via Batch;
+   `summary` (executive summary, issue grouping, explanations — low volume, client-facing) →
+   `claude-opus-5-5` via Batch; `vision` (cropped diff regions) → `claude-haiku-5-5`.
+   Any task can point at a Chinese model instead.
+3. Data-residency guard: prompts containing non-public Shopify Admin data (drafts, unpublished
+   products, inventory) only go to providers flagged `residencyApproved` (default: Anthropic; Bedrock or
+   Singapore-region Qwen if enabled). Public storefront content may use any enabled provider.
+4. "Best" is measured, not assumed: Phase 12 ships a labelled eval (≈100 product descriptions + 20
+   articles with known problems) scoring precision/recall and cost per audit for each candidate model;
+   routing defaults are set from those results.
+
+**Consequences.** Estimated AI cost ≈ **$0.15–0.25 per audit** (was $0.50–1.00). Switching providers is a
+config change. AI code still lands in Phase 12, after the engines whose findings it explains.
+
+---
+
+## Engineering decisions
+
+### D-010 · Stack (verified on npm, 2026-11-26)
+
+Node 26 LTS · pnpm 11 · Turborepo 2.11 · TypeScript 7.0 (strict, ESM) · Biome 2.6 · Vitest 5 ·
+NestJS 12 (ESM, Express 5 adapter, Standard Schema validation) · Zod 4 · Prisma 7.10 + `@prisma/adapter-pg`
+· PostgreSQL 18 · Valkey 9 + BullMQ 6 · Next.js 16.4 + React 19.3 · Tailwind CSS 4.3 + shadcn/ui ·
+TanStack Query 5 · Playwright 1.65 · Cheerio 1.2 · undici 8 · Sharp 0.35 · Pixelmatch 8 · Lighthouse 13
+· pino 10 · AI: Model Studio's OpenAI-compatible API (client picked in P12-01, see D-026).
+Verified: Next 16.4.6 builds with TS 7.0.2; TS 7 emits decorator metadata for NestJS DI.
+Prisma 8 is still RC (`8.0.0-rc.*`) → stay on 7.10 stable until 8.0 GA.
+
+### D-011 · One backend app, two entrypoints (modular monolith)
+
+`apps/server` is a NestJS app with `src/main.ts` (HTTP API) and `src/worker.ts` (BullMQ workers,
+queues selected by `WORKER_QUEUES`). Same image, different command — exactly PRD §9.4. Feature modules
+own their controller, service and processor. Pure engines live in `packages/*` so they are testable
+without Nest and reusable for future platforms.
+
+### D-012 · In-house crawler instead of Crawlee
+
+We need per-hop redirect evidence (status of every hop), SSRF validation of the IP actually connected
+to, DB-backed state per tenant, and polite single-domain crawling. Crawlee's strengths (proxy rotation,
+browser fingerprinting, autoscaling) don't apply, and its auto-redirect handling hides hop statuses.
+A focused crawler on undici + cheerio is less code than adapting Crawlee. Deviation from PRD §9.2.
+
+### D-013 · Opaque DB sessions instead of JWT
+
+Random 256-bit token in an httpOnly cookie, SHA-256 hash stored in `sessions`; sliding expiry;
+`/auth/refresh` rotates the token. Instant revocation, no key management, nothing sensitive in the
+browser. Satisfies the PRD auth endpoints.
+
+### D-014 · Valkey instead of Redis
+
+Protocol-compatible with BullMQ, BSD-licensed, and cheaper on AWS ElastiCache. Same client code.
+
+### D-015 · Artifact storage drivers
+
+Local filesystem driver in development, S3 in production, behind one small interface. No MinIO
+container (licensing/distribution changes make it a poor default).
+
+### D-016 · Envelope encryption for integration secrets
+
+One master key (env in dev, KMS/Secrets Manager in prod); each token encrypted with AES-256-GCM and
+stored in the DB with key id + nonce. Avoids $0.40/secret/month per connected store in Secrets
+Manager while keeping tokens encrypted at rest, out of logs and away from the frontend.
+Deviation from PRD §18.3 wording, same security goal.
+
+### D-017 · Infrastructure in two stages
+
+Starter: single ARM EC2 + Docker Compose (api, web, workers, Postgres or small RDS, Valkey) + S3 —
+roughly $40–70/month. Scale: PRD target (ECS Fargate with Fargate Spot for retryable browser workers,
+RDS, ElastiCache, ALB + WAF, CloudFront). Same container images; Terraform for both in Phase 13.
+No AWS spend before it's needed.
+
+### D-018 · Performance data source
+
+PageSpeed Insights API (free) gives Lighthouse lab data **and** CrUX field data — the only way to report
+INP, which lab tests can't measure. Local Lighthouse 13 is the fallback for password-protected or
+otherwise unreachable stores (lab only; TBT as diagnostic).
+
+### D-019 · Biome instead of ESLint + Prettier
+
+One fast tool for lint + format across the monorepo; Next.js 16 no longer ships `next lint`.
+
+### D-020 · Template sampling for browser work
+
+Browser checks (UI, UX, performance) run on representative URLs per page type rather than every page.
+Shopify renders pages from shared templates, so this keeps coverage while cutting browser minutes ~10×.
+
+### D-021 · Naming
+
+Repo folder `website-qa-intelligence` (PRD §10), package scope `@qa/*`, DB tables snake_case plural,
+rule ids `module.area.check`.
+
+### D-022 · Issues are verified only with proof
+
+An open issue that a run didn't detect becomes VERIFIED only if its rule ran without error **and**
+either re-evaluated that exact entity (rules report the entity keys they checked) or the crawl was
+complete. Entities outside a page-capped crawl, errored rules and disabled rules never close issues.
+A fixed/verified issue detected again is REOPENED; IGNORED stays ignored. Recording is idempotent
+per run, so retried jobs never double-count occurrences.
+
+### D-023 · Platform-aware security findings
+
+A storefront served by Shopify (`x-shopid` / `powered-by: Shopify` headers or theme globals) can't
+set its own response headers or platform cookies, so gaps there are INFO ("platform-managed"), not
+merchant defects. Transport (HTTPS, redirect, certificate), mixed content, third-party scripts and
+exposed secrets stay real findings. Headless/custom hosting is judged normally.
+
+### D-024 · Crawl canonical targets, report each problem once
+
+Like search engines, the crawler fetches internal canonical URLs (discovery source `CANONICAL`), so
+"canonical points to an error page / redirect" works on real data. A URL reached _only_ as a
+canonical target (no links, not in the sitemap) is reported through the canonical checks of the
+pages declaring it — not again as a broken URL.
+
+### D-025 · Rule configuration lives in the audit configuration
+
+Per-project rule overrides (`enabled`, `severity`, `weight`, `options`) are part of
+`AuditConfiguration.rules`, so every run snapshots the exact rule settings it used. Options are
+validated by each rule's own zod schema at run time and fall back to defaults when invalid; the
+settings UI with write-time validation is P6-08.
+
+### D-026 · AI provider: Qwen on Alibaba Cloud Model Studio (Singapore) · 2026-11-30
+
+**Context.** Aditya chose a Chinese model instead of Claude ("badhiya aur sasta, ek choose karo").
+Prices verified 2026-11-30 on Alibaba Cloud's official Model Studio pages (International / Singapore
+deployment; pages updated 13–27 Nov 2026), USD per 1M tokens:
+
+| Model           | Input                                                | Output                | Notes                                                                                             |
+| --------------- | ---------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------- |
+| `qwen3.7-flash` | $0.03 (prompt ≤ 32K) · $0.10 (≤ 256K) · $0.20 (≤ 1M) | $0.13 · $0.40 · $0.80 | image + text + video input; structured outputs; function calling; 1M context; cached input $0.006 |
+| `qwen3.8-flash` | $0.15                                                | $0.47                 | newer generation, same capabilities; cached input $0.016; batch unsupported in Singapore          |
+
+DeepSeek V4.1 Flash: reported $0.30 / $1.20 peak, $0.15 / $0.60 off-peak (not confirmed on DeepSeek's
+own page) and hosted in mainland China. GLM / MiniMax: prices not verified on official pages.
+
+**Decision.**
+
+1. One provider and one model for every AI task (content QA, linking suggestions, summaries and
+   explanations, vision on cropped diff regions): **`qwen3.7-flash`** through Model Studio's
+   OpenAI-compatible API on the international (Singapore) endpoint.
+2. Every request stays under 32K tokens (one product, article or finding group per request), so all
+   traffic bills at the lowest tier.
+3. `qwen3.8-flash` is the in-family upgrade: if the P12-05 eval shows 3.7 missing too much, change the
+   configured model — same key, same code.
+4. Only the OpenAI-compatible adapter is built; DeepSeek, GLM, MiniMax or a self-hosted vLLM stay
+   reachable through it by configuration. D-008's Anthropic adapter is dropped (no unused code).
+5. Batch is not relied on (the model pages list it as unsupported or unclear in Singapore); the
+   provider's implicit cache, our content-hash cache and hard budgets do the cost control.
+6. Data: inference runs in Alibaba Cloud's international deployment (Singapore, `ap-southeast-1`).
+   Before non-public Shopify Admin data (drafts, unpublished products, inventory) is sent, confirm
+   Alibaba Cloud's data-processing terms (no training on API data, retention) — P12-02; list Alibaba
+   Cloud as a sub-processor in the privacy policy (P13-06).
+
+**Consequences.** Phase 12 needs an Alibaba Cloud Model Studio (international) API key instead of an
+Anthropic key. Cost model (estimate, 2026-11-30 — replace with metered numbers once P12 runs):
+
+- Assumptions: per product ≈ 1.4K input / 150 output tokens (instructions + content → JSON findings),
+  per article ≈ 2.4K / 250, description rewrites for ~20% of products, linking ranks per article,
+  grouping + explanations + executive summary per audit, ~10 diff crops + ~18 screenshots for vision;
+  non-thinking mode (structured outputs require it); every request < 32K tokens; repeat audits
+  re-analyze only changed content (~10% per week). Provider cache discounts not counted (upside).
+
+| Store                         | Tokens, first audit (in / out) | First audit | Weekly repeat | Per month, weekly audits |
+| ----------------------------- | ------------------------------ | ----------- | ------------- | ------------------------ |
+| 500 products + 50 articles    | 1.07M / 0.14M                  | ≈ $0.05     | ≈ $0.008      | ≈ $0.03–0.21             |
+| 5,000 products + 300 articles | 9.45M / 1.19M                  | ≈ $0.44     | ≈ $0.05       | ≈ $0.21–1.89             |
+
+- Monthly range = change-only analysis vs. every audit fully re-analyzed. Fleet of 1,000 stores (80%
+  typical, 20% large) ≈ $68–550 per month for AI; servers (D-017) remain the larger bill.
+- Worst cases are bounded by hard caps (per audit, per org per month — P12-02); `qwen3.8-flash` would be
+  ≈ 4.5× these AI figures.
+
+### D-027 · Shopify connection, tokens and API (verified on shopify.dev, 2026-11-30)
+
+P3-01 re-check of D-005 against Shopify's current docs. What changed and what we build:
+
+- **API:** GraphQL Admin API only (REST is legacy). Pin **`2026-10`** (latest stable, accessible until
+  2027-10-16; 2027-01 is the release candidate). Upgrade quarterly; a response `X-Shopify-API-Version`
+  that differs from the request means Shopify fell forward — log it.
+- **Admin-created custom apps can no longer be created.** Existing ones (now managed in the Dev
+  Dashboard) keep their non-expiring Admin API tokens. New apps come from the Dev Dashboard or CLI.
+- **Expiring offline tokens:** required for public apps and for every custom app created on or after
+  2026-12-01. Authorization-code exchange sends `expiring=1`; the access token lives 3600 s, the refresh
+  token 90 days. Refresh = `POST https://{shop}/admin/oauth/access_token` (form: `client_id`,
+  `client_secret`, `grant_type=refresh_token`, `refresh_token`) → new access **and** refresh token
+  (rotation). A `401 {"error":"invalid_request"}` is terminal → connection needs re-authorization.
+  Transient failures retry with the same refresh token. **One refresh per store at a time**
+  (distributed lock), never refresh and re-acquire concurrently.
+- **Distribution:** custom distribution installs on one store or the stores of one Plus organization
+  per app; installing one app on unrelated stores needs public distribution (App Store review).
+- **Connection modes we support** (all tokens encrypted at rest, D-016):
+  1. `OAUTH` — authorization code grant with expiring tokens, using either the platform's app (env
+     `SHOPIFY_CLIENT_ID/SECRET`, public phase) or a per-project app's client ID/secret (agency phase:
+     one Dev Dashboard app per client store, custom distribution).
+  2. `CLIENT_CREDENTIALS` — app and store in the same Shopify organization (merchant- or agency-owned
+     Dev Dashboard app): `grant_type=client_credentials` with that app's ID/secret, 24 h tokens re-minted
+     on expiry, no refresh token. Merchant custom apps must enable bulk operations in the app's Dev
+     Dashboard settings.
+  3. `ACCESS_TOKEN` — an existing legacy admin-created custom app's non-expiring token, pasted once.
+- **Scopes (read-only):** `read_products` (products, variants, collections, media), `read_inventory`,
+  `read_locations`, `read_content` (blogs, articles, pages, redirects), `read_online_store_navigation`
+  (menus, URL redirects), `read_publications` (sales-channel publication). Optional later: `read_themes`,
+  `read_markets`. A granted `write_*` satisfies the matching `read_*`. No customer/order scopes.
+- **Rate limits:** cost-based leaky bucket per app + store — 100 / 200 / 1,000 / 2,000 points/s for
+  Standard / Advanced / Plus / Enterprise; throttle from `extensions.cost.throttleStatus`.
+- **Bulk operations:** `bulkOperationRunQuery` (≥ 1 and ≤ 5 connections, nesting ≤ 2 levels) with
+  `groupObjects: true` (each child line directly follows its parent, so the sync streams one parent at a
+  time with flat memory) → poll `bulkOperation(id:)` → stream the JSONL at `url` (expires after 7 days).
+- **Collections model changed in 2026-07:** membership comes from `Collection.sources` (typed
+  conditions, manual selections, sub-collections); `ruleSet` is deprecated but still served in 2026-10.
+  Phase 3 stores memberships (the facts audits need) plus the legacy `ruleSet` as raw metadata; the
+  smart-collection evaluator (P8-02) must use `sources`.
+- **Sync model:** a full sync runs at connect, on "Sync now" and as an audit stage (so every audit records
+  its snapshot time); webhooks schedule an incremental sync per 30 s window (`updated_at` filter with a
+  5-minute overlap; inventory filters its levels, since a quantity change need not touch the item) and
+  apply deletes directly. Syncs of one project are serialized with a Valkey lock (overlapping full
+  syncs raced on upserts/pruning); a full sync prunes rows not written since it started, and only when
+  no line failed validation. Legacy-token connections get no webhooks (no app secret to verify them).
+- **Validator note:** the Shopify schema validator lists `read_orders`/`read_files`/`read_themes` for
+  product `media` because the `Media` interface spans other owners, and `read_markets_home` for the
+  inventory export; we request only the scopes above and confirm on a dev store during Phase 3
+  acceptance (P3-11).
+- **Webhooks:** subscribed per shop with `webhookSubscriptionCreate` after connecting (works for every
+  mode); HMAC = base64 HMAC-SHA256 of the raw body with the app's client secret
+  (`X-Shopify-Hmac-SHA256`), constant-time compare, invalid → 401, deduplicate by delivery id. The three
+  mandatory compliance topics (`customers/data_request`, `customers/redact`, `shop/redact`) are app
+  configuration (Dev Dashboard / `shopify.app.toml`), not API subscriptions — our endpoint handles them.

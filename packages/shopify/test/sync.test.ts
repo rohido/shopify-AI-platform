@@ -1,0 +1,211 @@
+import type {
+  StoreArticle,
+  StoreBlog,
+  StoreCollection,
+  StoreInventoryLevel,
+  StoreLocation,
+  StorePage,
+} from '@qa/core';
+import { afterEach, describe, expect, it } from 'vitest';
+import {
+  type AdminClient,
+  clientCredentialsToken,
+  createAdminClient,
+  ensureWebhookSubscriptions,
+  type MappedProduct,
+  mapShopInfo,
+  SHOP_INFO_QUERY,
+  ShopifyAuthError,
+  type ShopifyTransport,
+  type StoreSyncSink,
+  shopInfoResponseSchema,
+  syncStore,
+} from '../src/index.js';
+import { mockStore, SHOP } from './helpers.js';
+
+function memorySink() {
+  const data = {
+    locations: [] as StoreLocation[],
+    products: [] as MappedProduct[],
+    inventoryLevels: [] as StoreInventoryLevel[],
+    collections: [] as StoreCollection[],
+    blogs: [] as { blog: StoreBlog; articles: StoreArticle[] }[],
+    pages: [] as StorePage[],
+    batches: 0,
+  };
+  const push =
+    <T>(target: T[]) =>
+    async (items: T[]) => {
+      data.batches += 1;
+      target.push(...items);
+    };
+  const sink: StoreSyncSink = {
+    locations: push(data.locations),
+    products: push(data.products),
+    inventoryLevels: push(data.inventoryLevels),
+    collections: push(data.collections),
+    blogs: push(data.blogs),
+    pages: push(data.pages),
+  };
+  return { sink, data };
+}
+
+const fastBulk = { pollIntervalMs: 1, sleep: async () => {} };
+
+async function connectedClient(
+  transport: ShopifyTransport,
+  app: { clientId: string; clientSecret: string },
+) {
+  let token = (await clientCredentialsToken(transport, SHOP, app)).accessToken;
+  const mints: boolean[] = [];
+  const client: AdminClient = createAdminClient({
+    transport,
+    shop: SHOP,
+    sleep: async () => {},
+    accessToken: async (options) => {
+      mints.push(options?.forceNew ?? false);
+      if (options?.forceNew) {
+        token = (await clientCredentialsToken(transport, SHOP, app)).accessToken;
+      }
+      return token;
+    },
+  });
+  return { client, mints };
+}
+
+describe('store sync against the mock Shopify', () => {
+  let close: (() => Promise<void>) | undefined;
+  afterEach(async () => {
+    await close?.();
+    close = undefined;
+  });
+
+  it('reads shop info and every entity type with exact counts and mapped details', async () => {
+    const store = await mockStore();
+    close = store.close;
+    const { client } = await connectedClient(store.transport, store.mock);
+
+    const info = mapShopInfo(shopInfoResponseSchema.parse(await client.request(SHOP_INFO_QUERY)));
+    expect(info.shop).toMatchObject({
+      name: 'Demo Store',
+      platformDomain: SHOP,
+      primaryDomain: 'demo-store.com',
+      currencyCode: 'USD',
+    });
+    expect(info.scopes).toContain('read_publications');
+
+    const { sink, data } = memorySink();
+    const result = await syncStore(client, store.transport, sink, { ...fastBulk, batchSize: 5 });
+    expect(result).toEqual({
+      skipped: 0,
+      counts: {
+        locations: 2,
+        products: 14,
+        variants: 21,
+        media: 14,
+        inventoryLevels: 42,
+        collections: 3,
+        blogs: 1,
+        articles: 3,
+        pages: 2,
+      },
+    });
+    expect(data.batches).toBeGreaterThan(6);
+
+    const product = (n: number) =>
+      data.products.find((p) => p.product.handle === `demo-product-${n}`);
+    expect(product(3)?.product.descriptionHtml).toBe('');
+    expect(product(4)?.media).toEqual([]);
+    expect(product(5)?.variants[0]?.price).toBe('0.00');
+    expect(product(8)?.product).toMatchObject({ status: 'DRAFT', publications: [] });
+    expect(product(1)?.product.publications).toEqual([
+      {
+        channelId: 'gid://shopify/Publication/1',
+        channelName: 'Online Store',
+        isPublished: true,
+        publishDate: expect.any(String),
+      },
+    ]);
+    expect(product(1)?.product.metafields).toEqual([
+      { namespace: 'custom', key: 'material', type: 'single_line_text_field', value: 'Cotton' },
+    ]);
+    expect(product(2)?.variants.map((v) => v.title)).toEqual(['Small', 'Large']);
+
+    const negative = data.inventoryLevels.find((level) => (level.quantities.available ?? 0) < 0);
+    expect(negative).toMatchObject({
+      locationExternalId: 'gid://shopify/Location/2',
+      quantities: { available: -3, on_hand: 0 },
+    });
+
+    const onSale = data.collections.find((c) => c.handle === 'on-sale');
+    expect(onSale).toMatchObject({
+      collectionType: 'SMART',
+      rules: { appliedDisjunctively: false },
+    });
+    expect(onSale?.productExternalIds).toEqual([
+      'gid://shopify/Product/3',
+      'gid://shopify/Product/6',
+      'gid://shopify/Product/9',
+      'gid://shopify/Product/12',
+    ]);
+    expect(
+      data.collections.find((c) => c.handle === 'empty-collection')?.productExternalIds,
+    ).toEqual([]);
+    expect(data.blogs[0]?.articles.map((a) => a.isPublished)).toEqual([true, true, false]);
+  });
+
+  it('syncs only entities updated after the cursor', async () => {
+    const store = await mockStore();
+    close = store.close;
+    const { client } = await connectedClient(store.transport, store.mock);
+    const { sink, data } = memorySink();
+    const result = await syncStore(client, store.transport, sink, {
+      ...fastBulk,
+      updatedSince: '2026-11-01T09:30:00.000Z',
+    });
+    expect(data.products.map((p) => p.product.handle)).toEqual([
+      'demo-product-10',
+      'demo-product-11',
+      'demo-product-12',
+      'demo-product-13',
+      'demo-product-14',
+    ]);
+    // Inventory filters its levels, so only the levels of changed items come back.
+    const changedItems = new Set(
+      data.products.flatMap((p) => p.variants.map((v) => v.inventoryItemId)),
+    );
+    expect(data.inventoryLevels.length).toBeGreaterThan(0);
+    expect(data.inventoryLevels.every((level) => changedItems.has(level.inventoryItemId))).toBe(
+      true,
+    );
+    expect(result.skipped).toBe(0);
+    expect(result.counts.pages).toBe(2); // pages and blogs are always read in full
+  });
+
+  it('waits out throttling and renews an expired token once', async () => {
+    const store = await mockStore();
+    close = store.close;
+    const { client, mints } = await connectedClient(store.transport, store.mock);
+    store.mock.throttleNext(2);
+    await client.request(SHOP_INFO_QUERY);
+    expect(store.mock.requests.filter((r) => r.kind === 'throttled')).toHaveLength(2);
+
+    store.mock.expireAccessTokens();
+    await client.request(SHOP_INFO_QUERY);
+    expect(mints.at(-1)).toBe(true);
+
+    store.mock.revokeAll();
+    const error = await client.request(SHOP_INFO_QUERY).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ShopifyAuthError);
+  });
+
+  it('subscribes to sync webhooks idempotently', async () => {
+    const store = await mockStore();
+    close = store.close;
+    const { client } = await connectedClient(store.transport, store.mock);
+    const uri = 'https://app.example/api/v1/webhooks/shopify';
+    expect(await ensureWebhookSubscriptions(client, uri)).toHaveLength(8);
+    expect(await ensureWebhookSubscriptions(client, uri)).toEqual([]);
+    expect(store.mock.webhookSubscriptions).toHaveLength(8);
+  });
+});

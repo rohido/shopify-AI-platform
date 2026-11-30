@@ -1,0 +1,539 @@
+import type {
+  AuditModule,
+  CollectionType,
+  DiscoverySource,
+  FindingType,
+  IssueCategory,
+  IssueChangeReason,
+  IssueStatus,
+  MemberRole,
+  PageType,
+  Platform,
+  ProductStatus,
+  ProjectEnvironment,
+  ProjectStatus,
+  RuleExecutionStatus,
+  RuleScope,
+  Severity,
+  StoreConnectionMode,
+  StoreConnectionStatus,
+  SyncRunStatus,
+  SyncTrigger,
+  TestJobStatus,
+  TestRunStatus,
+  VerificationMethod,
+  VerificationStatus,
+} from './enums.js';
+import type { EvidenceItem } from './evidence.js';
+import type { ModuleFacts } from './job-results.js';
+import type { AuditConfiguration, RuleOverride } from './schemas.js';
+import type { ShopInfo, StoreDataCounts } from './store-models.js';
+
+/**
+ * Response contracts of the HTTP API. The server types its return values with these and the web
+ * app consumes them, so a contract change fails the build on both sides. Dates are ISO strings.
+ */
+
+export interface Paginated<T> {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface UserDto {
+  id: string;
+  name: string;
+  email: string;
+}
+
+export interface OrganizationDto {
+  id: string;
+  name: string;
+  slug: string;
+  role: MemberRole;
+}
+
+export interface MeResponse {
+  user: UserDto;
+  organizations: OrganizationDto[];
+}
+
+export interface MemberDto {
+  id: string;
+  userId: string;
+  name: string;
+  email: string;
+  role: MemberRole;
+  createdAt: string;
+}
+
+export interface RunSummaryDto {
+  id: string;
+  status: TestRunStatus;
+  createdAt: string;
+  completedAt: string | null;
+  /** Overall health score of a finished run; null while running or when nothing was scored. */
+  overallScore: number | null;
+}
+
+export interface ProjectDto {
+  id: string;
+  organizationId: string;
+  name: string;
+  websiteUrl: string;
+  normalizedDomain: string;
+  platform: Platform;
+  environment: ProjectEnvironment;
+  status: ProjectStatus;
+  configuration: AuditConfiguration;
+  createdAt: string;
+  updatedAt: string;
+  lastRun: RunSummaryDto | null;
+  /** The password itself is never returned. */
+  hasStorefrontPassword: boolean;
+  verificationStatus: VerificationStatus;
+  /** Store connection summary (no credentials); null when the store isn't connected. */
+  store: { shopDomain: string; mode: StoreConnectionMode; status: StoreConnectionStatus } | null;
+}
+
+export interface ProjectVerificationDto {
+  status: VerificationStatus;
+  method: VerificationMethod | null;
+  verifiedAt: string | null;
+  /** DNS TXT record to create (either name works). */
+  recordNames: string[];
+  recordValue: string;
+}
+
+export interface CrawlProgress {
+  discovered: number;
+  crawled: number;
+  failed: number;
+  robotsBlocked: number;
+}
+
+export interface PageSummaryDto {
+  id: string;
+  url: string;
+  finalUrl: string | null;
+  pageType: PageType;
+  httpStatus: number | null;
+  depth: number;
+  discoveredVia: DiscoverySource;
+  inSitemap: boolean;
+  isIndexable: boolean;
+  title: string | null;
+  responseTimeMs: number | null;
+  error: string | null;
+  lastCrawledAt: string | null;
+}
+
+export interface PageLinkDto {
+  destinationUrl: string;
+  anchorText: string | null;
+  isInternal: boolean;
+  nofollow: boolean;
+  httpStatus: number | null;
+  checkError: string | null;
+}
+
+export interface PageAssetDto {
+  assetType: 'IMAGE' | 'SCRIPT' | 'STYLESHEET' | 'IFRAME';
+  assetUrl: string;
+  altText: string | null;
+  width: string | null;
+  height: string | null;
+}
+
+/** Evidence captured for a page in one run (stored as JSON on the snapshot). */
+export interface PageSnapshotMetadata {
+  redirects: { url: string; status: number; location: string }[];
+  redirectError: 'LOOP' | 'TOO_MANY' | null;
+  timing: { ttfbMs: number; totalMs: number } | null;
+  headers: Record<string, string>;
+  cookies: string[];
+  title: string | null;
+  titleCount: number;
+  metaDescription: string | null;
+  metaDescriptionCount: number;
+  metaRobots: string | null;
+  canonicals: string[];
+  hreflang: { lang: string; href: string }[];
+  htmlLang: string | null;
+  viewport: string | null;
+  headings: { level: number; text: string }[];
+  wordCount: number;
+  openGraph: Record<string, string>;
+  jsonLd: { type: string | null; valid: boolean; error: string | null }[];
+  classificationSource: string;
+  shopify: { detected: boolean; pageType: string | null; themeName: string | null } | null;
+  bodyTruncated: boolean;
+}
+
+export interface PageDetailDto extends PageSummaryDto {
+  canonicalUrl: string | null;
+  contentType: string | null;
+  contentLength: number | null;
+  shopifyResource: { type: string | null; id: string | null } | null;
+  snapshot: { testRunId: string; capturedAt: string; metadata: PageSnapshotMetadata } | null;
+  outboundLinks: PageLinkDto[];
+  inboundLinkCount: number;
+  assets: PageAssetDto[];
+}
+
+export interface ProjectOverviewDto {
+  project: ProjectDto;
+  runs: {
+    total: number;
+    active: number;
+    lastCompletedAt: string | null;
+  };
+  recentRuns: RunSummaryDto[];
+  /** Health scores from the latest finished audit; null until a scored module has run. */
+  scores: ScoresDto;
+}
+
+export interface TestJobDto {
+  id: string;
+  jobType: string;
+  queueName: string;
+  module: AuditModule | null;
+  status: TestJobStatus;
+  attempts: number;
+  startedAt: string | null;
+  completedAt: string | null;
+  errorMessage: string | null;
+  result: Record<string, unknown> | null;
+}
+
+export interface TestRunDto {
+  id: string;
+  organizationId: string;
+  projectId: string;
+  projectName: string;
+  status: TestRunStatus;
+  modules: AuditModule[];
+  configuration: AuditConfiguration;
+  triggeredBy: UserDto | null;
+  errorMessage: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  cancelledAt: string | null;
+  overallScore: number | null;
+}
+
+export interface TestRunDetailDto extends TestRunDto {
+  jobs: TestJobDto[];
+}
+
+export interface JobCounts {
+  total: number;
+  pending: number;
+  running: number;
+  completed: number;
+  failed: number;
+  skipped: number;
+  cancelled: number;
+}
+
+/** Payload of each Server-Sent Event on GET /test-runs/:id/progress. */
+export interface RunProgressEvent {
+  testRunId: string;
+  status: TestRunStatus;
+  jobs: JobCounts;
+  /** 0–100, derived from finished jobs. */
+  percent: number;
+  /** Live crawl counters while discovery runs (null before it starts). */
+  crawl: CrawlProgress | null;
+  at: string;
+}
+
+export interface CreatedResponse {
+  id: string;
+}
+
+export interface ScoresDto {
+  overall: number | null;
+  modules: Partial<Record<AuditModule, number | null>>;
+  testRunId: string | null;
+}
+
+export type SeverityCounts = Record<Severity, number>;
+
+export interface IssueDto {
+  id: string;
+  projectId: string;
+  projectName: string;
+  ruleId: string;
+  module: AuditModule;
+  category: IssueCategory;
+  severity: Severity;
+  findingType: FindingType;
+  title: string;
+  /** Latest finding-specific detail (e.g. "72 characters (long)"). */
+  detail: string | null;
+  description: string;
+  recommendation: string;
+  entityType: RuleScope;
+  entityKey: string;
+  pageUrl: string | null;
+  status: IssueStatus;
+  confidence: number;
+  occurrenceCount: number;
+  firstSeenRunId: string;
+  lastSeenRunId: string;
+  firstDetectedAt: string;
+  lastDetectedAt: string;
+  resolvedAt: string | null;
+  assignee: UserDto | null;
+}
+
+export interface IssueOccurrenceDto {
+  testRunId: string;
+  severity: Severity;
+  detail: string | null;
+  detectedAt: string;
+  evidence: EvidenceItem[];
+}
+
+export interface IssueCommentDto {
+  id: string;
+  author: UserDto;
+  body: string;
+  createdAt: string;
+}
+
+export interface IssueHistoryDto {
+  id: string;
+  fromStatus: IssueStatus | null;
+  toStatus: IssueStatus;
+  reason: IssueChangeReason;
+  changedBy: UserDto | null;
+  testRunId: string | null;
+  createdAt: string;
+}
+
+export interface IssueDetailDto extends IssueDto {
+  occurrences: IssueOccurrenceDto[];
+  comments: IssueCommentDto[];
+  history: IssueHistoryDto[];
+}
+
+export interface BulkUpdateResultDto {
+  updated: number;
+}
+
+export interface RuleExecutionDto {
+  ruleId: string;
+  /** Second segment of the rule id (`seo.title.missing` → `title`), for grouping checks by area. */
+  area: string;
+  title: string;
+  description: string;
+  recommendation: string;
+  module: AuditModule;
+  scope: RuleScope;
+  severity: Severity;
+  findingType: FindingType;
+  status: RuleExecutionStatus;
+  applicable: number;
+  failed: number;
+  /** Issues this rule raised in the run (informational ones included). */
+  findings: number;
+  error: string | null;
+}
+
+export interface ModuleSummaryDto {
+  module: AuditModule;
+  /** 0–100; null when no applicable weighted checks ran. */
+  score: number | null;
+  totalChecks: number;
+  passedChecks: number;
+  failedChecks: number;
+  findingsBySeverity: SeverityCounts;
+}
+
+/** Where a module stands in a run; modules that weren't selected are NOT_RUN, never "0". */
+export type ModuleState =
+  | 'NOT_RUN'
+  | 'PENDING'
+  | 'RUNNING'
+  | 'SCORED'
+  | 'FAILED'
+  | 'SKIPPED'
+  | 'CANCELLED';
+
+export interface ModuleCardDto {
+  module: AuditModule;
+  state: ModuleState;
+  summary: ModuleSummaryDto | null;
+  /** Failure or skip reason. */
+  message: string | null;
+}
+
+export interface RunResultsDto {
+  testRunId: string;
+  projectId: string;
+  status: TestRunStatus;
+  overallScore: number | null;
+  modules: ModuleCardDto[];
+  issues: {
+    /** Active issues (open, in progress, reopened) detected in this run. */
+    detected: number;
+    /** Issues first seen in this run. */
+    new: number;
+    /** Issues this run verified as fixed. */
+    resolved: number;
+    bySeverity: SeverityCounts;
+  };
+}
+
+export interface ModuleResultsDto {
+  testRunId: string;
+  module: AuditModule;
+  card: ModuleCardDto;
+  executions: RuleExecutionDto[];
+  /** Facts of the module's job — one entry per sub-module job for CONTENT. */
+  facts: ModuleFacts[];
+  /** Sub-module jobs (CONTENT): state and score of each, in pipeline order. */
+  jobs: ModuleJobDto[];
+}
+
+export interface ModuleJobDto {
+  jobType: string;
+  status: TestJobStatus;
+  score: number | null;
+  message: string | null;
+}
+
+// ---------- store integration ----------
+
+export interface SyncRunDto {
+  id: string;
+  status: SyncRunStatus;
+  trigger: SyncTrigger;
+  testRunId: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+  counts: StoreDataCounts | null;
+  errorMessage: string | null;
+}
+
+/** Never contains tokens or secrets. */
+export interface StoreConnectionDto {
+  provider: 'SHOPIFY';
+  mode: StoreConnectionMode;
+  status: StoreConnectionStatus;
+  statusMessage: string | null;
+  shopDomain: string;
+  shop: Omit<ShopInfo, 'externalId'> | null;
+  scopes: string[];
+  missingScopes: string[];
+  /** True when the connection uses this project's own app credentials (per-client app). */
+  usesProjectApp: boolean;
+  connectedAt: string;
+  tokenExpiresAt: string | null;
+  lastSync: SyncRunDto | null;
+}
+
+export interface StoreOverviewDto {
+  connection: StoreConnectionDto | null;
+  /** Whether the platform app is configured, so OAuth works without per-project credentials. */
+  platformAppAvailable: boolean;
+  counts: StoreDataCounts;
+  /** Completion time of the sync the stored data comes from. */
+  snapshotAt: string | null;
+}
+
+export interface OAuthStartDto {
+  authorizeUrl: string;
+}
+
+export interface StoreProductDto {
+  id: string;
+  externalId: string;
+  title: string;
+  handle: string;
+  status: ProductStatus;
+  vendor: string | null;
+  productType: string | null;
+  variantCount: number;
+  mediaCount: number;
+  totalInventory: number | null;
+  onlineStoreUrl: string | null;
+  updatedAt: string;
+}
+
+export interface StoreCollectionDto {
+  id: string;
+  externalId: string;
+  title: string;
+  handle: string;
+  collectionType: CollectionType;
+  productCount: number;
+  updatedAt: string;
+}
+
+export interface StoreArticleDto {
+  id: string;
+  externalId: string;
+  blogTitle: string;
+  title: string;
+  handle: string;
+  author: string | null;
+  isPublished: boolean;
+  publishedAt: string | null;
+  updatedAt: string;
+}
+
+export interface StorePageDto {
+  id: string;
+  externalId: string;
+  title: string;
+  handle: string;
+  isPublished: boolean;
+  publishedAt: string | null;
+  updatedAt: string;
+}
+
+export interface StoreLocationDto {
+  id: string;
+  externalId: string;
+  name: string;
+  isActive: boolean;
+  fulfillsOnlineOrders: boolean;
+  countryCode: string | null;
+  city: string | null;
+  inventoryLevelCount: number;
+}
+
+// ---------- rule settings (P4-01) ----------
+
+export interface RuleCatalogDto {
+  id: string;
+  module: AuditModule;
+  category: IssueCategory;
+  severity: Severity;
+  findingType: FindingType;
+  scope: RuleScope;
+  title: string;
+  description: string;
+  recommendation: string;
+  weight: number;
+  confidence: number;
+  /** False for opt-in checks ("where applicable"). */
+  defaultEnabled: boolean;
+  /** Default tunables, or null when the rule has none. */
+  defaultOptions: Record<string, unknown> | null;
+}
+
+/** A rule as one project runs it: catalogue defaults plus the project's override. */
+export interface ProjectRuleDto extends RuleCatalogDto {
+  override: RuleOverride | null;
+  enabled: boolean;
+  effectiveSeverity: Severity;
+  effectiveWeight: number;
+  effectiveOptions: Record<string, unknown> | null;
+}

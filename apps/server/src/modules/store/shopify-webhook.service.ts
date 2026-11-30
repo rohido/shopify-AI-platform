@@ -1,0 +1,209 @@
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { QUEUES, STORE_SYNC_JOB, type StoreSyncJobPayload } from '@qa/core';
+import { verifyWebhookHmac } from '@qa/shopify';
+import { z } from 'zod';
+import { AppError } from '../../common/errors/app-error.js';
+import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { QueueService } from '../../common/queue/queue.service.js';
+import { RedisService } from '../../common/redis/redis.module.js';
+import { AuditLogService } from '../audit-logs/audit-log.service.js';
+import { ShopifyAccessService } from './shopify-access.service.js';
+import { purgeStoreData } from './store-data.writer.js';
+
+export interface WebhookDelivery {
+  topic: string | undefined;
+  shopDomain: string | undefined;
+  hmac: string | undefined;
+  webhookId: string | undefined;
+  rawBody: Buffer;
+}
+
+/** Changes are batched: one incremental sync per project per 30 s window. */
+const SYNC_DEBOUNCE_MS = 30_000;
+const DEDUPE_TTL_SECONDS = 24 * 3600;
+const CHANGE_TOPICS = new Set([
+  'products/create',
+  'products/update',
+  'collections/create',
+  'collections/update',
+  'inventory_levels/update',
+]);
+const deletedSchema = z.object({ id: z.union([z.number(), z.string()]) });
+
+/**
+ * Deliveries within one window share a job id (BullMQ ignores the duplicates) and sync when the
+ * window closes. A delivery that arrives while an earlier window's sync is already running lands in
+ * the next window instead of being swallowed by the running job's id.
+ */
+export function webhookSyncSlot(projectId: string, now: number): { jobId: string; delay: number } {
+  const slot = Math.floor(now / SYNC_DEBOUNCE_MS);
+  return {
+    jobId: `store-sync__webhook__${projectId}__${slot}`,
+    delay: (slot + 1) * SYNC_DEBOUNCE_MS - now,
+  };
+}
+
+/**
+ * Shopify webhook deliveries (P3-07, D-027): HMAC-verified against the connected app's secret,
+ * de-duplicated by delivery id, then applied — uninstall revokes and purges tokens, changes
+ * schedule a debounced incremental sync, deletes apply directly, and the mandatory compliance
+ * topics are honoured (we store no customer data; shop/redact purges the shop's data).
+ */
+@Injectable()
+export class ShopifyWebhookService {
+  private readonly logger = new Logger(ShopifyWebhookService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly redis: RedisService,
+    private readonly queues: QueueService,
+    private readonly access: ShopifyAccessService,
+    private readonly auditLog: AuditLogService,
+  ) {}
+
+  async handle(delivery: WebhookDelivery): Promise<void> {
+    const { topic, shopDomain, hmac, webhookId, rawBody } = delivery;
+    if (!topic || !shopDomain || !hmac) {
+      throw this.unauthorized();
+    }
+    const integrations = await this.prisma.projectIntegration.findMany({
+      where: { shopDomain },
+      select: {
+        id: true,
+        organizationId: true,
+        projectId: true,
+        status: true,
+        clientId: true,
+        clientSecretEncrypted: true,
+      },
+    });
+    const targets = integrations.filter((integration) => this.signedBy(rawBody, hmac, integration));
+    // Compliance topics can arrive after a disconnect: accept them when the platform app signed them.
+    const platformSigned = this.signedBy(rawBody, hmac, {
+      clientId: null,
+      clientSecretEncrypted: null,
+    });
+    if (targets.length === 0 && !platformSigned) {
+      throw this.unauthorized();
+    }
+    if (webhookId) {
+      const fresh = await this.redis.client.set(
+        `qa:shopify:webhook:${webhookId}`,
+        '1',
+        'EX',
+        DEDUPE_TTL_SECONDS,
+        'NX',
+      );
+      if (fresh !== 'OK') {
+        return;
+      }
+    }
+
+    if (topic === 'app/uninstalled') {
+      await this.uninstalled(targets, shopDomain);
+    } else if (CHANGE_TOPICS.has(topic)) {
+      for (const target of targets.filter((integration) => integration.status === 'ACTIVE')) {
+        await this.scheduleIncrementalSync(target.projectId);
+      }
+    } else if (topic === 'products/delete' || topic === 'collections/delete') {
+      await this.deleted(topic, rawBody, targets);
+    } else if (topic === 'shop/redact') {
+      for (const target of targets) {
+        await purgeStoreData(this.prisma, target.projectId);
+        await this.prisma.projectIntegration.delete({ where: { id: target.id } });
+      }
+    } else if (topic === 'customers/data_request' || topic === 'customers/redact') {
+      // We never store customer data (read-only catalogue/content scopes), so there is nothing to export or erase.
+      this.logger.log(
+        { topic, shopDomain },
+        'Compliance webhook acknowledged (no customer data stored)',
+      );
+    }
+  }
+
+  private signedBy(
+    rawBody: Buffer,
+    hmac: string,
+    source: { clientId: string | null; clientSecretEncrypted: string | null },
+  ): boolean {
+    try {
+      return verifyWebhookHmac(rawBody, hmac, this.access.appCredentials(source).clientSecret);
+    } catch {
+      return false;
+    }
+  }
+
+  private async uninstalled(
+    targets: { id: string; organizationId: string; projectId: string }[],
+    shopDomain: string,
+  ) {
+    for (const target of targets) {
+      await this.prisma.projectIntegration.update({
+        where: { id: target.id },
+        data: {
+          status: 'DISCONNECTED',
+          statusMessage:
+            'The app was uninstalled from the store. Connect it again to resume syncing.',
+          accessTokenEncrypted: null,
+          refreshTokenEncrypted: null,
+          accessTokenExpiresAt: null,
+          refreshTokenExpiresAt: null,
+        },
+      });
+      await this.auditLog.record({
+        action: 'integration.uninstalled',
+        organizationId: target.organizationId,
+        resourceType: 'project',
+        resourceId: target.projectId,
+        metadata: { shopDomain },
+      });
+    }
+  }
+
+  private async scheduleIncrementalSync(projectId: string): Promise<void> {
+    const payload: StoreSyncJobPayload = { projectId, incremental: true };
+    const { jobId, delay } = webhookSyncSlot(projectId, Date.now());
+    await this.queues.get(QUEUES.shopifySync).add(STORE_SYNC_JOB, payload, {
+      jobId,
+      delay,
+      attempts: 2,
+      removeOnComplete: true,
+      removeOnFail: true,
+    });
+  }
+
+  private async deleted(
+    topic: string,
+    rawBody: Buffer,
+    targets: { projectId: string }[],
+  ): Promise<void> {
+    let body: unknown;
+    try {
+      body = JSON.parse(rawBody.toString('utf8'));
+    } catch {
+      return;
+    }
+    const parsed = deletedSchema.safeParse(body);
+    if (!parsed.success) {
+      return;
+    }
+    const type = topic === 'products/delete' ? 'Product' : 'Collection';
+    const externalId = `gid://shopify/${type}/${parsed.data.id}`;
+    for (const { projectId } of targets) {
+      if (type === 'Product') {
+        await this.prisma.$transaction([
+          this.prisma.product.deleteMany({ where: { projectId, externalId } }),
+          this.prisma.collectionProduct.deleteMany({
+            where: { projectId, productExternalId: externalId },
+          }),
+        ]);
+      } else {
+        await this.prisma.collection.deleteMany({ where: { projectId, externalId } });
+      }
+    }
+  }
+
+  private unauthorized(): AppError {
+    return new AppError(HttpStatus.UNAUTHORIZED, 'UNAUTHENTICATED', 'Invalid webhook signature');
+  }
+}

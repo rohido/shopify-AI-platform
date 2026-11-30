@@ -1,0 +1,46 @@
+import { Module } from '@nestjs/common';
+import type { ContentJobType } from '@qa/engine';
+import { CrawlerNetworkModule } from '../../common/crawler/crawler-network.module.js';
+import { OrchestratorModule } from '../orchestrator/orchestrator.module.js';
+import {
+  CONTENT_AUDIT_HANDLERS,
+  CONTENT_JOB_QUEUES,
+  ContentAuditHandler,
+  ContentAuditService,
+} from './content-audit.service.js';
+import { CrawlInputLoader } from './crawl-input.loader.js';
+import { ImageProbeService } from './image-probe.service.js';
+import { IssueRecorder } from './issue-recorder.service.js';
+import { RuleAuditService } from './rule-audit.service.js';
+import { SecretScannerService } from './secret-scanner.service.js';
+import { SecurityAuditHandler } from './security-audit.handler.js';
+import { SeoAuditHandler } from './seo-audit.handler.js';
+import { StoreInputLoader } from './store-input.loader.js';
+import { TransportProbeService } from './transport-probe.service.js';
+
+/** Worker side of the rule-based modules: SEO, Security and the Content sub-modules. */
+@Module({
+  imports: [OrchestratorModule, CrawlerNetworkModule],
+  providers: [
+    CrawlInputLoader,
+    StoreInputLoader,
+    IssueRecorder,
+    RuleAuditService,
+    SecretScannerService,
+    TransportProbeService,
+    ImageProbeService,
+    ContentAuditService,
+    SeoAuditHandler,
+    SecurityAuditHandler,
+    {
+      provide: CONTENT_AUDIT_HANDLERS,
+      useFactory: (service: ContentAuditService) =>
+        (Object.keys(CONTENT_JOB_QUEUES) as ContentJobType[]).map(
+          (jobType) => new ContentAuditHandler(jobType, service),
+        ),
+      inject: [ContentAuditService],
+    },
+  ],
+  exports: [SeoAuditHandler, SecurityAuditHandler, CONTENT_AUDIT_HANDLERS, IssueRecorder],
+})
+export class RuleEngineModule {}

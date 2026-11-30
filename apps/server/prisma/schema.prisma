@@ -1,0 +1,944 @@
+// Database schema. Conventions: UUID v7 primary keys, snake_case tables/columns,
+// every tenant record carries organization_id (and project_id where applicable).
+// Enum values must match packages/core/src/enums.ts (guarded by enum-parity.test.ts).
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OrganizationStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum MemberRole {
+  OWNER
+  ADMIN
+  MEMBER
+  VIEWER
+}
+
+enum AuthProvider {
+  PASSWORD
+}
+
+enum Platform {
+  SHOPIFY
+  WOOCOMMERCE
+  MAGENTO
+  CUSTOM
+}
+
+enum ProjectEnvironment {
+  PRODUCTION
+  STAGING
+  DEVELOPMENT
+}
+
+enum ProjectStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum AuditModule {
+  UI
+  UX
+  SEO
+  CONTENT
+  SECURITY
+}
+
+enum TestRunStatus {
+  PENDING
+  DISCOVERING
+  SYNCING
+  RUNNING
+  ANALYZING
+  GENERATING_REPORT
+  COMPLETED
+  PARTIAL
+  FAILED
+  CANCELLED
+}
+
+enum TestJobStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+  SKIPPED
+  CANCELLED
+}
+
+enum OutboxStatus {
+  PENDING
+  DISPATCHED
+  FAILED
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  VERIFIED
+}
+
+enum VerificationMethod {
+  DNS_TXT
+  SHOPIFY
+}
+
+enum PageType {
+  HOME
+  PRODUCT
+  COLLECTION
+  COLLECTION_LIST
+  BLOG
+  ARTICLE
+  PAGE
+  CART
+  SEARCH
+  ACCOUNT
+  POLICY
+  PASSWORD
+  OTHER
+}
+
+enum DiscoverySource {
+  SEED
+  LINK
+  SITEMAP
+  CANONICAL
+}
+
+enum Severity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+  INFO
+}
+
+enum FindingType {
+  DEFECT
+  WARNING
+  RECOMMENDATION
+  INFO
+}
+
+enum IssueStatus {
+  OPEN
+  IN_PROGRESS
+  FIXED
+  VERIFIED
+  IGNORED
+  REOPENED
+}
+
+enum IssueCategory {
+  UI
+  UX
+  SEO
+  CONTENT
+  PRODUCT_DATA
+  INVENTORY
+  COLLECTION
+  BLOG
+  MEDIA
+  SECURITY
+}
+
+enum RuleScope {
+  PAGE
+  GROUP
+  SITE
+  LINK
+  COOKIE
+  PRODUCT
+  VARIANT
+  INVENTORY_LEVEL
+  COLLECTION
+  ARTICLE
+  MEDIA
+}
+
+enum RuleExecutionStatus {
+  EXECUTED
+  NOT_APPLICABLE
+  ERRORED
+}
+
+enum IssueChangeReason {
+  DETECTED
+  USER
+  AUTO_RESOLVED
+  AUTO_REOPENED
+}
+
+enum AssetType {
+  IMAGE
+  SCRIPT
+  STYLESHEET
+  IFRAME
+}
+
+model Organization {
+  id        String             @id @default(uuid(7)) @db.Uuid
+  name      String
+  slug      String             @unique
+  status    OrganizationStatus @default(ACTIVE)
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  members  OrganizationMember[]
+  projects Project[]
+  testRuns TestRun[]
+
+  @@map("organizations")
+}
+
+model User {
+  id           String       @id @default(uuid(7)) @db.Uuid
+  name         String
+  /// Stored trimmed and lower-cased.
+  email        String       @unique
+  passwordHash String?      @map("password_hash")
+  authProvider AuthProvider @default(PASSWORD) @map("auth_provider")
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  memberships       OrganizationMember[]
+  sessions          Session[]
+  triggeredTestRuns TestRun[]
+  assignedIssues    Issue[]              @relation("IssueAssignee")
+  issueComments     IssueComment[]       @relation("IssueCommentAuthor")
+  issueChanges      IssueHistory[]       @relation("IssueHistoryActor")
+
+  @@map("users")
+}
+
+model OrganizationMember {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  userId         String     @map("user_id") @db.Uuid
+  role           MemberRole
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@map("organization_members")
+}
+
+model Session {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  /// SHA-256 of the opaque cookie token; the token itself is never stored.
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  lastUsedAt DateTime  @default(now()) @map("last_used_at") @db.Timestamptz(3)
+  revokedAt  DateTime? @map("revoked_at") @db.Timestamptz(3)
+  ipAddress  String?   @map("ip_address")
+  userAgent  String?   @map("user_agent")
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("sessions")
+}
+
+model Project {
+  id                          String              @id @default(uuid(7)) @db.Uuid
+  organizationId              String              @map("organization_id") @db.Uuid
+  name                        String
+  websiteUrl                  String              @map("website_url")
+  normalizedDomain            String              @map("normalized_domain")
+  platform                    Platform            @default(SHOPIFY)
+  environment                 ProjectEnvironment  @default(PRODUCTION)
+  status                      ProjectStatus       @default(ACTIVE)
+  /// Partial audit configuration (validated by @qa/core partialAuditConfigurationSchema).
+  configuration               Json                @default("{}")
+  /// AES-256-GCM envelope (common/crypto/secret-box.ts); never returned by the API.
+  storefrontPasswordEncrypted String?             @map("storefront_password_encrypted")
+  /// Value of the DNS TXT record proving domain ownership: `qa-verify=<token>`.
+  verificationToken           String              @default(dbgenerated("replace((gen_random_uuid())::text, '-'::text, ''::text)")) @map("verification_token")
+  verificationStatus          VerificationStatus  @default(UNVERIFIED) @map("verification_status")
+  verificationMethod          VerificationMethod? @map("verification_method")
+  verifiedAt                  DateTime?           @map("verified_at") @db.Timestamptz(3)
+  createdAt                   DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt                   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  deletedAt                   DateTime?           @map("deleted_at") @db.Timestamptz(3)
+
+  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  testRuns     TestRun[]
+  pages        Page[]
+  issues       Issue[]
+  integration  ProjectIntegration?
+  syncRuns     SyncRun[]
+
+  @@index([organizationId, deletedAt])
+  @@index([organizationId, normalizedDomain])
+  @@map("projects")
+}
+
+model TestRun {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  projectId      String        @map("project_id") @db.Uuid
+  status         TestRunStatus @default(PENDING)
+  triggeredById  String?       @map("triggered_by") @db.Uuid
+  modules        AuditModule[]
+  /// Fully resolved AuditConfiguration used by this run.
+  configuration  Json
+  /// Aggregated result counters (job counts, later scores).
+  summary        Json?
+  errorMessage   String?       @map("error_message")
+  startedAt      DateTime?     @map("started_at") @db.Timestamptz(3)
+  completedAt    DateTime?     @map("completed_at") @db.Timestamptz(3)
+  cancelledAt    DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  triggeredBy  User?             @relation(fields: [triggeredById], references: [id], onDelete: SetNull)
+  jobs         TestJob[]
+  snapshots    PageSnapshot[]
+  occurrences  IssueOccurrence[]
+  ruleRuns     RuleExecution[]
+  summaries    ModuleSummary[]
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([projectId, createdAt(sort: Desc)])
+  @@index([status])
+  @@map("test_runs")
+}
+
+model TestJob {
+  id           String        @id @default(uuid(7)) @db.Uuid
+  testRunId    String        @map("test_run_id") @db.Uuid
+  jobType      String        @map("job_type")
+  queueName    String        @map("queue_name")
+  module       AuditModule?
+  status       TestJobStatus @default(PENDING)
+  attempts     Int           @default(0)
+  result       Json?
+  errorMessage String?       @map("error_message")
+  startedAt    DateTime?     @map("started_at") @db.Timestamptz(3)
+  completedAt  DateTime?     @map("completed_at") @db.Timestamptz(3)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  testRun TestRun @relation(fields: [testRunId], references: [id], onDelete: Cascade)
+
+  @@unique([testRunId, jobType])
+  @@map("test_jobs")
+}
+
+/// Transactional outbox: rows are written in the same transaction as the business change and
+/// dispatched to BullMQ by the worker, so a committed change always gets its job (PRD §14.2).
+model OutboxEvent {
+  id           String       @id @default(uuid(7)) @db.Uuid
+  type         String
+  payload      Json
+  status       OutboxStatus @default(PENDING)
+  attempts     Int          @default(0)
+  availableAt  DateTime     @default(now()) @map("available_at") @db.Timestamptz(3)
+  dispatchedAt DateTime?    @map("dispatched_at") @db.Timestamptz(3)
+  lastError    String?      @map("last_error")
+  createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([status, availableAt])
+  @@map("outbox_events")
+}
+
+model AuditLog {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String?  @map("organization_id") @db.Uuid
+  actorUserId    String?  @map("actor_user_id") @db.Uuid
+  action         String
+  resourceType   String?  @map("resource_type")
+  resourceId     String?  @map("resource_id")
+  metadata       Json?
+  ipAddress      String?  @map("ip_address")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, createdAt(sort: Desc)])
+  @@index([actorUserId, createdAt(sort: Desc)])
+  @@map("audit_logs")
+}
+
+/// Latest known state of one storefront URL in a project (PRD §11.4). Updated by every crawl;
+/// per-run detail lives in page_snapshots.
+model Page {
+  id                  String          @id @default(uuid(7)) @db.Uuid
+  projectId           String          @map("project_id") @db.Uuid
+  /// Normalized URL as discovered (unique per project).
+  url                 String
+  finalUrl            String?         @map("final_url")
+  canonicalUrl        String?         @map("canonical_url")
+  pageType            PageType        @default(OTHER) @map("page_type")
+  httpStatus          Int?            @map("http_status")
+  depth               Int
+  discoveredVia       DiscoverySource @map("discovered_via")
+  inSitemap           Boolean         @default(false) @map("in_sitemap")
+  isIndexable         Boolean         @default(false) @map("is_indexable")
+  title               String?
+  contentType         String?         @map("content_type")
+  responseTimeMs      Int?            @map("response_time_ms")
+  contentLength       Int?            @map("content_length")
+  error               String?
+  shopifyResourceType String?         @map("shopify_resource_type")
+  shopifyResourceId   String?         @map("shopify_resource_id")
+  lastCrawlRunId      String?         @map("last_crawl_run_id") @db.Uuid
+  lastCrawledAt       DateTime?       @map("last_crawled_at") @db.Timestamptz(3)
+  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project   Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  links     PageLink[]
+  assets    PageAsset[]
+  snapshots PageSnapshot[]
+
+  @@unique([projectId, url])
+  @@index([projectId, lastCrawlRunId])
+  @@index([projectId, pageType])
+  @@map("pages")
+}
+
+model PageLink {
+  id             String    @id @default(uuid(7)) @db.Uuid
+  projectId      String    @map("project_id") @db.Uuid
+  pageId         String    @map("page_id") @db.Uuid
+  destinationUrl String    @map("destination_url")
+  isInternal     Boolean   @map("is_internal")
+  anchorText     String?   @map("anchor_text")
+  rel            String?
+  nofollow       Boolean   @default(false)
+  /// Status of the destination: from the crawl (internal) or the link checker.
+  httpStatus     Int?      @map("http_status")
+  checkError     String?   @map("check_error")
+  checkedAt      DateTime? @map("checked_at") @db.Timestamptz(3)
+
+  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([pageId])
+  @@index([projectId, destinationUrl])
+  @@map("page_links")
+}
+
+model PageAsset {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  pageId       String    @map("page_id") @db.Uuid
+  assetType    AssetType @map("asset_type")
+  assetUrl     String    @map("asset_url")
+  altText      String?   @map("alt_text")
+  width        String?
+  height       String?
+  loading      String?
+  isThirdParty Boolean   @default(false) @map("is_third_party")
+
+  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@index([pageId])
+  @@map("page_assets")
+}
+
+/// What one run saw for one page: HTML (in artifact storage) + extracted metadata as evidence.
+model PageSnapshot {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  pageId         String   @map("page_id") @db.Uuid
+  testRunId      String   @map("test_run_id") @db.Uuid
+  htmlStorageKey String?  @map("html_storage_key")
+  metadata       Json
+  capturedAt     DateTime @default(now()) @map("captured_at") @db.Timestamptz(3)
+
+  page    Page    @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  testRun TestRun @relation(fields: [testRunId], references: [id], onDelete: Cascade)
+
+  @@unique([pageId, testRunId])
+  @@index([testRunId])
+  @@map("page_snapshots")
+}
+
+/// One distinct problem in a project, identified by a stable fingerprint (PRD §12.5). Repeated
+/// audits update it (occurrences) instead of creating duplicates.
+model Issue {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  organizationId  String        @map("organization_id") @db.Uuid
+  projectId       String        @map("project_id") @db.Uuid
+  /// SHA-256 of project + rule + entity + discriminator; unique per project.
+  fingerprint     String
+  ruleId          String        @map("rule_id")
+  module          AuditModule
+  category        IssueCategory
+  severity        Severity
+  findingType     FindingType   @map("finding_type")
+  title           String
+  /// Latest finding-specific detail (e.g. "72 characters (long)").
+  detail          String?
+  description     String
+  recommendation  String
+  entityType      RuleScope     @map("entity_type")
+  /// Normalized URL, group key, cookie name… — what the issue is about.
+  entityKey       String        @map("entity_key")
+  pageUrl         String?       @map("page_url")
+  status          IssueStatus   @default(OPEN)
+  confidence      Float         @default(1)
+  occurrenceCount Int           @default(1) @map("occurrence_count")
+  firstSeenRunId  String        @map("first_seen_run_id") @db.Uuid
+  lastSeenRunId   String        @map("last_seen_run_id") @db.Uuid
+  firstDetectedAt DateTime      @default(now()) @map("first_detected_at") @db.Timestamptz(3)
+  lastDetectedAt  DateTime      @default(now()) @map("last_detected_at") @db.Timestamptz(3)
+  resolvedAt      DateTime?     @map("resolved_at") @db.Timestamptz(3)
+  assigneeId      String?       @map("assignee_id") @db.Uuid
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project     Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  assignee    User?             @relation("IssueAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  occurrences IssueOccurrence[]
+  comments    IssueComment[]
+  history     IssueHistory[]
+
+  @@unique([projectId, fingerprint])
+  @@index([organizationId, status])
+  @@index([projectId, module, status])
+  @@index([lastSeenRunId])
+  @@map("issues")
+}
+
+/// What one run saw for an issue, with that run's evidence.
+model IssueOccurrence {
+  id         String   @id @default(uuid(7)) @db.Uuid
+  issueId    String   @map("issue_id") @db.Uuid
+  testRunId  String   @map("test_run_id") @db.Uuid
+  severity   Severity
+  detail     String?
+  /// EvidenceItem[] (@qa/core evidence.ts).
+  evidence   Json
+  detectedAt DateTime @default(now()) @map("detected_at") @db.Timestamptz(3)
+
+  issue   Issue   @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  testRun TestRun @relation(fields: [testRunId], references: [id], onDelete: Cascade)
+
+  @@unique([issueId, testRunId])
+  @@index([testRunId])
+  @@map("issue_occurrences")
+}
+
+model IssueComment {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  issueId   String   @map("issue_id") @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  body      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  issue  Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  author User  @relation("IssueCommentAuthor", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([issueId, createdAt])
+  @@map("issue_comments")
+}
+
+model IssueHistory {
+  id          String            @id @default(uuid(7)) @db.Uuid
+  issueId     String            @map("issue_id") @db.Uuid
+  fromStatus  IssueStatus?      @map("from_status")
+  toStatus    IssueStatus       @map("to_status")
+  reason      IssueChangeReason
+  changedById String?           @map("changed_by") @db.Uuid
+  testRunId   String?           @map("test_run_id") @db.Uuid
+  createdAt   DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  issue     Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  changedBy User? @relation("IssueHistoryActor", fields: [changedById], references: [id], onDelete: SetNull)
+
+  @@index([issueId, createdAt])
+  @@map("issue_history")
+}
+
+/// Per run and rule: whether it ran and how many entities passed/failed (drives scores and
+/// safe auto-resolution — an issue is only resolved when its rule actually ran).
+model RuleExecution {
+  id          String              @id @default(uuid(7)) @db.Uuid
+  testRunId   String              @map("test_run_id") @db.Uuid
+  ruleId      String              @map("rule_id")
+  module      AuditModule
+  status      RuleExecutionStatus
+  applicable  Int
+  failed      Int
+  error       String?
+  durationMs  Int?                @map("duration_ms")
+  /// severityWeight × ruleWeight × confidence, so a module score can be rebuilt across its jobs.
+  scoreWeight Float               @default(0) @map("score_weight")
+
+  testRun TestRun @relation(fields: [testRunId], references: [id], onDelete: Cascade)
+
+  @@unique([testRunId, ruleId])
+  @@map("rule_executions")
+}
+
+model ModuleSummary {
+  id                 String      @id @default(uuid(7)) @db.Uuid
+  testRunId          String      @map("test_run_id") @db.Uuid
+  module             AuditModule
+  score              Int?
+  totalChecks        Int         @map("total_checks")
+  passedChecks       Int         @map("passed_checks")
+  failedChecks       Int         @map("failed_checks")
+  /// Record<Severity, number> of findings in this run.
+  findingsBySeverity Json        @map("findings_by_severity")
+  createdAt          DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  testRun TestRun @relation(fields: [testRunId], references: [id], onDelete: Cascade)
+
+  @@unique([testRunId, module])
+  @@map("module_summaries")
+}
+
+// ---------- store integration (Phase 3) ----------
+
+enum StoreConnectionMode {
+  OAUTH
+  CLIENT_CREDENTIALS
+  ACCESS_TOKEN
+}
+
+enum StoreConnectionStatus {
+  ACTIVE
+  NEEDS_REAUTH
+  DISCONNECTED
+}
+
+enum SyncRunStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum SyncTrigger {
+  CONNECT
+  MANUAL
+  AUDIT
+  WEBHOOK
+}
+
+enum ProductStatus {
+  ACTIVE
+  DRAFT
+  ARCHIVED
+  UNLISTED
+}
+
+enum InventoryPolicy {
+  DENY
+  CONTINUE
+}
+
+enum CollectionType {
+  MANUAL
+  SMART
+}
+
+/// PRD §11.2: a project's store connection. Tokens and secrets are AES-256-GCM encrypted
+/// (DECISIONS D-016) and never leave the server; `shopDomain` is the external account id.
+model ProjectIntegration {
+  id                    String                @id @default(uuid(7)) @db.Uuid
+  organizationId        String                @map("organization_id") @db.Uuid
+  projectId             String                @unique @map("project_id") @db.Uuid
+  provider              String                @default("SHOPIFY")
+  mode                  StoreConnectionMode
+  status                StoreConnectionStatus @default(ACTIVE)
+  statusMessage         String?               @map("status_message")
+  shopDomain            String                @map("shop_domain")
+  /// Per-project app (agency phase, D-027); null = the platform app.
+  clientId              String?               @map("client_id")
+  clientSecretEncrypted String?               @map("client_secret_encrypted")
+  accessTokenEncrypted  String?               @map("access_token_encrypted")
+  refreshTokenEncrypted String?               @map("refresh_token_encrypted")
+  accessTokenExpiresAt  DateTime?             @map("access_token_expires_at") @db.Timestamptz(3)
+  refreshTokenExpiresAt DateTime?             @map("refresh_token_expires_at") @db.Timestamptz(3)
+  scopes                String[]
+  /// Normalized ShopInfo (@qa/core store-models.ts).
+  shopInfo              Json?                 @map("shop_info")
+  connectedById         String?               @map("connected_by") @db.Uuid
+  connectedAt           DateTime              @default(now()) @map("connected_at") @db.Timestamptz(3)
+  createdAt             DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt             DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([shopDomain])
+  @@map("project_integrations")
+}
+
+/// One pull of store data (connect, manual, audit stage or webhook-triggered incremental).
+model SyncRun {
+  id             String        @id @default(uuid(7)) @db.Uuid
+  organizationId String        @map("organization_id") @db.Uuid
+  projectId      String        @map("project_id") @db.Uuid
+  testRunId      String?       @map("test_run_id") @db.Uuid
+  status         SyncRunStatus @default(PENDING)
+  trigger        SyncTrigger
+  /// Incremental syncs only read entities updated after this time.
+  updatedSince   DateTime?     @map("updated_since") @db.Timestamptz(3)
+  /// StoreDataCounts (@qa/core) once finished.
+  counts         Json?
+  skippedLines   Int           @default(0) @map("skipped_lines")
+  errorMessage   String?       @map("error_message")
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  startedAt      DateTime?     @map("started_at") @db.Timestamptz(3)
+  completedAt    DateTime?     @map("completed_at") @db.Timestamptz(3)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, createdAt(sort: Desc)])
+  @@map("sync_runs")
+}
+
+/// PRD §11.5. `externalId` is the platform id (Shopify GID); rows not seen by a full sync are pruned.
+model Product {
+  id                    String        @id @default(uuid(7)) @db.Uuid
+  projectId             String        @map("project_id") @db.Uuid
+  externalId            String        @map("external_id")
+  title                 String
+  handle                String
+  descriptionHtml       String        @map("description_html")
+  vendor                String?
+  productType           String?       @map("product_type")
+  category              String?
+  status                ProductStatus
+  tags                  String[]
+  publishedAt           DateTime?     @map("published_at") @db.Timestamptz(3)
+  onlineStoreUrl        String?       @map("online_store_url")
+  seoTitle              String?       @map("seo_title")
+  seoDescription        String?       @map("seo_description")
+  totalInventory        Int?          @map("total_inventory")
+  tracksInventory       Boolean       @map("tracks_inventory")
+  hasOnlyDefaultVariant Boolean       @map("has_only_default_variant")
+  templateSuffix        String?       @map("template_suffix")
+  featuredMediaId       String?       @map("featured_media_id")
+  /// ChannelPublication[] and StoreMetafield[] (@qa/core).
+  publications          Json
+  metafields            Json
+  sourceCreatedAt       DateTime      @map("source_created_at") @db.Timestamptz(3)
+  sourceUpdatedAt       DateTime      @map("source_updated_at") @db.Timestamptz(3)
+  lastSyncRunId         String        @map("last_sync_run_id") @db.Uuid
+  lastSyncedAt          DateTime      @map("last_synced_at") @db.Timestamptz(3)
+
+  variants ProductVariant[]
+  media    ProductMedia[]
+
+  @@unique([projectId, externalId])
+  @@index([projectId, status])
+  @@index([projectId, handle])
+  @@map("products")
+}
+
+model ProductVariant {
+  id                String          @id @default(uuid(7)) @db.Uuid
+  projectId         String          @map("project_id") @db.Uuid
+  productId         String          @map("product_id") @db.Uuid
+  externalId        String          @map("external_id")
+  title             String
+  sku               String?
+  barcode           String?
+  price             Decimal         @db.Decimal(14, 4)
+  compareAtPrice    Decimal?        @map("compare_at_price") @db.Decimal(14, 4)
+  taxable           Boolean
+  inventoryPolicy   InventoryPolicy @map("inventory_policy")
+  inventoryQuantity Int?            @map("inventory_quantity")
+  position          Int
+  options           Json
+  inventoryItemId   String?         @map("inventory_item_id")
+  inventoryTracked  Boolean         @map("inventory_tracked")
+  requiresShipping  Boolean         @map("requires_shipping")
+  lastSyncRunId     String          @map("last_sync_run_id") @db.Uuid
+  lastSyncedAt      DateTime        @map("last_synced_at") @db.Timestamptz(3)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, externalId])
+  @@index([productId])
+  @@index([projectId, sku])
+  @@index([projectId, inventoryItemId])
+  @@map("product_variants")
+}
+
+model ProductMedia {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  projectId     String   @map("project_id") @db.Uuid
+  productId     String   @map("product_id") @db.Uuid
+  externalId    String   @map("external_id")
+  mediaType     String   @map("media_type")
+  altText       String?  @map("alt_text")
+  status        String?
+  sourceUrl     String?  @map("source_url")
+  width         Int?
+  height        Int?
+  position      Int
+  lastSyncRunId String   @map("last_sync_run_id") @db.Uuid
+  lastSyncedAt  DateTime @map("last_synced_at") @db.Timestamptz(3)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, externalId])
+  @@index([productId])
+  @@map("product_media")
+}
+
+model Location {
+  id                   String   @id @default(uuid(7)) @db.Uuid
+  projectId            String   @map("project_id") @db.Uuid
+  externalId           String   @map("external_id")
+  name                 String
+  isActive             Boolean  @map("is_active")
+  fulfillsOnlineOrders Boolean  @map("fulfills_online_orders")
+  countryCode          String?  @map("country_code")
+  city                 String?
+  lastSyncRunId        String   @map("last_sync_run_id") @db.Uuid
+  lastSyncedAt         DateTime @map("last_synced_at") @db.Timestamptz(3)
+
+  @@unique([projectId, externalId])
+  @@map("locations")
+}
+
+/// PRD §11.5 product_inventory: one row per inventory item × location. Only quantity names the
+/// platform reports are stored (null = not reported).
+model InventoryLevel {
+  id                 String   @id @default(uuid(7)) @db.Uuid
+  projectId          String   @map("project_id") @db.Uuid
+  externalId         String   @map("external_id")
+  inventoryItemId    String   @map("inventory_item_id")
+  locationExternalId String   @map("location_external_id")
+  sku                String?
+  tracked            Boolean
+  available          Int?
+  onHand             Int?     @map("on_hand")
+  committed          Int?
+  incoming           Int?
+  lastSyncRunId      String   @map("last_sync_run_id") @db.Uuid
+  capturedAt         DateTime @map("captured_at") @db.Timestamptz(3)
+
+  @@unique([projectId, externalId])
+  @@index([projectId, inventoryItemId])
+  @@map("product_inventory")
+}
+
+/// PRD §11.6; the legacy rule set (PRD collection_rules) is kept as JSON in `rules` (D-027).
+model Collection {
+  id              String         @id @default(uuid(7)) @db.Uuid
+  projectId       String         @map("project_id") @db.Uuid
+  externalId      String         @map("external_id")
+  title           String
+  handle          String
+  descriptionHtml String         @map("description_html")
+  sortOrder       String?        @map("sort_order")
+  templateSuffix  String?        @map("template_suffix")
+  seoTitle        String?        @map("seo_title")
+  seoDescription  String?        @map("seo_description")
+  imageUrl        String?        @map("image_url")
+  imageAlt        String?        @map("image_alt")
+  imageWidth      Int?           @map("image_width")
+  imageHeight     Int?           @map("image_height")
+  collectionType  CollectionType @map("collection_type")
+  rules           Json?
+  publications    Json
+  productCount    Int            @map("product_count")
+  sourceUpdatedAt DateTime       @map("source_updated_at") @db.Timestamptz(3)
+  lastSyncRunId   String         @map("last_sync_run_id") @db.Uuid
+  lastSyncedAt    DateTime       @map("last_synced_at") @db.Timestamptz(3)
+
+  products CollectionProduct[]
+
+  @@unique([projectId, externalId])
+  @@map("collections")
+}
+
+model CollectionProduct {
+  id                String @id @default(uuid(7)) @db.Uuid
+  projectId         String @map("project_id") @db.Uuid
+  collectionId      String @map("collection_id") @db.Uuid
+  productExternalId String @map("product_external_id")
+  position          Int
+
+  collection Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+
+  @@unique([collectionId, productExternalId])
+  @@index([projectId, productExternalId])
+  @@map("collection_products")
+}
+
+model Blog {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  projectId     String   @map("project_id") @db.Uuid
+  externalId    String   @map("external_id")
+  title         String
+  handle        String
+  lastSyncRunId String   @map("last_sync_run_id") @db.Uuid
+  lastSyncedAt  DateTime @map("last_synced_at") @db.Timestamptz(3)
+
+  articles Article[]
+
+  @@unique([projectId, externalId])
+  @@map("blogs")
+}
+
+model Article {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  projectId       String    @map("project_id") @db.Uuid
+  blogId          String    @map("blog_id") @db.Uuid
+  externalId      String    @map("external_id")
+  title           String
+  handle          String
+  bodyHtml        String    @map("body_html")
+  summary         String?
+  author          String?
+  isPublished     Boolean   @map("is_published")
+  publishedAt     DateTime? @map("published_at") @db.Timestamptz(3)
+  tags            String[]
+  imageUrl        String?   @map("image_url")
+  imageAlt        String?   @map("image_alt")
+  imageWidth      Int?      @map("image_width")
+  imageHeight     Int?      @map("image_height")
+  seoTitle        String?   @map("seo_title")
+  seoDescription  String?   @map("seo_description")
+  sourceUpdatedAt DateTime  @map("source_updated_at") @db.Timestamptz(3)
+  lastSyncRunId   String    @map("last_sync_run_id") @db.Uuid
+  lastSyncedAt    DateTime  @map("last_synced_at") @db.Timestamptz(3)
+
+  blog Blog @relation(fields: [blogId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, externalId])
+  @@index([blogId])
+  @@map("articles")
+}
+
+/// Online-store pages from the platform (crawled URLs live in `pages`).
+model ShopPage {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  projectId       String    @map("project_id") @db.Uuid
+  externalId      String    @map("external_id")
+  title           String
+  handle          String
+  bodyHtml        String    @map("body_html")
+  bodySummary     String?   @map("body_summary")
+  isPublished     Boolean   @map("is_published")
+  publishedAt     DateTime? @map("published_at") @db.Timestamptz(3)
+  templateSuffix  String?   @map("template_suffix")
+  sourceUpdatedAt DateTime  @map("source_updated_at") @db.Timestamptz(3)
+  lastSyncRunId   String    @map("last_sync_run_id") @db.Uuid
+  lastSyncedAt    DateTime  @map("last_synced_at") @db.Timestamptz(3)
+
+  @@unique([projectId, externalId])
+  @@map("shop_pages")
+}

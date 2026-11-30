@@ -1,0 +1,62 @@
+import { type DynamicModule, Module } from '@nestjs/common';
+import type { AppConfig } from './common/config/app-config.js';
+import { ConfigModule } from './common/config/config.module.js';
+import { CryptoModule } from './common/crypto/secret-box.js';
+import { LoggingModule } from './common/logging/logging.module.js';
+import { PrismaModule } from './common/prisma/prisma.module.js';
+import { QueueModule } from './common/queue/queue.module.js';
+import { RedisModule } from './common/redis/redis.module.js';
+import { StorageModule } from './common/storage/artifact-storage.js';
+import { DiscoveryHandler } from './modules/discovery/discovery.handler.js';
+import { DiscoveryModule } from './modules/discovery/discovery.module.js';
+import { OrchestratorHandler } from './modules/orchestrator/orchestrator.handler.js';
+import { OrchestratorModule } from './modules/orchestrator/orchestrator.module.js';
+import { OutboxDispatcher } from './modules/outbox/outbox-dispatcher.service.js';
+import { CONTENT_AUDIT_HANDLERS } from './modules/rule-engine/content-audit.service.js';
+import { RuleEngineModule } from './modules/rule-engine/rule-engine.module.js';
+import { SecurityAuditHandler } from './modules/rule-engine/security-audit.handler.js';
+import { SeoAuditHandler } from './modules/rule-engine/seo-audit.handler.js';
+import { StoreSyncModule } from './modules/store/store.module.js';
+import { StoreSyncHandler } from './modules/store/store-sync.handler.js';
+import { QUEUE_HANDLERS, type QueueHandler } from './worker/queue-handler.js';
+import { WorkerRunnerService } from './worker/worker-runner.service.js';
+
+/** Root module of the worker process (no HTTP). Add each new queue handler to QUEUE_HANDLERS. */
+@Module({})
+export class WorkerModule {
+  static forRoot(config: AppConfig): DynamicModule {
+    return {
+      module: WorkerModule,
+      imports: [
+        ConfigModule.forRoot(config),
+        LoggingModule.forRoot(config, 'qa-worker'),
+        PrismaModule,
+        RedisModule,
+        QueueModule,
+        CryptoModule,
+        StorageModule,
+        OrchestratorModule,
+        DiscoveryModule,
+        RuleEngineModule,
+        StoreSyncModule,
+      ],
+      providers: [
+        OutboxDispatcher,
+        WorkerRunnerService,
+        {
+          provide: QUEUE_HANDLERS,
+          useFactory: (...handlers: (QueueHandler | QueueHandler[])[]) => handlers.flat(),
+          inject: [
+            OrchestratorHandler,
+            DiscoveryHandler,
+            StoreSyncHandler,
+            SeoAuditHandler,
+            SecurityAuditHandler,
+            CONTENT_AUDIT_HANDLERS,
+          ],
+        },
+      ],
+      exports: [OutboxDispatcher],
+    };
+  }
+}

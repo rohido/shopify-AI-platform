@@ -1,0 +1,203 @@
+import { Injectable } from '@nestjs/common';
+import {
+  type CreatedResponse,
+  type CreateTestRunInput,
+  isTerminalRunStatus,
+  type ListTestRunsQuery,
+  OUTBOX_EVENTS,
+  type Paginated,
+  resolveAuditConfiguration,
+  TERMINAL_RUN_STATUSES,
+  type TestRunDetailDto,
+  type TestRunDto,
+  type TestRunStatus,
+} from '@qa/core';
+import { AppError } from '../../common/errors/app-error.js';
+import type { OrgContext } from '../../common/http/request-context.js';
+import { toJsonObject } from '../../common/prisma/json.js';
+import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { AuditLogService } from '../audit-logs/audit-log.service.js';
+import { OutboxService } from '../outbox/outbox.service.js';
+import { parseStoredConfiguration } from '../projects/project.mapper.js';
+import { RunProgressService } from '../run-progress/run-progress.service.js';
+import {
+  testJobSelect,
+  testRunSelect,
+  toTestRunDetailDto,
+  toTestRunDto,
+} from './test-run.mapper.js';
+
+const RETRYABLE: readonly TestRunStatus[] = ['FAILED', 'PARTIAL', 'CANCELLED'];
+
+interface LockedProject {
+  id: string;
+  status: string;
+  configuration: unknown;
+}
+
+@Injectable()
+export class TestRunsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly outbox: OutboxService,
+    private readonly progress: RunProgressService,
+    private readonly auditLog: AuditLogService,
+  ) {}
+
+  /**
+   * Creates a run and its outbox event atomically. The project row is locked so two concurrent
+   * requests can't both start a run (one active run per project keeps cost and noise down).
+   */
+  async create(
+    org: OrgContext,
+    actorUserId: string | null,
+    projectId: string,
+    input: CreateTestRunInput,
+  ): Promise<CreatedResponse> {
+    const run = await this.prisma.$transaction(async (tx) => {
+      const [project] = await tx.$queryRaw<LockedProject[]>`
+        SELECT id, status::text AS status, configuration
+        FROM projects
+        WHERE id = ${projectId}::uuid
+          AND organization_id = ${org.organizationId}::uuid
+          AND deleted_at IS NULL
+        FOR UPDATE`;
+      if (!project) {
+        throw AppError.notFound('Project');
+      }
+      if (project.status !== 'ACTIVE') {
+        throw AppError.conflict('CONFLICT', 'Archived projects cannot be audited');
+      }
+      const active = await tx.testRun.count({
+        where: { projectId, status: { notIn: [...TERMINAL_RUN_STATUSES] } },
+      });
+      if (active > 0) {
+        throw AppError.conflict(
+          'RUN_ALREADY_ACTIVE',
+          'An audit is already running for this project',
+        );
+      }
+      const configuration = resolveAuditConfiguration(
+        parseStoredConfiguration(project.configuration),
+        input.configuration,
+      );
+      const created = await tx.testRun.create({
+        data: {
+          organizationId: org.organizationId,
+          projectId,
+          triggeredById: actorUserId,
+          modules: input.modules,
+          configuration: toJsonObject(configuration),
+        },
+        select: { id: true },
+      });
+      await this.outbox.enqueue(tx, OUTBOX_EVENTS.testRunRequested, { testRunId: created.id });
+      return created;
+    });
+    await this.auditLog.record({
+      action: 'test_run.created',
+      organizationId: org.organizationId,
+      actorUserId,
+      resourceType: 'test_run',
+      resourceId: run.id,
+      metadata: { projectId, modules: input.modules },
+    });
+    return { id: run.id };
+  }
+
+  async list(organizationId: string, query: ListTestRunsQuery): Promise<Paginated<TestRunDto>> {
+    const where = {
+      organizationId,
+      ...(query.projectId ? { projectId: query.projectId } : {}),
+    };
+    const [total, rows] = await Promise.all([
+      this.prisma.testRun.count({ where }),
+      this.prisma.testRun.findMany({
+        where,
+        select: testRunSelect,
+        orderBy: { createdAt: 'desc' },
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+      }),
+    ]);
+    return { items: rows.map(toTestRunDto), total, page: query.page, pageSize: query.pageSize };
+  }
+
+  async get(organizationId: string, testRunId: string): Promise<TestRunDetailDto> {
+    const row = await this.prisma.testRun.findFirst({
+      where: { id: testRunId, organizationId },
+      select: testRunSelect,
+    });
+    if (!row) {
+      throw AppError.notFound('Audit');
+    }
+    const jobs = await this.prisma.testJob.findMany({
+      where: { testRunId },
+      select: testJobSelect,
+      orderBy: { createdAt: 'asc' },
+    });
+    return toTestRunDetailDto(row, jobs);
+  }
+
+  /** Throws NOT_FOUND unless the run belongs to the organization. */
+  async assertAccess(organizationId: string, testRunId: string): Promise<void> {
+    const exists = await this.prisma.testRun.count({ where: { id: testRunId, organizationId } });
+    if (exists === 0) {
+      throw AppError.notFound('Audit');
+    }
+  }
+
+  async cancel(org: OrgContext, actorUserId: string, testRunId: string): Promise<TestRunDetailDto> {
+    const run = await this.prisma.testRun.findFirst({
+      where: { id: testRunId, organizationId: org.organizationId },
+      select: { status: true },
+    });
+    if (!run) {
+      throw AppError.notFound('Audit');
+    }
+    if (isTerminalRunStatus(run.status)) {
+      throw AppError.conflict('RUN_NOT_CANCELLABLE', 'This audit has already finished');
+    }
+    const now = new Date();
+    await this.prisma.$transaction([
+      this.prisma.testRun.update({
+        where: { id: testRunId },
+        data: { status: 'CANCELLED', cancelledAt: now, completedAt: now },
+      }),
+      this.prisma.testJob.updateMany({
+        where: { testRunId, status: { in: ['PENDING', 'RUNNING'] } },
+        data: { status: 'CANCELLED', completedAt: now },
+      }),
+    ]);
+    await this.progress.publish(testRunId);
+    await this.auditLog.record({
+      action: 'test_run.cancelled',
+      organizationId: org.organizationId,
+      actorUserId,
+      resourceType: 'test_run',
+      resourceId: testRunId,
+    });
+    return this.get(org.organizationId, testRunId);
+  }
+
+  /** Starts a fresh run with the same modules and configuration as a finished one. */
+  async retry(org: OrgContext, actorUserId: string, testRunId: string): Promise<CreatedResponse> {
+    const source = await this.prisma.testRun.findFirst({
+      where: { id: testRunId, organizationId: org.organizationId },
+      select: { projectId: true, status: true, modules: true, configuration: true },
+    });
+    if (!source) {
+      throw AppError.notFound('Audit');
+    }
+    if (!RETRYABLE.includes(source.status)) {
+      throw AppError.conflict(
+        'RUN_NOT_RETRYABLE',
+        'Only failed, partial or cancelled audits can be retried',
+      );
+    }
+    return this.create(org, actorUserId, source.projectId, {
+      modules: source.modules,
+      configuration: parseStoredConfiguration(source.configuration),
+    });
+  }
+}

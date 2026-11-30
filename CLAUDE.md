@@ -1,0 +1,139 @@
+# Website QA Intelligence — engineering rules
+
+Shopify-first store quality & intelligence platform (PRD: `../requirements.md`).
+
+## Start here (every session)
+
+1. Read `docs/PLAN.md` → "Now" block and the current phase. Work on the **first unchecked item**.
+2. Check `docs/DECISIONS.md` before changing architecture, stack or product behaviour.
+3. When an item is done **and verified** (`pnpm check` green, manual UI check if it has UI):
+   tick it in `docs/PLAN.md`, add a progress-log line, update the "Now" block, and update the
+   project progress memory. Never tick a box whose checks fail; write down what's left instead.
+
+## Commands
+
+```bash
+docker compose up -d          # Postgres 18 (localhost:5433) + Valkey 9 (localhost:6380)
+pnpm install
+pnpm db:migrate               # prisma migrate dev (apps/server)
+pnpm dev                      # web :3000, api :4000, worker
+pnpm check                    # biome + typecheck + tests — must be green before ticking anything
+pnpm build
+```
+
+## Repo map
+
+```
+apps/web        Next.js 16 dashboard (App Router, Tailwind 4, shadcn/ui, TanStack Query)
+apps/server     NestJS 12 — src/main.ts = API, src/worker.ts = BullMQ workers (same code, two processes)
+  src/common/   config, logging, prisma, errors, guards, decorators, queue, storage
+  src/modules/  one folder per feature: controller + service + processor + tests
+  prisma/       schema.prisma + migrations (generated client in src/generated, git-ignored)
+packages/core   shared contracts: enums, zod schemas, queue payloads, normalized domain models
+packages/*      pure engines added per phase: crawler (P1), engine (P2), shopify (P3), browser (P5)
+docs/           PLAN.md (status), DECISIONS.md (why)
+```
+
+## Non-negotiable rules
+
+**Quality**
+
+- TypeScript strict, ESM. No `any` (use `unknown` + narrowing), no `@ts-ignore`, no non-null `!` outside tests.
+- Small, single-purpose functions and files. Names say what things are. Comments explain _why_, not _what_.
+- Every boundary validated with zod: HTTP input, env, queue payloads, external API responses, AI output.
+- Errors are typed and mapped to HTTP responses centrally; never swallow an error; log with context.
+- Tests with every change: unit tests for logic (every audit rule: positive, negative, edge case),
+  integration tests against real Postgres/Valkey for API endpoints. No internet in tests — use local fixture servers.
+- Delete dead code. No TODO without a matching PLAN.md item.
+
+**Modularity**
+
+- Apps are thin; domain logic lives in modules/packages. Audit rules are pure functions
+  (normalized data + config in → findings out) with no I/O.
+- Platform-specific code (Shopify) lives only in adapters (`packages/shopify`); engines use the
+  normalized models from `packages/core`, so WooCommerce/Magento can be added without touching engines.
+- A Nest module uses another module only through its exported service — never its internals.
+- `apps/web` never imports server code; shared types come from `@qa/core`.
+
+**Security (built in from day one)**
+
+- Tenant isolation: every query on tenant data filters by `organizationId` (and `projectId`).
+  Every new resource endpoint gets a cross-tenant test (other org → 404).
+- All outbound HTTP to user-supplied URLs goes through the SSRF-safe fetch / browser guard. No ad-hoc `fetch` to user URLs.
+- Secrets: encrypted at rest, never logged (pino redaction), never sent to the frontend, redacted in evidence.
+- Least privilege everywhere: read-only Shopify scopes, RBAC on every mutation, no destructive tests.
+
+**No over-engineering**
+
+- Modular monolith: no microservices, no CQRS/event sourcing, no generic repository layer over Prisma.
+- Add an abstraction only at the second real use, except those recorded in DECISIONS (storage driver,
+  AI provider, platform adapter).
+- New dependency only when it clearly beats a few lines of our own code; prefer the platform (Node, Web APIs).
+- Create a package only when it has a real consumer in the current phase.
+
+**Latest stable stack**
+
+- Use the versions in DECISIONS D-010; pin exact versions (`save-exact`). Upgrade deliberately, one
+  dependency group at a time, with `pnpm check` green.
+
+**Cost (deliver at the lowest running cost)**
+
+- Prefer HTTP crawling over a browser; browser work only on sampled templates.
+- Free data sources first (PageSpeed Insights, open-source axe/pixelmatch/sharp/lighthouse).
+- AI is optional, cached and budget-capped, on the cheapest model that passes the eval (DECISIONS D-026); deterministic checks first.
+- Store screenshots as WebP with S3 lifecycle expiry; avoid paid SaaS when open source is good.
+
+**Product correctness (PRD intent)**
+
+- Not every blank field is an error: zero stock, untracked inventory, missing compare-at price,
+  multiple H1s, missing tax rate are warnings/recommendations or configurable — never blanket defects.
+- Every finding carries evidence (source data, URL, element, screenshot, response, timestamp),
+  a finding type (DEFECT / WARNING / RECOMMENDATION / INFO), severity, confidence and a recommendation.
+- Partial completion: one failing module never hides results from the others.
+
+**UI**
+
+- shadcn/ui + Tailwind; accessible (labels, keyboard, contrast); dark mode.
+- Every data view has loading, empty and error states; tables have filters, sorting and pagination.
+- Usable at 390 px width.
+
+## Conventions
+
+- Files kebab-case; classes PascalCase; functions/vars camelCase; constants UPPER_SNAKE.
+- DB: tables snake_case plural (`@@map`), columns snake_case (`@map`), UUID primary keys, external IDs in separate columns.
+- Rule ids: `module.area.check` (e.g. `seo.title.missing`). Queue names from `@qa/core` only.
+- API base path `/api/v1`; org context header `x-organization-id`.
+
+## Gotchas (learned the hard way)
+
+- React Query skips the callbacks passed to `mutate()` when the component unmounts first (e.g. a
+  connect form replaced by the connected view). Use `await mutateAsync()` for success toasts there.
+- Base UI tabs keep inactive panels mounted: target `getByRole('tabpanel', { name })` in UI tests.
+- Store syncs of one project are serialized by a Valkey lock (`qa:store-sync:<projectId>`); never
+  run a sync outside `StoreSyncHandler`, or overlapping full syncs corrupt the snapshot.
+- Biome formats Markdown in `docs/` (tables must stay aligned): run `pnpm format` after editing docs.
+- Shopify GraphQL documents must pass Shopify's schema validator (shopify plugin, API `2026-10`) before
+  they land in `packages/shopify/src/queries.ts`; run it with `OPT_OUT_INSTRUMENTATION=true`.
+- Prisma 7 `migrate dev` does not regenerate the client: run `pnpm --filter @qa/server db:generate`
+  after a migration or new columns look missing to TypeScript.
+- Rules should return `checked` (entity keys they evaluated). Without it a fixed issue only
+  auto-verifies after a complete crawl (DECISIONS D-022) — page-capped stores would keep it open.
+- The API's Origin guard only accepts `WEB_ORIGIN`. Serving the web app on another port (e.g. 3100
+  when 3000 is taken) needs the API started with a matching `WEB_ORIGIN`, or every mutation fails.
+- Prisma refuses destructive commands (`migrate reset`) when run by an AI agent. Never set its
+  consent variable yourself; tests use `migrate deploy` + TRUNCATE on the `*_test` database instead.
+- NestJS DI needs emitted decorator metadata: `tsc` builds the server and Vitest uses oxc with
+  `decorator.emitDecoratorMetadata`. Don't run the server through tsx/esbuild. Injected classes must
+  be value imports (Biome `useImportType` is off in `apps/server` for this reason).
+- shadcn here is the Base UI flavour: use `render={<Link />}` (not `asChild`) and add
+  `nativeButton={false}` when a `Button` renders a non-button element.
+- `EventSource` can't send headers, so SSE endpoints also accept `?organizationId=`.
+- Turborepo runs in strict env mode: declare new env vars in `turbo.json` or tasks won't see them.
+- pnpm 11 blocks dependency install scripts; allow-list them under `allowBuilds` in
+  `pnpm-workspace.yaml`.
+- `apps/web/src/components/ui/*` is vendored shadcn code: regenerate rather than hand-edit; a few
+  lint rules are relaxed only for that folder.
+
+## Git
+
+- Commit only when Aditya asks. **Never** add `Co-Authored-By` or any AI attribution to commits or PRs.

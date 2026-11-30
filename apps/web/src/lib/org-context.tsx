@@ -1,0 +1,75 @@
+'use client';
+
+import { hasRole, type MemberRole, type OrganizationDto } from '@qa/core';
+import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+
+const STORAGE_KEY = 'qa.activeOrganization';
+
+interface OrgContextValue {
+  orgId: string;
+  organization: OrganizationDto;
+  organizations: OrganizationDto[];
+  role: MemberRole;
+  /** True when the current user's role in the active organization is at least `role`. */
+  can: (role: MemberRole) => boolean;
+  switchOrganization: (orgId: string) => void;
+}
+
+const OrgContext = createContext<OrgContextValue | null>(null);
+
+function readStoredOrgId(): string | null {
+  try {
+    return window.localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function storeOrgId(orgId: string): void {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, orgId);
+  } catch {
+    // Storage unavailable (private mode): selection simply won't persist.
+  }
+}
+
+/** Holds the organization the user is working in; every org-scoped request uses it. */
+export function OrgProvider({
+  organizations,
+  children,
+}: {
+  organizations: OrganizationDto[];
+  children: React.ReactNode;
+}) {
+  const [selectedId, setSelectedId] = useState<string | null>(() => readStoredOrgId());
+
+  const organization =
+    organizations.find((org) => org.id === selectedId) ?? (organizations[0] as OrganizationDto);
+
+  const switchOrganization = useCallback((orgId: string) => {
+    storeOrgId(orgId);
+    setSelectedId(orgId);
+  }, []);
+
+  const value = useMemo<OrgContextValue>(
+    () => ({
+      orgId: organization.id,
+      organization,
+      organizations,
+      role: organization.role,
+      can: (role) => hasRole(organization.role, role),
+      switchOrganization,
+    }),
+    [organization, organizations, switchOrganization],
+  );
+
+  return <OrgContext.Provider value={value}>{children}</OrgContext.Provider>;
+}
+
+export function useActiveOrg(): OrgContextValue {
+  const value = useContext(OrgContext);
+  if (!value) {
+    throw new Error('useActiveOrg must be used inside <OrgProvider>');
+  }
+  return value;
+}

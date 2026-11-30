@@ -1,0 +1,32 @@
+import { Module } from '@nestjs/common';
+import { CrawlerNetworkModule } from '../../common/crawler/crawler-network.module.js';
+import { OrchestratorModule } from '../orchestrator/orchestrator.module.js';
+import { OrganizationsModule } from '../organizations/organizations.module.js';
+import { ShopifyAccessService } from './shopify-access.service.js';
+import { ShopifyPublicController } from './shopify-public.controller.js';
+import { ShopifyWebhookService } from './shopify-webhook.service.js';
+import { StoreController } from './store.controller.js';
+import { StoreConnectionService } from './store-connection.service.js';
+import { StoreDataService } from './store-data.service.js';
+import { StoreSyncHandler } from './store-sync.handler.js';
+
+/** API side: connect/disconnect, OAuth callback, webhooks, store data browser. */
+@Module({
+  imports: [OrganizationsModule, CrawlerNetworkModule],
+  controllers: [StoreController, ShopifyPublicController],
+  providers: [
+    ShopifyAccessService,
+    StoreConnectionService,
+    StoreDataService,
+    ShopifyWebhookService,
+  ],
+})
+export class StoreModule {}
+
+/** Worker side: the store sync queue handler. */
+@Module({
+  imports: [OrchestratorModule, CrawlerNetworkModule],
+  providers: [ShopifyAccessService, StoreSyncHandler],
+  exports: [StoreSyncHandler],
+})
+export class StoreSyncModule {}

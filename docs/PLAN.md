@@ -1,0 +1,437 @@
+# Delivery Plan — Shopify Store Quality & Intelligence Platform
+
+> **Single source of truth for progress.** Every agent/developer reads the "Now" block first,
+> works on the first unchecked item of the current phase, and updates this file (checkboxes +
+> progress log) in the same change that completes the work. Never tick a box whose checks fail.
+>
+> Spec: [`../../requirements.md`](../../requirements.md) (PRD v1.0, 18 Nov 2026) ·
+> Decisions: [`DECISIONS.md`](DECISIONS.md) · Rules: [`../CLAUDE.md`](../CLAUDE.md)
+
+---
+
+## Now
+
+|                     |                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Current phase**   | Phase 4 — Content & Store Data Basic (rules over the synced store data)                                                                                                                                                                                                                                                                                  |
+| **Status**          | 🟡 In progress — 63 content rules (engine, tested), 5 sub-module jobs + multi-job recorder, facts, rule settings API, issues CSV export, seeded-defect mock store: live audit = 35/35 seeded findings, 0 on controls. Remaining: store CSV exports, P4-09 dashboard tabs, rule settings UI, content-audit integration test, docs/DECISIONS, `pnpm check` |
+| **Next action**     | P4-08 store CSV exports → P4-09 UI → P4-01 settings UI → P4-10 integration test                                                                                                                                                                                                                                                                          |
+| **Last updated**    | 2026-11-30                                                                                                                                                                                                                                                                                                                                               |
+| **Blocked on user** | Shopify Partner account + 1–2 dev stores for the real-store acceptance items only.                                                                                                                                                                                                                                                                       |
+
+## Phase status
+
+Legend: ⬜ not started · 🟡 in progress · ✅ done · ⏸ blocked
+
+| #   | Phase                                                                                 | Track    | Status |
+| --- | ------------------------------------------------------------------------------------- | -------- | ------ |
+| 0   | Foundation (monorepo, auth, orgs, projects, runs pipeline, UI shell)                  | Platform | ✅     |
+| 1   | Discovery — safe crawler, page inventory, password stores, domain verification        | Platform | ✅     |
+| 2   | Issue engine + SEO Basic + Security Basic (passive)                                   | Basic    | ✅     |
+| 3   | Shopify integration & store data sync                                                 | Platform | ✅     |
+| 4   | Content & Store Data Basic (products, inventory, tax, collections, blogs, media)      | Basic    | 🟡     |
+| 5   | Browser engine + UI Basic + UX Basic                                                  | Basic    | ⬜     |
+| 6   | Reports, history, schedules, notifications                                            | Basic    | ⬜     |
+| 7   | SEO Advanced + Performance (structured data, Shopify SEO, CWV)                        | Advanced | ⬜     |
+| 8   | Content Advanced — storefront↔admin reconciliation, content graph, media intelligence | Advanced | ⬜     |
+| 9   | UX Advanced — full ecommerce journeys, accessibility                                  | Advanced | ⬜     |
+| 10  | UI Advanced — Figma & design comparison                                               | Advanced | ⬜     |
+| 11  | Security Advanced — authorized checks, secrets, third-party risk                      | Advanced | ⬜     |
+| 12  | AI analysis layer (cost-capped)                                                       | Advanced | ⬜     |
+| 13  | SaaS readiness & production deploy                                                    | Platform | ⬜     |
+
+**Ordering principle (agreed with Aditya):** every module ships complete, but built
+**basic → advanced**: Phases 2/4/5 deliver every _easy, deterministic_ check for all five modules
+first; Phases 7–11 add the advanced capabilities module by module; AI comes after the deterministic
+engines it explains. Every phase ends in a demoable, tested increment.
+
+## Inputs needed from Aditya / client
+
+| Needed by | Input                                                                             |
+| --------- | --------------------------------------------------------------------------------- |
+| Phase 3   | Shopify Partner (Dev Dashboard) account + 1–2 development stores with seeded data |
+| Phase 3   | Access to 10–15 real benchmark stores (PRD §23.1), with written authorization     |
+| Phase 10  | A Figma file of at least one benchmark store + personal access token              |
+| Phase 12  | Alibaba Cloud Model Studio (international/Singapore) API key — DECISIONS D-026    |
+| Phase 13  | AWS account, domain name, SES sending domain; pricing confirmation (D-003)        |
+
+---
+
+## Architecture at a glance
+
+```
+apps/web (Next.js 16) ──/api/v1 (same-origin rewrite)──► apps/server  API process   (src/main.ts)
+                                                              │  PostgreSQL 18 (Prisma 7)
+                                                              │  Valkey (BullMQ 6 queues, pub/sub)
+                                                              ▼
+                                                    apps/server  worker process (src/worker.ts)
+                                                    WORKER_QUEUES selects which queues it consumes
+                                                    (orchestrator, discovery, shopify-sync,
+                                                     seo-audit, ui-audit, ux-audit, product-audit, ...)
+packages/core     shared contracts: enums, zod schemas, queue payloads, normalized domain models
+packages/crawler  (P1) safe fetch, URL normalization, robots/sitemaps, crawler, HTML extraction
+packages/engine   (P2) rule framework, rule packs per module, fingerprinting, scoring — pure functions
+packages/shopify  (P3) Shopify adapter: OAuth helpers, GraphQL client, bulk ops, mappers
+packages/browser  (P5) Playwright engine: pool, SSRF guard, stabilization, probes, screenshots
+```
+
+Run execution (BullMQ flows give fan-out/fan-in + partial completion):
+
+```
+POST /projects/:id/test-runs ─► test_run(PENDING) + outbox row (same transaction)
+outbox dispatcher ─► orchestrator `run.start`
+  └─ Flow A  run.prepared ◄─ [discovery, shopify-sync]            (P1, P3)
+       └─ Flow B  run.finalize ◄─ [seo, security, content…, ui, ux] (module jobs, parallel)
+            └─ aggregate → fingerprint → scores → (AI, P12) → report (P6) → COMPLETED | PARTIAL | FAILED
+progress events ─► Valkey pub/sub ─► API SSE ─► UI
+```
+
+---
+
+## Phase 0 — Foundation
+
+**Goal:** a running, tested, secure skeleton. A user can register, get an organization, create a
+project, start an audit and watch it flow through the real queue pipeline to a final status live
+in the UI. Everything later plugs into this without rework.
+
+### Deliverables
+
+- [x] P0-01 Monorepo: pnpm workspaces, Turborepo, TypeScript 7 strict ESM, Biome, Vitest, exact-pinned deps, `.nvmrc` (Node 26), `.env.example`, README
+- [x] P0-02 `docker-compose.yml` for local infra: PostgreSQL 18 + Valkey 9 (non-default host ports 5433/6380)
+- [x] P0-03 `packages/core`: enums (roles, modules, categories, severities, finding types, statuses), zod schemas for API contracts, queue names + job payload schemas, URL validation helpers, domain error codes
+- [x] P0-04 Prisma 7 schema + first migration: organizations, users, organization_members, sessions, projects, test_runs, test_jobs, outbox_events, audit_logs (UUID PKs, snake_case, org/project indexes, soft delete on projects)
+- [x] P0-05 Server foundation: zod-validated config, pino logging with secret redaction, Prisma service, Standard-Schema (zod) validation pipe, error mapping, health endpoints, graceful shutdown
+- [x] P0-06 Auth: register / login / logout / me / refresh; argon2id; opaque session tokens (hashed in DB, httpOnly cookie, sliding expiry, rotation on refresh); Valkey rate limit on auth endpoints; CSRF hardening (SameSite + JSON-only mutations)
+- [x] P0-07 Organizations & members: personal org on register, list/create/get, members list/add/update role/remove, RBAC guard (OWNER/ADMIN/MEMBER/VIEWER), org context via `x-organization-id`, audit log of sensitive actions
+- [x] P0-08 Projects: CRUD with URL normalization + private-host rejection, per-project configuration defaults (crawl limits, viewports), soft delete, overview endpoint (stub metrics)
+- [x] P0-09 Test runs: create (202 + outbox in one transaction), list, get, cancel, retry, progress via SSE; test_jobs tracking
+- [x] P0-10 Worker runtime: queue selection via `WORKER_QUEUES`, concurrency config, graceful shutdown, outbox dispatcher (`FOR UPDATE SKIP LOCKED`), orchestrator with BullMQ flow (module jobs → finalize), module placeholder processor (marks SKIPPED until implemented), cooperative cancellation, progress publishing
+- [x] P0-11 Web app: Next.js 16 + Tailwind 4 + shadcn/ui + TanStack Query; login/register; app shell with PRD nav (Dashboard, Projects, Audits, Issues, Reports, Integrations, Settings); org switcher; projects list/create/overview/settings; audits list + start audit dialog (module picker, crawl limits); live run detail; org members page; loading/empty/error states everywhere
+- [x] P0-12 Tests: unit (core schemas, URL rules), integration against real Postgres/Valkey: auth flow, session rotation, RBAC matrix, **cross-tenant isolation (404 on other org's resources)**, run creation + outbox + worker end-to-end
+- [x] P0-13 CI: GitHub Actions — Biome, typecheck, tests with Postgres/Valkey services, build
+- [x] P0-14 Dockerfiles: server (api/worker targets) and web, multi-stage, non-root
+
+### UI — what to check manually
+
+1. `/register` → creates account + workspace, lands on Dashboard; `/login` wrong password shows generic error; 6th rapid attempt is rate limited.
+2. Projects: create with `example.com` → stored as `https://example.com`, domain `example.com`; `http://localhost`, `10.0.0.1`, `ftp://x` rejected with field errors.
+3. Start audit (pick modules, limits) → redirected to run page, status moves `PENDING → RUNNING → COMPLETED` live without refresh; each module shows `SKIPPED (not implemented yet)`.
+4. Cancel a running audit → status `CANCELLED` within seconds.
+5. Members: add a second user as VIEWER → that user sees projects but no "New project"/"Start audit" buttons; API returns 403 if forced.
+6. Switch org → other org's project URL shows "Not found".
+7. Every list has loading skeleton, empty state with call-to-action, and error state; layout usable at 390px width; dark mode readable.
+
+### Done when
+
+`docker compose up -d && pnpm install && pnpm db:migrate && pnpm dev` runs web+api+worker;
+`pnpm check` (lint + typecheck + tests) and `pnpm build` are green locally and in CI; the manual UI
+checks above pass.
+
+---
+
+## Phase 1 — Discovery: safe crawler & page inventory
+
+**Goal:** given a project URL, safely discover and classify storefront pages and persist the page
+inventory (pages, links, assets, HTML snapshots) that every module consumes.
+
+### Deliverables
+
+- [x] P1-01 `packages/crawler` safe fetch on undici: SSRF guard at **connect time** (resolved IP checked against private/loopback/link-local/CGNAT/metadata/IPv6-ULA/IPv4-mapped ranges → DNS-rebinding safe), manual redirects with per-hop validation and recorded chain (URL, status, location), timeouts, response size cap, retries with backoff + jitter, honest User-Agent
+- [x] P1-02 URL normalization: lowercase host, strip fragments and tracking params (`utm_*`, `fbclid`, `gclid`, `_pos`, `_sid`, `_ss`), stable param order, trailing-slash policy, Shopify `?variant=` kept but tagged
+- [x] P1-03 robots.txt (robots-parser) + sitemap discovery (robots `Sitemap:` lines, `/sitemap.xml`, sitemap-index recursion, Shopify per-type sitemaps)
+- [x] P1-04 Crawler: BFS seeded from home + sitemaps, depth/page limits, per-host concurrency (default 3), crawl-delay, cancellation checkpoints, progress events, de-duplication by normalized URL
+- [x] P1-05 HTML extraction (cheerio): title, meta description, robots meta + `X-Robots-Tag`, canonical(s), hreflang, `lang`, viewport, headings, links (anchor text, rel, nofollow, internal/external), images (src, srcset, sizes, alt, width/height, loading), scripts, stylesheets, iframes, JSON-LD blocks, Open Graph, word count of main text, Shopify signals
+- [x] P1-06 Page classification: `ShopifyAnalytics.meta.page.pageType` + `resourceId` → URL patterns → `template-*` body class → `og:type`; types HOME, PRODUCT, COLLECTION, COLLECTION_LIST, BLOG, ARTICLE, PAGE, CART, SEARCH, ACCOUNT, POLICY, PASSWORD, OTHER
+- [x] P1-07 Password-protected storefronts: encrypted storefront password in project settings, automatic `/password` login, `storefront_digest` cookie reused by crawler (and later browser), clear failure when password missing/wrong
+- [x] P1-08 Domain verification: DNS TXT `qa-verify=<token>`; crawl policy by state — unverified: robots respected, max 50 pages, passive checks only; verified: configured limits (auto-verify via Shopify connection in P3)
+- [x] P1-09 Artifact storage: one small interface + `fs` driver (HTML snapshots gzip-compressed). The `s3` driver moves to P13-09 (no consumer until production deploy)
+- [x] P1-10 Persistence: pages, page_links, page_assets, page_snapshots, crawl stats on run; external link checker (HEAD → GET fallback, per-URL cache 24h in Valkey, low concurrency)
+- [x] P1-11 Orchestrator: Flow A (`discovery` child → `run.prepared`) before module jobs
+- [x] P1-12 Tests: local fixture storefront (`@qa/crawler/testing`), SSRF suite (IP literals incl. decimal/hex/IPv6-mapped, private-resolving names, DNS-rebinding mixed answers, redirect hops), crawler/robots/sitemap/password/link-checker tests, discovery + verification integration tests
+- [x] P1-13 UI: Pages tab (filters + page detail drawer with redirect chain, head, headings, links, assets), live crawl counters + effective crawl cap on the
+- [ ] ⏸ P1-14 Acceptance on a real Shopify development store: hand-labelled classification ≥95%, captured theme fixtures (Dawn + 2 custom), 200-page crawl < 3 min — blocked on dev store access (Inputs needed) run page, discovery failures shown with a settings link, storefront password and domain verification cards
+
+### UI — what to check
+
+- Project settings: storefront password field (write-only, shows "set"), domain verification card with TXT record + "Verify now".
+- Run page: live crawl counters (discovered / crawled / failed), current URL, elapsed time.
+- New **Pages** tab: table (URL, type, HTTP status, depth, indexable, response time), filters by type/status, search; page drawer shows meta, headings, inbound/outbound links, assets, redirect chain.
+
+### Done when
+
+A crawl of a development store classifies ≥95% of pages correctly against a hand-labelled list,
+all SSRF tests pass, cancellation stops a crawl within 5 s, a 200-page crawl completes in < 3 min.
+
+---
+
+## Phase 2 — Issue engine + SEO Basic + Security Basic
+
+**Goal:** the shared findings pipeline every module uses, plus the first two modules running
+deterministic checks on crawl data.
+
+### Deliverables
+
+- [x] P2-01 `packages/engine` rule framework: `defineRule({ id, module, category, severity, findingType, scope, title, description, recommendation, weight, confidence, options (zod), evaluate })`; rules are **pure** (input: normalized data + options, output: `{ applicable, failed?, findings[], checked? }`); registry (`RULES_BY_MODULE`, `ruleCatalog()`); per-project overrides in `configuration.rules` (`enabled`, `severity`, `weight`, `options`; invalid options fall back to defaults). Settings UI → P6-08
+- [x] P2-02 Fingerprint: SHA-256 of project + rule id (implies module + category) + entity key + discriminator — never the title
+- [x] P2-03 Persistence: `issues` (unique per project + fingerprint, first/last seen run + timestamps, status, latest detail), `issue_occurrences` (per run: severity, detail, evidence JSON — the closed `EvidenceItem` set; large artifacts are referenced by storage key, so no separate `issue_evidence` table), `rule_executions` (per run: rule, applicable, failed, executed/not-applicable/errored), `module_summaries`
+- [x] P2-04 Lifecycle: OPEN → IN_PROGRESS → FIXED → VERIFIED, IGNORED, REOPENED; auto-verify only when the rule ran cleanly **and** re-checked that entity (or the crawl was complete) — DECISIONS D-022; fixed issues found again → REOPENED; IGNORED stays ignored; idempotent per run; comments, assignment, history
+- [x] P2-05 Scoring: per module `100 × Σ(w·passRatio) / Σw` over executed, applicable rules; `w = severityWeight × ruleWeight × confidence`; pass ratio is proportional (large catalogues don't dominate); critical finding caps module score at 50; failed-check counts always shown beside the score; overall = mean of scored modules (stored in `test_runs.summary.scores`)
+- [x] P2-06 SEO Basic rule pack (table below; 36 rules). Internal canonical targets are crawled (D-024)
+- [x] P2-07 Security Basic rule pack (table below; 16 rules), platform-aware (Shopify-hosted → header/cookie gaps INFO, D-023); TLS + HTTP probes through the SSRF guard; secret scan of stored HTML
+- [x] P2-08 API: `GET /test-runs/:id/results`, `GET /test-runs/:id/results/:module` (checks + dashboard facts), `GET /issues` (filters: project, run, module, category, severity, finding type, status incl. ACTIVE/RESOLVED, rule, page URL, text; sort; pagination), `GET /issues/:id` (evidence, occurrences, comments, history), `PATCH /issues/:id` (status, assignee — members only), `POST /issues/bulk-status`, `POST /issues/:id/comments`; project overview + runs carry scores
+- [x] P2-09 UI: run results overview (overall + 5 module cards, Not run ≠ 0), Issues page (global + project tab; URL-synced filters, sort, pagination, bulk status), issue drawer (evidence renderer, workflow, occurrences, comments, history), SEO dashboard (checks by area), Security dashboard (TLS/HTTP, header matrix, cookies, third parties), project scores
+- [x] P2-10 Tests: every rule has positive, negative and edge cases (engine 92 tests incl. scoring property tests + fingerprint stability); lifecycle across 3 simulated runs, partial-crawl and errored-rule safety, idempotent re-record; fixture e2e (two identical runs → same issues, 0 new, same scores); issues API RBAC + cross-tenant 404
+
+**SEO Basic** (HTML crawl data; length limits are guidelines → RECOMMENDATION):
+
+| Rule id                                                                               | Check                                                               | Type                                          |
+| ------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | --------------------------------------------- |
+| `seo.title.missing` / `.empty` / `.duplicate` / `.length`                             | title present, unique across indexable pages, 30–60 chars guideline | DEFECT / DEFECT / WARNING / RECOMMENDATION    |
+| `seo.meta_description.missing` / `.duplicate` / `.length`                             | present, unique, 70–160 chars guideline                             | WARNING / WARNING / RECOMMENDATION            |
+| `seo.h1.missing` / `seo.h1.multiple`                                                  | exactly one H1 expected; multiple = review                          | WARNING / RECOMMENDATION                      |
+| `seo.heading.empty` / `seo.heading.skipped_level`                                     | empty headings, H2→H4 jumps                                         | RECOMMENDATION                                |
+| `seo.canonical.missing` / `.multiple` / `.non_200` / `.to_redirect` / `.cross_domain` | canonical sanity                                                    | WARNING / DEFECT / DEFECT / WARNING / WARNING |
+| `seo.indexability.noindex_important`                                                  | product/collection/article pages with noindex                       | WARNING                                       |
+| `seo.indexability.canonical_noindex_conflict`                                         | noindex + canonical elsewhere                                       | WARNING                                       |
+| `seo.status.client_error` / `.server_error`                                           | internal pages 4xx / 5xx                                            | DEFECT                                        |
+| `seo.status.unreachable`                                                              | internal URL fetch failed (timeout, DNS, TLS, private redirect)     | WARNING (confidence 0.7)                      |
+| `seo.redirect.chain` / `.loop` / `.temporary`                                         | >1 hop, loops, 302/307 internally                                   | WARNING / DEFECT / RECOMMENDATION             |
+| `seo.links.broken_internal` / `.broken_external`                                      | link targets ≥ 400 or unreachable                                   | DEFECT / WARNING                              |
+| `seo.robots_txt.missing` / `.blocks_important`                                        | robots.txt reachable; not disallowing products/collections          | WARNING / DEFECT                              |
+| `seo.sitemap.missing` / `.invalid_entries` / `.not_in_robots`                         | sitemap present; entries are 200, indexable, canonical              | WARNING / WARNING / RECOMMENDATION            |
+| `seo.url.handle_quality`                                                              | uppercase, underscores, > 75 chars, non-ASCII, ID-like handles      | RECOMMENDATION                                |
+| `seo.images.missing_alt`                                                              | content images without alt (decorative `alt=""` allowed)            | WARNING                                       |
+| `seo.html.lang_missing` / `seo.html.viewport_missing`                                 | `<html lang>`, meta viewport                                        | WARNING                                       |
+| `seo.social.open_graph_missing`                                                       | og:title/og:image/og:description                                    | RECOMMENDATION                                |
+
+**Security Basic** (passive — exactly what any browser sees; allowed for unverified domains):
+
+| Rule id                                                                                                          | Check                                                                                                                                                                                                                                  | Type                                      |
+| ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `sec.transport.https_unavailable` / `.http_not_redirected`                                                       | HTTPS works; HTTP 301s to HTTPS                                                                                                                                                                                                        | DEFECT                                    |
+| `sec.tls.certificate_invalid` / `.certificate_expiring`                                                          | chain valid, hostname match, expires > 14 days                                                                                                                                                                                         | DEFECT / WARNING                          |
+| `sec.headers.hsts`                                                                                               | present with max-age ≥ 6 months                                                                                                                                                                                                        | WARNING (INFO if platform-managed)        |
+| `sec.headers.csp` / `.x_content_type_options` / `.referrer_policy` / `.permissions_policy` / `.frame_protection` | applicable headers present                                                                                                                                                                                                             | RECOMMENDATION (INFO if platform-managed) |
+| `sec.cookies.flags`                                                                                              | Secure / HttpOnly / SameSite on first-party cookies (values never stored)                                                                                                                                                              | RECOMMENDATION                            |
+| `sec.content.mixed_active` / `.mixed_passive`                                                                    | http:// scripts/iframes vs images on https pages                                                                                                                                                                                       | DEFECT / WARNING                          |
+| `sec.third_party.inventory`                                                                                      | external script domains with counts                                                                                                                                                                                                    | INFO                                      |
+| `sec.third_party.insecure_script`                                                                                | third-party scripts over http                                                                                                                                                                                                          | DEFECT                                    |
+| `sec.exposure.secret_pattern`                                                                                    | known secret formats in HTML/inline JS (Shopify `shpat_`/`shpss_`/`shpca_`/`shppa_`, AWS `AKIA…`, Stripe `sk_live_`, GitHub `ghp_`, Slack `xox…`); public-by-design tokens (storefront API token, Maps keys) → INFO; evidence redacted | DEFECT (Critical) / INFO                  |
+
+### UI — what to check
+
+- Run overview: overall score + 5 module cards (score, failed checks, critical/high counts); modules not run show "Not run", never 0.
+- Issues page: filters combine; URL reflects filters (shareable); bulk status change; issue drawer shows evidence (HTML snippet, HTTP response, redirect chain), recommendation, occurrences timeline, comments.
+- Second run on unchanged site → zero new issues, same fingerprints; fix one issue → shows as Fixed/Verified.
+- SEO dashboard: checks grouped by area with pass/fail counts; duplicate-title clusters expandable.
+- Security dashboard: header matrix, cookie table (names + flags only), third-party domain inventory.
+
+### Done when
+
+Rule fixtures 100% green; two identical runs produce identical issue sets (no duplicates);
+scores stay stable (±0) across identical runs; a 200-page SEO+Security audit finishes in < 5 min.
+
+---
+
+## Phase 3 — Shopify integration & store data sync
+
+**Goal:** connect a store with least-privilege read access and keep a normalized, timestamped
+snapshot of catalogue and content data.
+
+### Deliverables
+
+- [x] P3-01 Verify current Shopify app distribution, scopes and API version via Shopify docs before coding; record in DECISIONS (D-027: API `2026-10`, expiring offline tokens + rotation, three connection modes, no new admin-created custom apps)
+- [x] P3-02 Connection modes (D-027): OAuth authorization code grant (install URL, state + HMAC verification, `expiring=1` token exchange, refresh with rotation and a per-store lock; platform app or per-project app credentials), client credentials grant (24 h tokens), legacy admin-app token; scope validation; shop info (name, domains, currency, plan, timezone)
+- [x] P3-03 Secret storage: AES-256-GCM envelope encryption (master key from env/KMS), never logged, never sent to the frontend; disconnect + revoke
+- [x] P3-04 `packages/shopify` GraphQL Admin client: pinned API version, cost-aware throttling from `extensions.cost.throttleStatus`, retries with backoff, typed queries
+- [x] P3-05 Bulk operations: `bulkOperationRunQuery` → poll → stream JSONL → upsert in batches (products, variants, media, inventory levels × locations, collections + rules + memberships, blogs, articles, pages, relevant metafields, publications)
+- [x] P3-06 Normalized platform-independent models in `packages/core` (Product, Variant, InventoryLevel, Location, Collection, CollectionRule, Blog, Article, Page, MediaAsset, Metafield) + Shopify mappers
+- [x] P3-07 Incremental sync: `updated_at` filters + webhooks (products, collections, inventory_levels, app/uninstalled) + mandatory compliance webhooks (customers/data_request, customers/redact, shop/redact)
+- [x] P3-08 Sync runs with timestamps & counts; every audit records the data snapshot time it used
+- [x] P3-09 Auto domain verification when shop primary domain matches project domain
+- [x] P3-10 Tests: mapper fixtures from real API responses, throttling simulation, bulk JSONL parsing, webhook HMAC
+- [ ] P3-11 ⏸ Acceptance on a real development store (needs the Partner account + dev store): full sync of ≥ 1,000 products and ≥ 2 locations, counts identical to Shopify admin, uninstall webhook revokes tokens, product `media` and the inventory export readable with our scopes only (D-027 validator note)
+
+### UI — what to check
+
+Integrations page: Connect via OAuth or paste token, requested scopes listed, connection status,
+last sync time + counts, "Sync now", disconnect with confirmation. Store data browser: products
+(with variant count), collections, blogs/articles, locations — counts identical to Shopify admin.
+
+### Done when
+
+Full sync of a store with ≥ 1,000 products and ≥ 2 locations completes without throttling errors;
+counts match Shopify admin; uninstall webhook revokes and purges tokens.
+
+---
+
+## Phase 4 — Content & Store Data Basic
+
+**Goal:** every deterministic catalogue/content check of PRD §6 on synced Admin data, with
+per-store configurable rules and clear product-vs-variant reporting.
+
+### Deliverables
+
+- [ ] P4-01 Rule configuration per project (enable/disable, severity, thresholds, required fields/metafields per product type), zod-validated, editable in UI
+- [ ] P4-02 Product rules: title missing/duplicate; description missing/short/duplicate (normalized hash); vendor/type/category missing or inconsistent (case/spacing variants); tag inconsistencies; price missing/zero/negative/invalid; compare-at ≤ price; variant price outliers within a product; SKU missing/duplicate (store-wide); barcode missing/duplicate/**invalid GTIN check digit**; duplicate option combinations / missing option values; no images / variant without image when siblings have one; SEO title/description missing (Shopify falls back to title → RECOMMENDATION); handle quality; active but not published to Online Store
+- [ ] P4-03 Inventory rules (variant × location): zero available (WARNING; INFO when `continue` policy or made-to-order tag), untracked (INFO), negative available (HIGH), stock only at non-fulfilling location, multi-location inconsistency (INFO), committed > on-hand anomalies; evidence shows location + quantity type used
+- [ ] P4-04 Tax configuration: taxable/non-taxable summary, mixed taxable flags within a product, overrides where readable; findings are configuration observations — **never compliance claims**
+- [ ] P4-05 Collection rules: empty; only-unavailable products; missing image/description/SEO; duplicate handles/titles; overlapping collections (membership Jaccard ≥ 0.9); unpublished; products in no collection (coverage rule configurable)
+- [ ] P4-06 Blog/article rules: missing/short body (configurable word count), duplicate titles, missing featured image/author/date/SEO fields, missing alt in body images, heading hierarchy in body HTML, body links to products/collections that don't exist or aren't published (matched by handle)
+- [ ] P4-07 Media basic: images without alt, oversized (> 4000 px) or undersized (< 800 px for product images) dimensions, inconsistent aspect ratios within a product gallery, file size via CDN HEAD (`content-length`)
+- [ ] P4-08 Summary endpoints with PRD §6.3A/6.4/6.6A/6.7A/6.9A metrics; CSV exports (products, variants, inventory, collections, articles, issues) streamed
+- [ ] P4-09 UI: Content dashboard tabs — Overview, Products, Inventory, Collections, Blogs, Media, Content quality (P12) — each with metric cards, filters, affected-entity table, evidence, recommendations, export, "Open in Shopify admin"
+- [ ] P4-10 Tests: seeded-defect fixture store (JSON) with an expected-findings manifest
+
+### UI — what to check
+
+Product counts and variant counts are visibly separate; every product finding shows product ID,
+variant title, SKU, source (Admin API) and an admin link; inventory table filterable by location;
+changing a rule setting (e.g., min description words) changes findings on the next run.
+
+### Done when
+
+Seeded-defect store: 100% of seeded defects detected, 0 findings on the "clean" control products;
+summary metrics equal Shopify admin numbers.
+
+---
+
+## Phase 5 — Browser engine + UI Basic + UX Basic
+
+**Goal:** real-browser checks on **sampled templates**: responsive layout defects, image rendering,
+visual regression against the previous run, and core shopping interactions verified by business
+outcome (cart state), not by "the click didn't throw".
+
+### Deliverables
+
+- [ ] P5-01 `packages/browser`: Chromium per worker, fresh context per page/test, request guard (allow-list project domain + Shopify CDN; block private IPs), stabilization (reduced motion + animation-killing CSS, `document.fonts.ready`, bounded network idle, scroll to trigger lazy load), auto-dismiss of cookie banners / newsletter popups (heuristics + configurable selectors), dynamic-region masks (carousels, timers, iframes + configurable)
+- [ ] P5-02 Template sampling (configurable N per page type; always home, a product, a collection, cart, search) and viewport matrix (1440×900, 768×1024, 390×844 defaults)
+- [ ] P5-03 Screenshots: full-page per page × viewport, stored as WebP, thumbnails
+- [ ] P5-04 UI Basic probes (in-page JS): horizontal scroll; elements beyond viewport (excluding off-canvas/hidden); overlapping interactive elements; clipped text; tap targets < 24×24 px on mobile (WCAG 2.2 minimum); body text < 12 px on mobile; broken images; distorted images (natural vs rendered ratio > 3% with `object-fit: fill`); upscaled/blurry images (rendered × DPR > natural × 1.1); images missing width/height (CLS risk); images overflowing containers
+- [ ] P5-05 Visual regression vs previous run baseline: pixelmatch with tolerance, masks, changed-area %, diff image; accept-as-baseline
+- [ ] P5-06 UX Basic tests with the PRD §4.7 result model: console errors & uncaught exceptions; failed resource requests; header/footer nav targets resolve; mobile menu opens and lists items; search for a term taken from a real product title returns results; PDP add-to-cart verified via `/cart.js` (item count + variant id); cart page renders line; empty-cart state; checkout button reaches the checkout domain then **stops**
+- [ ] P5-07 Safety: no form submissions with data, payment endpoints blocked, carts cleared after tests, isolated contexts, per-domain concurrency limits
+- [ ] P5-08 Tests: fixture pages with known layout defects; UX tests against a local mock Shopify storefront (cart.js simulation)
+- [ ] P5-09 Web app E2E smoke suite (Playwright, reusing the browser engine setup): register → project → audit → live completion, role-based UI hiding, mobile 390 px, dark mode (Phase 0 UI was verified with an ad-hoc Playwright script, not yet a committed suite)
+
+### UI — what to check
+
+UI dashboard: screenshot gallery per page × viewport with issue boxes drawn over the screenshot;
+diff viewer (baseline / current / diff, slider) with "Accept as baseline". UX dashboard: test list
+(pass/fail, expected vs actual, duration), evidence screenshots, failure reason.
+
+### Done when
+
+On benchmark stores: off-canvas menus don't produce overflow false positives; add-to-cart pass/fail
+is decided from cart state; 15 sampled pages × 3 viewports finish in < 6 min on one worker.
+
+---
+
+## Phase 6 — Reports, history, schedules, notifications
+
+**Goal:** agency-ready deliverables and recurring value.
+
+### Deliverables
+
+- [ ] P6-01 Historical comparison: new / fixed / reopened / unchanged issues, score deltas, product & collection count changes, inventory changes between sync snapshots
+- [ ] P6-02 Executive report (store overview, audit date, scores, critical/high findings, top recommendations ranked by impact, comparison with previous audit) + five module reports
+- [ ] P6-03 PDF export via the browser engine printing a server-rendered report page (no extra PDF library)
+- [ ] P6-04 CSV exports for every table (streamed)
+- [ ] P6-05 Scheduled audits (weekly/monthly per project, BullMQ job schedulers) + email notifications (AWS SES) on completion and on new critical issues
+- [ ] P6-06 Read-only share links (signed, expiring, revocable)
+- [ ] P6-07 Email invitations to organizations (token-based)
+- [ ] P6-08 Rule settings per project: catalogue of every rule (from `ruleCatalog()`), enable/disable, severity, thresholds (rule option schemas), with write-time validation of `configuration.rules` against each rule's schema
+
+### UI — what to check
+
+Reports page (generate, download PDF/CSV, share link with expiry), comparison view (pick two
+runs), schedule + notification settings, invitation accept flow.
+
+### Done when
+
+PDF of a 200-page audit renders correctly (no clipped tables) in < 60 s; comparison numbers match
+fixtures; scheduled audit runs unattended and emails the summary.
+
+---
+
+## Phase 7 — SEO Advanced + Performance
+
+- [ ] P7-01 Structured data: JSON-LD + microdata parsing; Product (name, image, offers.price/priceCurrency/availability, sku/gtin, brand, aggregateRating/review consistency), Organization, BreadcrumbList (positions + URLs valid), Article; **cross-check with Admin data** (schema price = variant price, availability = inventory state)
+- [ ] P7-02 Shopify SEO: collection-scoped product URLs canonicalize to `/products/handle`; internal links to collection-scoped URLs (recommendation); `?variant=` canonicals; paginated collections (`?page=n` self-canonical, indexable); `/collections/all` and tag-filter URL exposure; `/search` noindex; `*.myshopify.com` → primary domain redirect; hreflang/market subfolders reciprocal and valid
+- [ ] P7-03 Duplicate & near-duplicate content (SimHash on main text), thin content per template
+- [ ] P7-04 Performance: PageSpeed Insights API (free; lab + CrUX field data incl. INP) per sampled template; local Lighthouse 13 fallback for password-protected stores; CWV thresholds (LCP ≤ 2.5 s, INP ≤ 200 ms, CLS ≤ 0.1); opportunities (images, render-blocking, third-party cost)
+- [ ] P7-05 Historical SEO comparison (indexability changes, new 404s, title/canonical changes)
+- UI: structured-data validator per template, CWV cards (field vs lab), opportunities list, duplicate-content clusters.
+
+## Phase 8 — Content Advanced
+
+- [ ] P8-01 **Storefront ↔ Admin reconciliation** (key differentiator): map pages to entities via `resourceId`/handle; published product 404/redirect; draft/archived product publicly reachable; archived product still linked; PDP price (JSON-LD / `/products/<handle>.js`) ≠ Admin price; availability shown ≠ inventory state/policy; collection grid count ≠ Admin membership; menus linking to empty/unpublished collections
+- [ ] P8-02 Smart-collection evaluator on the 2026-07+ `Collection.sources` model (typed conditions, manual selections, exclusions, sub-collections; legacy `ruleSet` deprecated — D-027) → expected vs actual membership with confidence
+- [ ] P8-03 Content graph: directed graph (home, pages, collections, products, blogs, articles, nav items) from crawl + Admin; orphans (published but no inbound internal links), click depth > 3 for products/collections, links to archived/unpublished/empty, articles without commercial links, collections unreachable from navigation
+- [ ] P8-04 Media intelligence: bounded download of sampled images → sharp metadata, blur score (Laplacian variance), perceptual-hash duplicates, displayed-vs-natural size from P5 data; Shopify-aware recommendations (CDN already negotiates WebP/AVIF → focus on dimensions/`width` param)
+- [ ] P8-05 Duplicate/similar products, measurement-unit inconsistencies (cm/in, ml/oz, kg/lb)
+- UI: internal-linking tab (orphans, click-depth histogram, hub pages, graph explorer), reconciliation table (Admin vs storefront with diff highlighting), duplicate-image clusters, blurry-image gallery.
+
+## Phase 9 — UX Advanced
+
+- [ ] P9-01 Variant matrix (bounded): price text, `?variant=` URL, availability/add-to-cart state, variant image and sold-out disabling all match Admin truth
+- [ ] P9-02 Cart journeys: quantity +/−, remove, subtotal arithmetic (currency-aware parsing), cart drawer, free-shipping progress math, invalid discount code error message, persistence after reload
+- [ ] P9-03 Collection journeys: Search & Discovery filters return matching products, price sort correctness, pagination / infinite scroll
+- [ ] P9-04 Navigation: mega menus, mobile menu reachability of every item, breadcrumbs, sticky header not covering anchors
+- [ ] P9-05 Forms (safe): required-field and invalid-email validation via empty/invalid submissions only; never a successful submission
+- [ ] P9-06 Accessibility essentials via axe-core (critical/serious violations as UX findings)
+- [ ] P9-07 Video evidence kept only for failed journeys
+- UI: journey timeline (step screenshots), failure video player, variant matrix table.
+
+## Phase 10 — UI Advanced: Figma & design comparison
+
+- [ ] P10-01 Figma connection (personal access token now, OAuth for SaaS), files → pages → frames, frame export, node styles (fills, text styles, effects, radii)
+- [ ] P10-02 Template-level mapping (page type × viewport) auto-suggested from frame names and widths; manual screenshot upload alternative
+- [ ] P10-03 Comparison: aligned screenshot diff with masks; DOM-aware text-layer ↔ DOM node matching → computed style comparison (font family/size/weight/line-height, color, case) with tolerances; design-token checks (off-palette colors, off-scale font sizes); missing/extra elements
+- UI: Figma connect, frame picker, mapping matrix, overlay/side-by-side/onion-skin viewer, property table (expected vs actual).
+
+## Phase 11 — Security Advanced (authorized only)
+
+- [ ] P11-01 Scan levels PASSIVE (default) / STANDARD (verified) / AUTHORIZED_ACTIVE (verified + explicit per-run consent, audit-logged)
+- [ ] P11-02 First-party JS bundle + public source-map scanning with per-type verification, entropy checks, redacted storage (prefix + hash only)
+- [ ] P11-03 Sensitive-file exposure probes (small fixed list, size-capped; relevant mainly for headless/custom hosting)
+- [ ] P11-04 Third-party risk: domain categorization, blocklists, script weight, **new third-party domains since last audit** (skimming early warning)
+- [ ] P11-05 Authorized active checks (non-destructive): inert-marker reflected XSS probes, open-redirect probes on return-URL params, clickjacking on login pages, CORS misconfiguration on custom endpoints, gentle rate-limit observation
+- UI: scan-level selector + consent modal, findings by category, third-party inventory with first-seen dates, redacted secret evidence.
+
+## Phase 12 — AI analysis layer (cost-capped)
+
+- [ ] P12-01 AI client for Model Studio's OpenAI-compatible API (DECISIONS D-026): one adapter, model per task from config (default `qwen3.7-flash` for every task; vision via image input on the same model); each request kept under 32K tokens (lowest price tier); structured outputs (JSON Schema) validated by zod; other OpenAI-compatible providers reachable by config only
+- [ ] P12-02 Cost controls: stable instructions first (provider implicit cache), content-hash result cache (unchanged content never re-analyzed), per-audit and per-org monthly budgets with metering, redaction of secrets/PII before sending, data-residency guard (non-public Admin data only after Alibaba Cloud's data-processing terms are confirmed)
+- [ ] P12-05 Model eval harness: labelled set (~100 product descriptions + 20 articles with known issues), precision/recall + cost per audit for `qwen3.7-flash` vs `qwen3.8-flash`; the default stays 3.7 unless it misses the quality bar
+- [ ] P12-03 Use cases: issue grouping + plain-language explanations, executive summary, content quality (grammar, thin/incomplete content, terminology/unit consistency) on changed content only, internal-linking suggestions (local candidate generation → AI ranking + rationale), description improvement suggestions, visual diff interpretation on cropped regions, optional UX review of sampled screenshots
+- [ ] P12-04 Safeguards: AI never overrides deterministic results, never creates DEFECTs without evidence, stores confidence + reasoning + evidence refs; platform fully functional with AI disabled
+- UI: AI summary card, "Explain" on issues, content-quality tab, linking suggestions (accept/dismiss), AI usage & budget settings.
+
+## Phase 13 — SaaS readiness & production deploy
+
+- [ ] P13-01 Usage metering (audits, pages, browser minutes, AI tokens, stores) + config-driven plan limits
+- [ ] P13-02 Billing (Stripe for direct agency subscriptions; Shopify Billing API only if listed on the App Store)
+- [ ] P13-03 Shopify App Store readiness checklist (if pursued), audit-log viewer, org settings
+- [ ] P13-04 Terraform: Starter stage (single ARM EC2 + Docker Compose + S3 + backups) and Scale stage (ECS Fargate incl. Fargate Spot for browser workers, RDS PostgreSQL, ElastiCache Valkey, ALB + WAF, CloudFront, KMS, Secrets Manager, private subnets)
+- [ ] P13-05 Observability: CloudWatch logs/metrics, Sentry, admin-only queue dashboard, alerts on failed jobs
+- [ ] P13-06 OpenAPI docs generated from zod schemas, deployment runbook, user + admin documentation; privacy policy with the sub-processor list (Alibaba Cloud Model Studio for AI — DECISIONS D-026)
+- [ ] P13-07 Slim the server runtime image (772 MB today): pnpm resolves `@prisma/client`'s optional peer `prisma` to the CLI, pulling ~250 MB of dev-only packages (Prisma Studio/React, Effect, PGlite, TS native) into `deploy --prod`. Smaller images = faster Fargate starts and less NAT/ECR transfer cost
+- [ ] P13-08 First CI run on GitHub once a remote exists (workflow verified locally: `biome ci` + `turbo run typecheck test build` with CI env vars and no `.env`)
+- [ ] P13-09 S3 artifact storage driver (same `ArtifactStorage` interface as the fs driver) + S3 lifecycle rules for snapshots/screenshots
+- UI: plan & usage page, billing, team invites, audit log viewer, admin queue dashboard.
+
+---
+
+## Progress log
+
+Newest first. One line per meaningful step: date · phase/item · what changed · verification.
+
+- 2026-11-30 · **Phase 3 complete** (P3-11 real-store acceptance waits for a dev store) · Next: Phase 4 · P3-01 docs re-check → D-027 (API `2026-10`, expiring offline tokens + rotation, no new admin-created custom apps, custom vs public distribution, collections `sources` model). `packages/shopify` (OAuth/HMAC/refresh/client-credentials, cost-aware GraphQL client, grouped bulk exports streamed through the guarded fetcher's new `stream()`, zod-validated mappers to platform-independent core models, webhook subscriptions, mock Shopify for tests/demo); server store module (three connection modes, encrypted tokens, per-store refresh lock, store tables per PRD §11.5–11.7, sync handler as audit stage + standalone, per-project sync serialization, timestamp pruning, HMAC-verified webhooks incl. compliance topics, auto domain verification, data browser API); UI (Store tab: connect/status/sync/disconnect/data browser; Integrations page). Shopify GraphQL validated with Shopify's schema validator. Verified: `pnpm check` green (Biome 310 files; tests core 35 + engine 92 + crawler 88 + shopify 16 + server 82), `pnpm build` OK, 1,000-product mock store synced in 9.5 s, Playwright drive (connect by token → live sync → product/collection/location browser → domain auto-verified → audit with store-sync stage; 390 px no overflow). Found and fixed during the drive: lost success toast after unmount, mobile tab overflow, and a real data race between overlapping syncs (now serialized). Final review hardened incremental sync: webhook syncs batch per 30 s window (a delivery during a running sync is no longer swallowed), a 5-minute cursor overlap absorbs clock skew, and inventory filters its levels (quantity-only changes were invisible to the item filter).
+- 2026-11-30 · **Phase 2 complete** · Next: Phase 5 (Phase 3 waits for a Shopify dev store) · `packages/engine` (pure rules with zod options, runner with per-rule isolation + project overrides, fingerprints, proportional scoring, 36 SEO + 16 Security rules, secret scanner, dashboard facts), server rule-engine worker (crawl-input loader, TLS/HTTP probes, secret scan, issue recorder with proof-based verification, rule executions + module summaries, run scores), crawler now fetches internal canonical targets (`CANONICAL` discovery source), results + issues APIs, UI (run health, module dashboards, Issues page + drawer, project scores). Verified: `pnpm check` green (Biome 270 files; tests core 32 + engine 92 + crawler 86 + server 66), `pnpm build` OK, engine benchmark 2,000 pages / 100k links in 106 ms, Playwright drive against the demo store (audit → scores 70/76/64 → SEO + Security dashboards → issue drawer comment + status → bulk status → URL filters → second run 0 new issues + identical scores; 390 px no overflow; dark mode; no console errors besides the expected 401 probe).
+- 2026-11-26 · **Phase 1 complete** (P1-14 real-store acceptance waits for a dev store) · P1-12/13 · Phase 1 UI (Pages tab + detail drawer, crawl counters, password + verification cards), dev-only `CRAWLER_HOST_OVERRIDES` + `pnpm --filter @qa/crawler fixture` demo store (rejected in production). Verified: `pnpm check` green (Biome 214 files; tests core 32 + crawler 85 + server 56), `pnpm build` 4/4, Playwright drive of the real UI against the demo store (audit → 14 pages crawled → Pages tab, 4xx filter, redirect-chain drawer, settings cards, 390 px no overflow, no console errors besides the expected 401 probe).
+- 2026-11-26 · P1-01…P1-11 · `packages/crawler` (SSRF-safe undici fetch with connect-time IP checks + per-hop redirect evidence, URL normalization, robots/sitemaps incl. gzipped, cheerio extraction, Shopify-aware classification, password unlock, polite BFS crawler with sitemap-only orphan discovery, cached link checker) + server discovery stage (Flow A before modules, page/link/asset/snapshot persistence, fs artifact storage, encrypted storefront password, DNS TXT domain verification, unverified crawl cap 50, Pages API). Verified: crawler 85 tests, server 51 tests (discovery, password store, verification, tenancy), Biome + typecheck clean. AI decision D-008 recorded (pluggable providers; Haiku 5.5 Batch for bulk).
+- 2026-11-26 · **Phase 0 complete** · Next action: Phase 1 (P1-01).
+- 2026-11-26 · P0-01, P0-11, P0-13, P0-14 · Web app (Next 16 + shadcn/ui on Base UI + TanStack Query): auth pages, app shell with PRD nav + org switcher, dashboard, projects (list/create/overview/audits/settings/delete), org-wide audits, live audit detail over SSE (EventSource uses `?organizationId=` — OrgGuard accepts it as a fallback since EventSource can't send headers), members management, honest "coming in Phase N" pages. CI workflow, server + web Dockerfiles (non-root, multi-stage), README. Verified: `pnpm check` green (Biome 174 files, typecheck, 32 + 43 tests), `next build` OK, Playwright drive of the real UI (register → validation → project → audit → COMPLETED → settings, dark mode, 390 px with no horizontal overflow, no console errors except the expected 401 session probe), SSE streams live through the Next proxy (+2.05 s event not buffered), both Docker images boot and pass health checks, CI steps simulated locally without `.env`.
+- 2026-11-26 · P0-02…P0-10, P0-12 · Backend foundation done: core contracts, Prisma schema + init migration, NestJS API (auth/sessions, orgs/RBAC, projects, test runs + SSE), worker (outbox dispatcher, BullMQ flow orchestrator, placeholder module jobs). Verified: Biome clean, typecheck clean, core 32 tests + server 43 integration tests green, curl smoke test register→project→run→COMPLETED. Note: Prisma blocks `migrate reset` for AI agents — tests use `migrate deploy` + TRUNCATE on the `*_test` DB instead.
+- 2026-11-26 · Planning · PRD analysed; open questions resolved (DECISIONS D-001…D-007); stack verified against npm (TS 7.0.2 + Next 16.4.6 build tested, TS 7 decorator metadata tested); plan written; Phase 0 started.

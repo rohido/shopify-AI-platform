@@ -1,0 +1,112 @@
+# Website QA Intelligence
+
+Shopify-first **Store Quality & Intelligence Platform**: connect a store, run an audit, and get
+evidence-backed findings across five modules — **UI, UX, SEO, Content & Store Data, Security** —
+with scores, history and reports. Built as a modular monolith so other ecommerce platforms can be
+added through adapters later.
+
+- **Progress & next steps:** [`docs/PLAN.md`](docs/PLAN.md) (single source of truth)
+- **Why things are the way they are:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
+- **Engineering rules:** [`CLAUDE.md`](CLAUDE.md)
+- **Client spec (PRD):** [`../requirements.md`](../requirements.md)
+
+## Stack
+
+Node 26 · pnpm 11 · Turborepo · TypeScript 7 (strict, ESM) · Biome · Vitest 5 ·
+NestJS 12 · Prisma 7 + PostgreSQL 18 · BullMQ 6 + Valkey 9 ·
+Next.js 16 + React 19 + Tailwind 4 + shadcn/ui · TanStack Query · Zod 4
+
+## Quick start
+
+Prerequisites: Node 26 (`.nvmrc`), pnpm 11, Docker.
+
+```bash
+docker compose up -d                                # Postgres :5433, Valkey :6380 (+ qa_test DB)
+pnpm install
+cp apps/server/.env.example apps/server/.env
+pnpm db:migrate                                     # apply migrations to the dev database
+pnpm dev                                            # web :3000 · api :4000 · worker
+```
+
+Open http://localhost:3000, create an account, add a project and start an audit — the run flows
+through the real queue pipeline and its progress streams live.
+
+## Local demo store
+
+Audits crawl real storefronts. To develop without touching anyone's store, run the bundled
+Shopify-like fixture and route a demo hostname to it (development only — refused in production):
+
+```bash
+pnpm --filter @qa/crawler fixture                    # serves http://demo-store.com on 127.0.0.1:4500
+# apps/server/.env
+CRAWLER_HOST_OVERRIDES=demo-store.com=127.0.0.1:4500
+```
+
+Then create a project for `http://demo-store.com` and start an audit.
+
+To try the Shopify integration without a real store, run the mock Admin API too:
+
+```bash
+pnpm --filter @qa/shopify mock                       # demo-store.myshopify.com on 127.0.0.1:4600
+# apps/server/.env (development only — both are refused in production)
+CRAWLER_HOST_OVERRIDES=demo-store.com=127.0.0.1:4500,demo-store.myshopify.com=127.0.0.1:4600
+SHOPIFY_INSECURE_HTTP=true
+```
+
+Open the project's **Store** tab, choose **Access token**, and use `demo-store` with the token the
+mock prints. The mock catalogue contains deliberate data problems for the content audits.
+
+## Commands
+
+| Command           | What it does                                                             |
+| ----------------- | ------------------------------------------------------------------------ |
+| `pnpm dev`        | Watch-builds packages and runs web, API and worker                       |
+| `pnpm check`      | Biome (lint + format) → typecheck → all tests. Must pass before merging  |
+| `pnpm build`      | Production builds of every package/app                                   |
+| `pnpm test`       | Unit tests + API integration tests (against `qa_test`, never the dev DB) |
+| `pnpm format`     | Auto-fix formatting and safe lint issues                                 |
+| `pnpm db:migrate` | Create/apply Prisma migrations (dev)                                     |
+| `pnpm db:studio`  | Browse the dev database                                                  |
+
+## Repository layout
+
+```
+apps/
+  web/          Next.js dashboard (App Router). Calls the API same-origin via /api/v1 rewrites.
+  server/       NestJS backend — two processes from one codebase:
+                  src/main.ts    HTTP API
+                  src/worker.ts  BullMQ workers (WORKER_QUEUES picks which queues to consume)
+packages/
+  core/         Shared contracts: enums, zod schemas, queue payloads, API response types
+infra/docker/   Dockerfiles (server image runs API or worker; web is a Next standalone server)
+docs/           PLAN.md, DECISIONS.md
+```
+
+## How an audit runs
+
+```
+POST /api/v1/projects/:id/test-runs → test_run + outbox row (one transaction)
+  → outbox dispatcher → orchestrator `run.start`
+  → BullMQ flow: one job per module (CONTENT fans out into 6) → `run.finalize`
+  → COMPLETED | PARTIAL | FAILED, progress pushed over Valkey pub/sub → SSE → browser
+```
+
+Module engines arrive phase by phase (see the plan); until then their jobs finish as `SKIPPED`.
+
+## Docker
+
+```bash
+docker build -f infra/docker/server.Dockerfile -t qa-server .           # API: default command
+docker run qa-server node dist/worker.js                                 # worker from same image
+docker build -f infra/docker/server.Dockerfile --target migrate -t qa-migrate .
+docker build -f infra/docker/web.Dockerfile --build-arg API_URL=http://api:4000 -t qa-web .
+```
+
+Both images run as the non-root `node` user. Configuration is environment-only (see
+`apps/server/.env.example`); the API refuses to start with an invalid configuration.
+
+## Testing
+
+Integration tests boot the real NestJS app against `TEST_DATABASE_URL` / `TEST_REDIS_URL`. The
+suite applies migrations with `prisma migrate deploy` and truncates tables between tests, and it
+refuses to run against any database whose name doesn't contain `test`.

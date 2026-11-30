@@ -1,0 +1,323 @@
+import { z } from 'zod';
+import {
+  AUDIT_MODULES,
+  FINDING_TYPES,
+  ISSUE_CATEGORIES,
+  ISSUE_STATUSES,
+  MEMBER_ROLES,
+  PAGE_TYPES,
+  PLATFORMS,
+  PRODUCT_STATUSES,
+  PROJECT_ENVIRONMENTS,
+  PROJECT_STATUSES,
+  SEVERITIES,
+} from './enums.js';
+import { normalizeWebsiteUrl, WebsiteUrlError } from './url.js';
+
+// ---------- common ----------
+
+export const idParamSchema = z.uuid({ message: 'Invalid id' });
+
+export const paginationQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+export type PaginationQuery = z.infer<typeof paginationQuerySchema>;
+
+const emailSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.email({ message: 'Enter a valid email address' }).max(254));
+
+const nameSchema = z.string().trim().min(1, 'Required').max(100, 'Keep it under 100 characters');
+
+/** Accepts what users type ("shop.com", "https://www.shop.com/collections/x") → canonical origin. */
+export const websiteUrlSchema = z
+  .string()
+  .trim()
+  .min(1, 'Required')
+  .transform((value, ctx) => {
+    try {
+      return normalizeWebsiteUrl(value).url;
+    } catch (error) {
+      ctx.issues.push({
+        code: 'custom',
+        message: error instanceof WebsiteUrlError ? error.message : 'Invalid website address',
+        input: value,
+      });
+      return z.NEVER;
+    }
+  });
+
+// ---------- auth ----------
+
+export const registerSchema = z.object({
+  name: nameSchema,
+  email: emailSchema,
+  password: z.string().min(10, 'Use at least 10 characters').max(128, 'Use at most 128 characters'),
+});
+export type RegisterInput = z.infer<typeof registerSchema>;
+
+export const loginSchema = z.object({
+  email: emailSchema,
+  password: z.string().min(1, 'Required').max(128),
+});
+export type LoginInput = z.infer<typeof loginSchema>;
+
+// ---------- organizations ----------
+
+export const createOrganizationSchema = z.object({ name: nameSchema });
+export type CreateOrganizationInput = z.infer<typeof createOrganizationSchema>;
+
+export const addMemberSchema = z.object({
+  email: emailSchema,
+  role: z.enum(MEMBER_ROLES).default('MEMBER'),
+});
+export type AddMemberInput = z.infer<typeof addMemberSchema>;
+
+export const updateMemberSchema = z.object({ role: z.enum(MEMBER_ROLES) });
+export type UpdateMemberInput = z.infer<typeof updateMemberSchema>;
+
+// ---------- projects & audit configuration ----------
+
+export const viewportSchema = z.object({
+  name: z.string().trim().min(1).max(30).optional(),
+  width: z.number().int().min(320).max(3840),
+  height: z.number().int().min(320).max(4320),
+});
+export type Viewport = z.infer<typeof viewportSchema>;
+
+export const DEFAULT_VIEWPORTS: readonly Viewport[] = [
+  { name: 'desktop', width: 1440, height: 900 },
+  { name: 'tablet', width: 768, height: 1024 },
+  { name: 'mobile', width: 390, height: 844 },
+];
+
+/** Audit settings stored per project and overridable per run (PRD §15.10, §19 defaults). */
+/** Per-project tuning of one audit rule (PRD §6.10/§12.6: rules and scoring are configurable). */
+export const ruleOverrideSchema = z.object({
+  enabled: z.boolean().optional(),
+  severity: z.enum(SEVERITIES).optional(),
+  weight: z.number().min(0).max(10).optional(),
+  /** Rule-specific tunables (e.g. title length range); validated by the rule's own schema. */
+  options: z.record(z.string(), z.unknown()).optional(),
+});
+export type RuleOverride = z.infer<typeof ruleOverrideSchema>;
+
+export const ruleIdParamSchema = z
+  .string()
+  .max(120)
+  .regex(/^[a-z]+(?:\.[a-z0-9_]+)+$/, 'Unknown rule id');
+
+export const ruleOverridesSchema = z.record(ruleIdParamSchema, ruleOverrideSchema);
+export type RuleOverrides = z.infer<typeof ruleOverridesSchema>;
+
+export const auditConfigurationSchema = z.object({
+  maxPages: z.number().int().min(1).max(5000),
+  maxDepth: z.number().int().min(0).max(10),
+  viewports: z.array(viewportSchema).min(1).max(6),
+  includeExternalLinks: z.boolean(),
+  enableFigmaComparison: z.boolean(),
+  enableShopifyDataAudit: z.boolean(),
+  enableInventoryAudit: z.boolean(),
+  enableContentRelationshipAudit: z.boolean(),
+  enableSecurityAudit: z.boolean(),
+  rules: ruleOverridesSchema.default({}),
+});
+export type AuditConfiguration = z.infer<typeof auditConfigurationSchema>;
+
+export const DEFAULT_AUDIT_CONFIGURATION: AuditConfiguration = {
+  maxPages: 200,
+  maxDepth: 5,
+  viewports: [...DEFAULT_VIEWPORTS],
+  includeExternalLinks: true,
+  enableFigmaComparison: false,
+  enableShopifyDataAudit: true,
+  enableInventoryAudit: true,
+  enableContentRelationshipAudit: true,
+  enableSecurityAudit: true,
+  rules: {},
+};
+
+export const partialAuditConfigurationSchema = auditConfigurationSchema.partial();
+export type PartialAuditConfiguration = z.infer<typeof partialAuditConfigurationSchema>;
+
+export const createProjectSchema = z.object({
+  name: nameSchema,
+  websiteUrl: websiteUrlSchema,
+  platform: z.enum(PLATFORMS).default('SHOPIFY'),
+  environment: z.enum(PROJECT_ENVIRONMENTS).default('PRODUCTION'),
+  configuration: partialAuditConfigurationSchema.default({}),
+});
+export type CreateProjectInput = z.infer<typeof createProjectSchema>;
+
+export const updateProjectSchema = z.object({
+  name: nameSchema.optional(),
+  websiteUrl: websiteUrlSchema.optional(),
+  environment: z.enum(PROJECT_ENVIRONMENTS).optional(),
+  status: z.enum(PROJECT_STATUSES).optional(),
+  configuration: partialAuditConfigurationSchema.optional(),
+  /** Write-only. A string sets/replaces the storefront password, null removes it. */
+  storefrontPassword: z.string().min(1, 'Required').max(200).nullable().optional(),
+});
+export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
+
+// ---------- pages ----------
+
+export const PAGE_STATUS_FILTERS = ['2xx', '3xx', '4xx', '5xx', 'error'] as const;
+
+export const listPagesQuerySchema = paginationQuerySchema.extend({
+  type: z.enum(PAGE_TYPES).optional(),
+  status: z.enum(PAGE_STATUS_FILTERS).optional(),
+  q: z.string().trim().max(200).optional(),
+});
+export type ListPagesQuery = z.infer<typeof listPagesQuerySchema>;
+
+// ---------- test runs ----------
+
+export const createTestRunSchema = z.object({
+  modules: z
+    .array(z.enum(AUDIT_MODULES))
+    .min(1, 'Select at least one module')
+    .transform((modules) => [...new Set(modules)]),
+  configuration: partialAuditConfigurationSchema.default({}),
+});
+export type CreateTestRunInput = z.infer<typeof createTestRunSchema>;
+
+export const listTestRunsQuerySchema = paginationQuerySchema.extend({
+  projectId: z.uuid().optional(),
+});
+export type ListTestRunsQuery = z.infer<typeof listTestRunsQuerySchema>;
+
+/** Merges defaults ← stored project settings ← per-run overrides (later layers win). */
+export function resolveAuditConfiguration(
+  ...layers: readonly PartialAuditConfiguration[]
+): AuditConfiguration {
+  const merged: Record<string, unknown> = { ...DEFAULT_AUDIT_CONFIGURATION };
+  for (const layer of layers) {
+    for (const [key, value] of Object.entries(layer)) {
+      if (value !== undefined) {
+        merged[key] = value;
+      }
+    }
+  }
+  return auditConfigurationSchema.parse(merged);
+}
+
+// ---------- issues ----------
+
+/** ACTIVE = still needs work (open, in progress, reopened); RESOLVED = fixed or verified. */
+export const ISSUE_STATUS_FILTERS = [...ISSUE_STATUSES, 'ACTIVE', 'RESOLVED'] as const;
+export type IssueStatusFilter = (typeof ISSUE_STATUS_FILTERS)[number];
+
+/** severity = most severe first; recent/oldest = by last detection; occurrences = most runs first. */
+export const ISSUE_SORTS = ['severity', 'recent', 'oldest', 'occurrences'] as const;
+export type IssueSort = (typeof ISSUE_SORTS)[number];
+
+export const listIssuesQuerySchema = paginationQuerySchema.extend({
+  projectId: z.uuid().optional(),
+  testRunId: z.uuid().optional(),
+  module: z.enum(AUDIT_MODULES).optional(),
+  category: z.enum(ISSUE_CATEGORIES).optional(),
+  severity: z.enum(SEVERITIES).optional(),
+  findingType: z.enum(FINDING_TYPES).optional(),
+  status: z.enum(ISSUE_STATUS_FILTERS).optional(),
+  ruleId: z
+    .string()
+    .regex(/^[a-z]+(?:\.[a-z0-9_]+)+$/)
+    .optional(),
+  /** Exact page URL (issues about one page). */
+  pageUrl: z.string().max(2048).optional(),
+  q: z.string().trim().max(200).optional(),
+  sort: z.enum(ISSUE_SORTS).default('severity'),
+});
+export type ListIssuesQuery = z.infer<typeof listIssuesQuerySchema>;
+
+export const updateIssueSchema = z
+  .object({
+    status: z.enum(ISSUE_STATUSES).optional(),
+    assigneeId: z.uuid().nullable().optional(),
+  })
+  .refine((value) => value.status !== undefined || value.assigneeId !== undefined, {
+    message: 'Nothing to update',
+  });
+export type UpdateIssueInput = z.infer<typeof updateIssueSchema>;
+
+export const bulkUpdateIssuesSchema = z.object({
+  ids: z.array(z.uuid()).min(1).max(200),
+  status: z.enum(ISSUE_STATUSES),
+});
+export type BulkUpdateIssuesInput = z.infer<typeof bulkUpdateIssuesSchema>;
+
+export const issueCommentSchema = z.object({
+  body: z.string().trim().min(1, 'Write something first').max(5000),
+});
+export type IssueCommentInput = z.infer<typeof issueCommentSchema>;
+
+export const moduleParamSchema = z.enum(AUDIT_MODULES);
+
+// ---------- store integration ----------
+
+/** Accepts `store`, `store.myshopify.com` or a pasted admin/storefront URL on that domain. */
+export const shopDomainSchema = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .transform((value) => value.replace(/^https?:\/\//, '').replace(/[/?#].*$/, ''))
+  .transform((value) => (value.endsWith('.myshopify.com') ? value : `${value}.myshopify.com`))
+  .pipe(
+    z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/, 'Enter the store’s myshopify.com domain'),
+  );
+
+const clientIdSchema = z.string().trim().min(8, 'Paste the app’s client ID').max(100);
+const clientSecretSchema = z.string().trim().min(8, 'Paste the app’s client secret').max(200);
+
+/** OAuth through the platform app, or through a per-client app when its credentials are given. */
+export const startShopifyOAuthSchema = z
+  .object({
+    shopDomain: shopDomainSchema,
+    clientId: clientIdSchema.optional(),
+    clientSecret: clientSecretSchema.optional(),
+  })
+  .refine((value) => (value.clientId === undefined) === (value.clientSecret === undefined), {
+    message: 'Provide both the client ID and the client secret',
+    path: ['clientSecret'],
+  });
+export type StartShopifyOAuthInput = z.infer<typeof startShopifyOAuthSchema>;
+
+/** App and store in the same Shopify organization (client credentials grant). */
+export const connectShopifyClientCredentialsSchema = z.object({
+  shopDomain: shopDomainSchema,
+  clientId: clientIdSchema,
+  clientSecret: clientSecretSchema,
+});
+export type ConnectShopifyClientCredentialsInput = z.infer<
+  typeof connectShopifyClientCredentialsSchema
+>;
+
+/** An existing legacy admin-created custom app's Admin API access token. */
+export const connectShopifyTokenSchema = z.object({
+  shopDomain: shopDomainSchema,
+  accessToken: z
+    .string()
+    .trim()
+    .regex(
+      /^shp[a-z]{2}_[A-Za-z0-9]{32,}$/,
+      'Paste the Admin API access token (starts with shpat_)',
+    ),
+});
+export type ConnectShopifyTokenInput = z.infer<typeof connectShopifyTokenSchema>;
+
+export const listStoreProductsQuerySchema = paginationQuerySchema.extend({
+  status: z.enum(PRODUCT_STATUSES).optional(),
+  q: z.string().trim().max(200).optional(),
+});
+export type ListStoreProductsQuery = z.infer<typeof listStoreProductsQuerySchema>;
+
+export const listStoreItemsQuerySchema = paginationQuerySchema.extend({
+  q: z.string().trim().max(200).optional(),
+});
+export type ListStoreItemsQuery = z.infer<typeof listStoreItemsQuerySchema>;

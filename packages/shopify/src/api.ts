@@ -1,0 +1,70 @@
+/** Pinned GraphQL Admin API version (DECISIONS D-027); upgrade deliberately each quarter. */
+export const SHOPIFY_API_VERSION = '2026-10';
+
+/** Read-only scopes the platform asks for (D-005, D-027). */
+export const SHOPIFY_SCOPES = [
+  'read_products',
+  'read_inventory',
+  'read_locations',
+  'read_content',
+  'read_online_store_navigation',
+  'read_publications',
+] as const;
+
+/** Required scopes not covered by the grant; a `write_*` grant satisfies its `read_*`. */
+export function missingScopes(
+  granted: readonly string[],
+  required: readonly string[] = SHOPIFY_SCOPES,
+): string[] {
+  const have = new Set(granted.map((scope) => scope.trim()).filter(Boolean));
+  return required.filter(
+    (scope) => !have.has(scope) && !have.has(scope.replace(/^read_/, 'write_')),
+  );
+}
+
+/** `store.myshopify.com`, or null when the value isn't a valid shop domain. */
+export function normalizeShopDomain(value: string): string | null {
+  const host = value
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .replace(/[/?#].*$/, '');
+  const domain = host.endsWith('.myshopify.com') ? host : `${host}.myshopify.com`;
+  return /^[a-z0-9][a-z0-9-]{0,62}\.myshopify\.com$/.test(domain) ? domain : null;
+}
+
+/** Admin sections that have a page per record, keyed by GID resource type. */
+const ADMIN_PATHS: Readonly<Record<string, string>> = {
+  Product: 'products',
+  Collection: 'collections',
+  Article: 'content/articles',
+  Page: 'content/pages',
+  Location: 'settings/locations',
+};
+
+/**
+ * Deep link into the Shopify admin for a record (`https://admin.shopify.com/store/<handle>/…`), or
+ * null when the record type has no admin page. Variants open on their product's variant page.
+ */
+export function adminUrl(
+  shopDomain: string,
+  externalId: string,
+  productExternalId?: string,
+): string | null {
+  const store = shopDomain.replace(/\.myshopify\.com$/i, '');
+  const match = /^gid:\/\/shopify\/([A-Za-z]+)\/(\d+)/.exec(externalId);
+  if (!match) {
+    return null;
+  }
+  const [, type = '', id = ''] = match;
+  const base = `https://admin.shopify.com/store/${store}`;
+  if (type === 'ProductVariant') {
+    const product = productExternalId ? /\/(\d+)$/.exec(productExternalId)?.[1] : undefined;
+    return product ? `${base}/products/${product}/variants/${id}` : null;
+  }
+  const path = ADMIN_PATHS[type];
+  return path ? `${base}/${path}/${id}` : null;
+}
+
+/** Hosts of Shopify's own file CDN (product, collection and article images). */
+export const SHOPIFY_CDN_HOSTS: readonly string[] = ['cdn.shopify.com'];

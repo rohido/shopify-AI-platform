@@ -1,0 +1,238 @@
+import { z } from 'zod';
+
+/**
+ * Result the discovery job stores in `test_jobs.result`; audit modules read it back, so it is a
+ * validated contract rather than loose JSON.
+ */
+export const discoveryResultSchema = z.object({
+  crawl: z.object({
+    discovered: z.number(),
+    crawled: z.number(),
+    failed: z.number(),
+    robotsBlocked: z.number(),
+  }),
+  stoppedBecause: z.enum(['COMPLETED', 'MAX_PAGES', 'CANCELLED']),
+  policy: z.object({
+    maxPages: z.number(),
+    maxDepth: z.number(),
+    concurrency: z.number(),
+    minDelayMs: z.number(),
+    respectRobots: z.boolean(),
+  }),
+  robots: z.object({
+    url: z.string(),
+    status: z.number().nullable(),
+    found: z.boolean(),
+    sitemaps: z.array(z.string()),
+    crawlDelaySeconds: z.number().nullable(),
+    importantPaths: z.array(z.object({ path: z.string(), allowed: z.boolean() })),
+  }),
+  sitemaps: z.array(
+    z.object({
+      url: z.string(),
+      status: z.number().nullable(),
+      kind: z.enum(['index', 'urlset', 'invalid', 'unreachable']),
+      entryCount: z.number(),
+    }),
+  ),
+  sitemapUrlCount: z.number(),
+  linksChecked: z.number(),
+  durationMs: z.number(),
+});
+export type DiscoveryResult = z.infer<typeof discoveryResultSchema>;
+
+/** Dashboard facts the SEO job derives from the crawl (stored with its job result). */
+export const seoFactsSchema = z.object({
+  kind: z.literal('SEO'),
+  crawledUrls: z.number(),
+  htmlPages: z.number(),
+  indexablePages: z.number(),
+  sitemapUrls: z.number(),
+  robotsFound: z.boolean(),
+  crawlComplete: z.boolean(),
+});
+export type SeoFacts = z.infer<typeof seoFactsSchema>;
+
+/** Dashboard facts the Security job observed (header matrix, cookies, third parties). */
+export const securityFactsSchema = z.object({
+  kind: z.literal('SECURITY'),
+  /** Response headers/cookies are set by the hosting platform (e.g. Shopify), not the merchant. */
+  platformManaged: z.boolean(),
+  checkedUrl: z.string().nullable(),
+  https: z
+    .object({
+      reachable: z.boolean(),
+      authorized: z.boolean(),
+      protocol: z.string().nullable(),
+      issuer: z.string().nullable(),
+      validTo: z.string().nullable(),
+      error: z.string().nullable(),
+    })
+    .nullable(),
+  httpRedirect: z
+    .object({
+      status: z.number().nullable(),
+      location: z.string().nullable(),
+      error: z.string().nullable(),
+    })
+    .nullable(),
+  /** OK, FAILING (merchant should act), PLATFORM (host-managed gap), NOT_APPLICABLE (e.g. HSTS on http). */
+  headers: z.array(
+    z.object({
+      name: z.string(),
+      value: z.string().nullable(),
+      state: z.enum(['OK', 'FAILING', 'PLATFORM', 'NOT_APPLICABLE']),
+    }),
+  ),
+  /** Names and flags only — cookie values are never stored. */
+  cookies: z.array(
+    z.object({
+      name: z.string(),
+      secure: z.boolean(),
+      httpOnly: z.boolean(),
+      sameSite: z.string().nullable(),
+    }),
+  ),
+  thirdParties: z.array(
+    z.object({
+      host: z.string(),
+      owner: z.enum(['PLATFORM', 'THIRD_PARTY']),
+      types: z.array(z.string()),
+      urls: z.number(),
+      pages: z.number(),
+    }),
+  ),
+});
+export type SecurityFacts = z.infer<typeof securityFactsSchema>;
+
+// ---------- Content & Store Data (Phase 4): one facts object per sub-module job ----------
+
+const count = z.number().int().nonnegative();
+
+/** PRD §6.3A catalogue overview + §6.5 tax summary. "Missing" counts cover live products. */
+export const productFactsSchema = z.object({
+  kind: z.literal('CONTENT_PRODUCTS'),
+  totalProducts: count,
+  byStatus: z.object({ ACTIVE: count, DRAFT: count, ARCHIVED: count, UNLISTED: count }),
+  liveProducts: count,
+  publishedOnlineStore: count,
+  withMultipleVariants: count,
+  totalVariants: count,
+  missingImages: count,
+  missingDescriptions: count,
+  missingPrices: count,
+  zeroPriceProducts: count,
+  missingSkuProducts: count,
+  duplicateSkuProducts: count,
+  missingSeo: count,
+  incomplete: count,
+  tax: z.object({ taxableVariants: count, nonTaxableVariants: count, mixedProducts: count }),
+});
+export type ProductFacts = z.infer<typeof productFactsSchema>;
+
+/** PRD §6.4 inventory metrics, per variant and per location (quantity names kept apart). */
+export const inventoryFactsSchema = z.object({
+  kind: z.literal('CONTENT_INVENTORY'),
+  inventoryItems: count,
+  trackedVariants: count,
+  untrackedVariants: count,
+  zeroAvailableVariants: count,
+  negativeAvailableVariants: count,
+  positiveStockVariants: count,
+  productsWithDiscrepancies: count,
+  byLocation: z.array(
+    z.object({
+      externalId: z.string(),
+      name: z.string(),
+      isActive: z.boolean(),
+      fulfillsOnlineOrders: z.boolean(),
+      levels: count,
+      available: z.number().int(),
+      onHand: z.number().int(),
+      committed: z.number().int(),
+      incoming: z.number().int(),
+    }),
+  ),
+});
+export type InventoryFacts = z.infer<typeof inventoryFactsSchema>;
+
+/** PRD §6.6A collection overview. */
+export const collectionFactsSchema = z.object({
+  kind: z.literal('CONTENT_COLLECTIONS'),
+  total: count,
+  manual: count,
+  automated: count,
+  published: count,
+  unpublished: count,
+  empty: count,
+  withUnavailableProducts: count,
+  missingImage: count,
+  missingDescription: count,
+  missingSeo: count,
+  productsInNoCollection: count,
+});
+export type CollectionFacts = z.infer<typeof collectionFactsSchema>;
+
+/** PRD §6.7A blog overview. */
+export const blogFactsSchema = z.object({
+  kind: z.literal('CONTENT_BLOGS'),
+  blogs: count,
+  articles: count,
+  published: count,
+  drafts: count,
+  scheduled: count,
+  withoutImage: count,
+  withoutExcerpt: count,
+  missingSeo: count,
+  withBrokenStoreLinks: count,
+  withoutInternalLinks: count,
+});
+export type BlogFacts = z.infer<typeof blogFactsSchema>;
+
+/** PRD §6.9A media inventory (file sizes only for the probed sample). */
+export const mediaFactsSchema = z.object({
+  kind: z.literal('CONTENT_MEDIA'),
+  totalImages: count,
+  productImages: count,
+  collectionImages: count,
+  articleImages: count,
+  withoutAlt: count,
+  oversizedDimensions: count,
+  undersized: count,
+  inconsistentAspectProducts: count,
+  failed: count,
+  probedFiles: count,
+  oversizedFiles: count,
+});
+export type MediaFacts = z.infer<typeof mediaFactsSchema>;
+
+export const moduleFactsSchema = z.discriminatedUnion('kind', [
+  seoFactsSchema,
+  securityFactsSchema,
+  productFactsSchema,
+  inventoryFactsSchema,
+  collectionFactsSchema,
+  blogFactsSchema,
+  mediaFactsSchema,
+]);
+export type ModuleFacts = z.infer<typeof moduleFactsSchema>;
+
+/** What `run.finalize` stores in `test_runs.summary`. */
+export const runSummarySchema = z.object({
+  jobs: z.record(z.string(), z.number()),
+  scores: z
+    .object({
+      overall: z.number().nullable(),
+      modules: z.record(z.string(), z.number().nullable()),
+    })
+    .optional(),
+  /** When the store data this audit used was synced (P3-08). */
+  storeSnapshotAt: z.string().optional(),
+});
+export type RunSummary = z.infer<typeof runSummarySchema>;
+
+/** Overall score stored with a finished run (null when nothing was scored). */
+export function overallScoreOf(summary: unknown): number | null {
+  const parsed = runSummarySchema.safeParse(summary);
+  return parsed.success ? (parsed.data.scores?.overall ?? null) : null;
+}

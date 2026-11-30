@@ -1,0 +1,108 @@
+import { z } from 'zod';
+import { AUDIT_MODULES, type AuditModule } from './enums.js';
+
+/** Every BullMQ queue in the system (PRD §14). Workers subscribe by name via WORKER_QUEUES. */
+export const QUEUES = {
+  orchestrator: 'orchestrator',
+  discovery: 'discovery',
+  shopifySync: 'shopify-sync',
+  seoAudit: 'seo-audit',
+  uiAudit: 'ui-audit',
+  uxAudit: 'ux-audit',
+  productAudit: 'product-audit',
+  inventoryAudit: 'inventory-audit',
+  collectionAudit: 'collection-audit',
+  blogAudit: 'blog-audit',
+  contentLinking: 'content-linking',
+  mediaAudit: 'media-audit',
+  securityAudit: 'security-audit',
+  figmaSync: 'figma-sync',
+  aiAnalysis: 'ai-analysis',
+  reportGeneration: 'report-generation',
+} as const;
+
+export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
+export const ALL_QUEUES = Object.values(QUEUES) as readonly QueueName[];
+
+export function isQueueName(value: string): value is QueueName {
+  return (ALL_QUEUES as readonly string[]).includes(value);
+}
+
+export interface ModuleJobSpec {
+  jobType: string;
+  queue: QueueName;
+}
+
+/**
+ * Jobs fanned out for each requested audit module. CONTENT is split into its PRD sub-modules so
+ * they run in parallel and fail independently (partial completion).
+ */
+export const MODULE_JOBS: Record<AuditModule, readonly ModuleJobSpec[]> = {
+  SEO: [{ jobType: 'seo-audit', queue: QUEUES.seoAudit }],
+  SECURITY: [{ jobType: 'security-audit', queue: QUEUES.securityAudit }],
+  UI: [{ jobType: 'ui-audit', queue: QUEUES.uiAudit }],
+  UX: [{ jobType: 'ux-audit', queue: QUEUES.uxAudit }],
+  CONTENT: [
+    { jobType: 'product-audit', queue: QUEUES.productAudit },
+    { jobType: 'inventory-audit', queue: QUEUES.inventoryAudit },
+    { jobType: 'collection-audit', queue: QUEUES.collectionAudit },
+    { jobType: 'blog-audit', queue: QUEUES.blogAudit },
+    { jobType: 'media-audit', queue: QUEUES.mediaAudit },
+    { jobType: 'content-linking', queue: QUEUES.contentLinking },
+  ],
+};
+
+/** Queues that execute audit-module jobs (as opposed to orchestration/sync/reporting). */
+export const MODULE_QUEUES: readonly QueueName[] = [
+  ...new Set(Object.values(MODULE_JOBS).flatMap((jobs) => jobs.map((job) => job.queue))),
+];
+
+export const ORCHESTRATOR_JOBS = {
+  start: 'run.start',
+  /** Runs after discovery (and later Shopify sync) finished; fans out module jobs. */
+  prepared: 'run.prepared',
+  finalize: 'run.finalize',
+} as const;
+
+/** Job type of the crawl that every run performs before its module jobs. */
+export const DISCOVERY_JOB_TYPE = 'discovery';
+/** Store data sync as an audit stage (runs next to discovery when the project has a connection). */
+export const SHOPIFY_SYNC_JOB_TYPE = 'shopify-sync';
+/** Store data sync outside an audit (connect, "Sync now", webhooks); tracked in `sync_runs` only. */
+export const STORE_SYNC_JOB = 'store-sync';
+
+export const storeSyncJobPayloadSchema = z.object({
+  projectId: z.uuid(),
+  /** Created up front for connect/manual syncs; webhook syncs create theirs when they start. */
+  syncRunId: z.uuid().optional(),
+  /** Only entities changed since the last completed sync (webhook-triggered). */
+  incremental: z.boolean().default(false),
+});
+export type StoreSyncJobPayload = z.infer<typeof storeSyncJobPayloadSchema>;
+
+export const runJobPayloadSchema = z.object({
+  testRunId: z.uuid(),
+});
+export type RunJobPayload = z.infer<typeof runJobPayloadSchema>;
+
+/** Any job tracked in test_jobs (discovery, sync, module jobs). */
+export const stageJobPayloadSchema = runJobPayloadSchema.extend({
+  jobType: z.string().min(1),
+});
+export type StageJobPayload = z.infer<typeof stageJobPayloadSchema>;
+
+export const moduleJobPayloadSchema = stageJobPayloadSchema.extend({
+  module: z.enum(AUDIT_MODULES),
+});
+export type ModuleJobPayload = z.infer<typeof moduleJobPayloadSchema>;
+
+/** Outbox event types and the queue/job each one is dispatched to. */
+export const OUTBOX_EVENTS = {
+  testRunRequested: 'test-run.requested',
+} as const;
+export type OutboxEventType = (typeof OUTBOX_EVENTS)[keyof typeof OUTBOX_EVENTS];
+
+/** Valkey pub/sub channel carrying live progress for one test run. */
+export function runProgressChannel(testRunId: string): string {
+  return `qa:run-progress:${testRunId}`;
+}

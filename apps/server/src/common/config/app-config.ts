@@ -1,0 +1,150 @@
+import { ALL_QUEUES, isQueueName, type QueueName } from '@qa/core';
+import { z } from 'zod';
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+  API_PORT: z.coerce.number().int().min(1).max(65535).default(4000),
+  WEB_ORIGIN: z.url().default('http://localhost:3000'),
+  DATABASE_URL: z.url(),
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(100).default(10),
+  REDIS_URL: z.url(),
+  SESSION_TTL_DAYS: z.coerce.number().int().min(1).max(90).default(14),
+  TRUST_PROXY: z.stringbool().default(false),
+  WORKER_QUEUES: z.string().default('*'),
+  WORKER_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(4),
+  /** 32 random bytes, base64 — encrypts stored secrets (storefront passwords, integration tokens). */
+  ENCRYPTION_KEY: z
+    .string()
+    .refine(
+      (value) => Buffer.from(value, 'base64').length === 32,
+      'must be 32 bytes, base64-encoded',
+    ),
+  ARTIFACTS_DIR: z.string().min(1).default('.data/artifacts'),
+  CRAWLER_USER_AGENT: z
+    .string()
+    .min(1)
+    .default('Mozilla/5.0 (compatible; QAIntelligenceBot/1.0; store quality audit)'),
+  /** Dev only: `host=ip:port,…` routes a public-looking host to a local fixture store. */
+  CRAWLER_HOST_OVERRIDES: z.string().default(''),
+  /** Public base URL of the app (OAuth redirect + webhook endpoints); defaults to WEB_ORIGIN. */
+  PUBLIC_URL: z.url().optional(),
+  /** The platform's own Shopify app (public distribution phase, D-027); optional. */
+  SHOPIFY_CLIENT_ID: z.string().min(1).optional(),
+  SHOPIFY_CLIENT_SECRET: z.string().min(1).optional(),
+  /** Dev/test only: reach a local mock Shopify over plain HTTP. */
+  SHOPIFY_INSECURE_HTTP: z.stringbool().default(false),
+});
+
+export interface AppConfig {
+  env: 'development' | 'test' | 'production';
+  isProduction: boolean;
+  logLevel: z.infer<typeof envSchema>['LOG_LEVEL'];
+  apiPort: number;
+  webOrigin: string;
+  databaseUrl: string;
+  databasePoolMax: number;
+  redisUrl: string;
+  sessionTtlMs: number;
+  trustProxy: boolean;
+  workerQueues: readonly QueueName[];
+  workerConcurrency: number;
+  encryptionKey: Buffer;
+  artifactsDir: string;
+  crawlerUserAgent: string;
+  crawlerHostOverrides: Readonly<Record<string, { host: string; port: number }>>;
+  publicUrl: string;
+  shopifyApp: { clientId: string; clientSecret: string } | null;
+  shopifyInsecureHttp: boolean;
+}
+
+export const APP_CONFIG = Symbol('APP_CONFIG');
+
+function parseWorkerQueues(raw: string): QueueName[] {
+  if (raw.trim() === '*') {
+    return [...ALL_QUEUES];
+  }
+  const names = raw
+    .split(',')
+    .map((name) => name.trim())
+    .filter(Boolean);
+  const unknown = names.filter((name) => !isQueueName(name));
+  if (unknown.length > 0) {
+    throw new Error(`WORKER_QUEUES contains unknown queues: ${unknown.join(', ')}`);
+  }
+  return names as QueueName[];
+}
+
+function parseHostOverrides(raw: string, isProduction: boolean): AppConfig['crawlerHostOverrides'] {
+  const entries = raw
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  if (entries.length > 0 && isProduction) {
+    throw new Error(
+      'CRAWLER_HOST_OVERRIDES is a development aid and must not be set in production',
+    );
+  }
+  const overrides: Record<string, { host: string; port: number }> = {};
+  for (const entry of entries) {
+    const match = /^([a-z0-9.-]+)=([^:]+):(\d+)$/i.exec(entry);
+    if (!match?.[1] || !match[2] || !match[3]) {
+      throw new Error(`CRAWLER_HOST_OVERRIDES entry "${entry}" must look like host=ip:port`);
+    }
+    overrides[match[1].toLowerCase()] = { host: match[2], port: Number(match[3]) };
+  }
+  return overrides;
+}
+
+/** Parses and validates process environment once at startup; fails fast with a readable message. */
+export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
+  const result = envSchema.safeParse(source);
+  if (!result.success) {
+    const problems = result.error.issues
+      .map((issue) => `  - ${issue.path.join('.')}: ${issue.message}`)
+      .join('\n');
+    throw new Error(`Invalid environment configuration:\n${problems}`);
+  }
+  const env = result.data;
+  return {
+    env: env.NODE_ENV,
+    isProduction: env.NODE_ENV === 'production',
+    logLevel: env.LOG_LEVEL,
+    apiPort: env.API_PORT,
+    webOrigin: env.WEB_ORIGIN.replace(/\/$/, ''),
+    databaseUrl: env.DATABASE_URL,
+    databasePoolMax: env.DATABASE_POOL_MAX,
+    redisUrl: env.REDIS_URL,
+    sessionTtlMs: env.SESSION_TTL_DAYS * 24 * 60 * 60 * 1000,
+    trustProxy: env.TRUST_PROXY,
+    workerQueues: parseWorkerQueues(env.WORKER_QUEUES),
+    workerConcurrency: env.WORKER_CONCURRENCY,
+    encryptionKey: Buffer.from(env.ENCRYPTION_KEY, 'base64'),
+    artifactsDir: env.ARTIFACTS_DIR,
+    crawlerUserAgent: env.CRAWLER_USER_AGENT,
+    crawlerHostOverrides: parseHostOverrides(
+      env.CRAWLER_HOST_OVERRIDES,
+      env.NODE_ENV === 'production',
+    ),
+    publicUrl: (env.PUBLIC_URL ?? env.WEB_ORIGIN).replace(/\/$/, ''),
+    shopifyApp: parseShopifyApp(env.SHOPIFY_CLIENT_ID, env.SHOPIFY_CLIENT_SECRET),
+    shopifyInsecureHttp: parseInsecureHttp(
+      env.SHOPIFY_INSECURE_HTTP,
+      env.NODE_ENV === 'production',
+    ),
+  };
+}
+
+function parseShopifyApp(clientId?: string, clientSecret?: string): AppConfig['shopifyApp'] {
+  if ((clientId === undefined) !== (clientSecret === undefined)) {
+    throw new Error('Set both SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET, or neither');
+  }
+  return clientId && clientSecret ? { clientId, clientSecret } : null;
+}
+
+function parseInsecureHttp(enabled: boolean, isProduction: boolean): boolean {
+  if (enabled && isProduction) {
+    throw new Error('SHOPIFY_INSECURE_HTTP is a development aid and must not be set in production');
+  }
+  return enabled;
+}
