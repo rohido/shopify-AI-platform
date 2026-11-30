@@ -3,6 +3,7 @@
 import { ActivityIcon, ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
+import { ExportButton } from '@/components/common/export-button';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -64,6 +65,11 @@ export function RunsTable({
 
   return (
     <div className="space-y-3">
+      {projectId ? (
+        <div className="flex justify-end">
+          <ExportButton path={`/projects/${projectId}/test-runs/export`} />
+        </div>
+      ) : null}
       <div className="overflow-x-auto rounded-xl ring-1 ring-foreground/10">
         <Table>
           <TableHeader>

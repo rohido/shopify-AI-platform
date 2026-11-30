@@ -175,3 +175,21 @@ export type InventoryPolicy = (typeof INVENTORY_POLICIES)[number];
 
 export const COLLECTION_TYPES = ['MANUAL', 'SMART'] as const;
 export type CollectionType = (typeof COLLECTION_TYPES)[number];
+
+// ---------- reports, schedules, notifications (Phase 6) ----------
+
+/** What a report covers: the executive summary or one module in detail. */
+export const REPORT_SCOPES = ['EXECUTIVE', 'SEO', 'SECURITY', 'CONTENT', 'UI', 'UX'] as const;
+export type ReportScope = (typeof REPORT_SCOPES)[number];
+
+export const REPORT_STATUSES = ['PENDING', 'RUNNING', 'COMPLETED', 'FAILED'] as const;
+export type ReportStatus = (typeof REPORT_STATUSES)[number];
+
+export const SCHEDULE_FREQUENCIES = ['WEEKLY', 'MONTHLY'] as const;
+export type ScheduleFrequency = (typeof SCHEDULE_FREQUENCIES)[number];
+
+export const UX_TEST_STATUSES = ['PASSED', 'FAILED', 'SKIPPED', 'ERRORED'] as const;
+export type UxTestStatus = (typeof UX_TEST_STATUSES)[number];
+
+export const EMAIL_STATUSES = ['SENT', 'FAILED'] as const;
+export type EmailStatus = (typeof EMAIL_STATUSES)[number];

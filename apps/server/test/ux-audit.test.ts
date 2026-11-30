@@ -82,6 +82,12 @@ describe('UX Basic audit (Phase 5)', () => {
     expect(card.card.state).toBe('SCORED');
     expect(card.facts[0]).toMatchObject({ kind: 'UX', tests: 9, passed: 9, failed: 0 });
     expect([...shop.carts.values()].every((items) => items.length === 0)).toBe(true);
+    const exported = await owner.agent
+      .get(`${API}/test-runs/${healthy}/ux-results/export`)
+      .set(org())
+      .buffer(true)
+      .expect(200);
+    expect(String(exported.text).trimEnd().split('\r\n')).toHaveLength(10);
 
     shop.setFaults({ cart: true, mobileMenu: true });
     try {

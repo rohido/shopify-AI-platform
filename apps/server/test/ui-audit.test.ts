@@ -79,6 +79,13 @@ describe('UI Basic audit (Phase 5)', () => {
     // Sizes are CSS px (boxes share that space), even for 2× mobile screenshots.
     expect(captures.every((capture) => capture.imageWidth === capture.width)).toBe(true);
 
+    const exported = await owner.agent
+      .get(`${API}/test-runs/${run.id}/ui-captures/export`)
+      .set(org())
+      .buffer(true)
+      .expect(200);
+    expect(String(exported.text).trimEnd().split('\r\n')).toHaveLength(captures.length + 1);
+
     const issues = await t.prisma.issue.findMany({
       where: { projectId: project.id, module: 'UI' },
       select: { ruleId: true, entityKey: true },

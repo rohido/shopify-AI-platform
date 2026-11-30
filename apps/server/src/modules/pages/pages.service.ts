@@ -7,6 +7,7 @@ import type {
   Paginated,
 } from '@qa/core';
 import { AppError } from '../../common/errors/app-error.js';
+import { pages } from '../../common/http/csv.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 
@@ -55,6 +56,56 @@ function statusFilter(status: ListPagesQuery['status']): Prisma.PageWhereInput {
 @Injectable()
 export class PagesService {
   constructor(private readonly prisma: PrismaService) {}
+
+  /** The latest crawl's page inventory as CSV rows (P6-04), streamed page by page. */
+  async exportRows(organizationId: string, projectId: string): Promise<AsyncIterable<unknown[]>> {
+    await this.assertProject(organizationId, projectId);
+    const runId = await this.latestCrawlRunId(projectId);
+    const prisma = this.prisma;
+    async function* rows() {
+      if (!runId) {
+        return;
+      }
+      const source = pages((afterId, take) =>
+        prisma.page.findMany({
+          where: { projectId, lastCrawlRunId: runId },
+          orderBy: { id: 'asc' },
+          take,
+          ...(afterId ? { cursor: { id: afterId }, skip: 1 } : {}),
+          select: {
+            id: true,
+            url: true,
+            finalUrl: true,
+            pageType: true,
+            httpStatus: true,
+            depth: true,
+            isIndexable: true,
+            inSitemap: true,
+            title: true,
+            responseTimeMs: true,
+            error: true,
+            lastCrawledAt: true,
+          },
+        }),
+      );
+      for await (const page of source) {
+        yield [
+          page.url,
+          page.finalUrl,
+          page.pageType,
+          page.httpStatus,
+          page.depth,
+          page.isIndexable,
+          page.inSitemap,
+          page.title,
+          page.responseTimeMs,
+          page.error,
+          page.lastCrawledAt,
+        ];
+      }
+    }
+    return rows();
+  }
 
   async list(
     organizationId: string,

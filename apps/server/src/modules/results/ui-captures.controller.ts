@@ -18,6 +18,7 @@ import {
 } from '@qa/core';
 import { z } from 'zod';
 import { AppError } from '../../common/errors/app-error.js';
+import { csvFile } from '../../common/http/csv.js';
 import {
   type AuthContext,
   CurrentAuth,
@@ -245,6 +246,50 @@ export class UiCapturesController {
     @Param('testRunId', { schema: idParamSchema }) testRunId: string,
   ): Promise<UiCaptureDto[]> {
     return this.captures.list(org.organizationId, testRunId);
+  }
+
+  @Get('export')
+  async export(
+    @CurrentOrg() org: OrgContext,
+    @Param('testRunId', { schema: idParamSchema }) testRunId: string,
+  ): Promise<StreamableFile> {
+    const captures = await this.captures.list(org.organizationId, testRunId);
+    async function* rows() {
+      for (const capture of captures) {
+        yield [
+          capture.pageUrl,
+          capture.pageType,
+          capture.viewport,
+          `${capture.width}x${capture.height}`,
+          capture.httpStatus,
+          capture.findings,
+          capture.consoleErrors,
+          capture.failedRequests,
+          capture.visual ? Math.round(capture.visual.changedRatio * 10_000) / 100 : null,
+          capture.isBaseline,
+          capture.error,
+          capture.durationMs,
+        ];
+      }
+    }
+    return csvFile(
+      'ui-captures.csv',
+      [
+        'page_url',
+        'page_type',
+        'viewport',
+        'size',
+        'http_status',
+        'ui_issues',
+        'console_errors',
+        'failed_requests',
+        'visual_change_percent',
+        'is_baseline',
+        'error',
+        'duration_ms',
+      ],
+      rows(),
+    );
   }
 
   @Post(':captureId/accept-baseline')

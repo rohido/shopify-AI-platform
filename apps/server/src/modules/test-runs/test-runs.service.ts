@@ -12,7 +12,9 @@ import {
   type TestRunDto,
   type TestRunStatus,
 } from '@qa/core';
+import { overallScore } from '@qa/engine';
 import { AppError } from '../../common/errors/app-error.js';
+import { pages } from '../../common/http/csv.js';
 import type { OrgContext } from '../../common/http/request-context.js';
 import { toJsonObject } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
@@ -103,6 +105,58 @@ export class TestRunsService {
       metadata: { projectId, modules: input.modules },
     });
     return { id: run.id };
+  }
+
+  /** Every audit of a project as CSV rows (P6-04). */
+  async exportRows(organizationId: string, projectId: string): Promise<AsyncIterable<unknown[]>> {
+    const project = await this.prisma.project.findFirst({
+      where: { id: projectId, organizationId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!project) {
+      throw AppError.notFound('Project');
+    }
+    const prisma = this.prisma;
+    async function* rows() {
+      const source = pages((afterId, take) =>
+        prisma.testRun.findMany({
+          where: { projectId },
+          orderBy: { id: 'asc' },
+          take,
+          ...(afterId ? { cursor: { id: afterId }, skip: 1 } : {}),
+          select: {
+            id: true,
+            status: true,
+            modules: true,
+            createdAt: true,
+            startedAt: true,
+            completedAt: true,
+            summaries: { select: { module: true, score: true } },
+            triggeredBy: { select: { email: true } },
+          },
+        }),
+      );
+      for await (const run of source) {
+        const score = (module: string) =>
+          run.summaries.find((summary) => summary.module === module)?.score ?? null;
+        yield [
+          run.id,
+          run.createdAt,
+          run.status,
+          run.modules.join(' '),
+          overallScore(run.summaries.map((summary) => summary.score)),
+          score('SEO'),
+          score('SECURITY'),
+          score('CONTENT'),
+          score('UI'),
+          score('UX'),
+          run.startedAt,
+          run.completedAt,
+          run.triggeredBy?.email ?? 'schedule',
+        ];
+      }
+    }
+    return rows();
   }
 
   async list(organizationId: string, query: ListTestRunsQuery): Promise<Paginated<TestRunDto>> {

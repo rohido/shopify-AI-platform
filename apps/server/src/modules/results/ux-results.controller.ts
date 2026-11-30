@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { idParamSchema, type UxResultDto } from '@qa/core';
 import { AppError } from '../../common/errors/app-error.js';
+import { csvFile } from '../../common/http/csv.js';
 import { CurrentOrg, type OrgContext } from '../../common/http/request-context.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
@@ -83,6 +84,50 @@ export class UxResultsController {
     @Param('testRunId', { schema: idParamSchema }) testRunId: string,
   ): Promise<UxResultDto[]> {
     return this.results.list(org.organizationId, testRunId);
+  }
+
+  @Get('export')
+  async export(
+    @CurrentOrg() org: OrgContext,
+    @Param('testRunId', { schema: idParamSchema }) testRunId: string,
+  ): Promise<StreamableFile> {
+    const results = await this.results.list(org.organizationId, testRunId);
+    async function* rows() {
+      for (const result of results) {
+        yield [
+          result.testId,
+          result.name,
+          result.viewport,
+          result.status,
+          result.preconditions,
+          result.pageUrl,
+          result.target,
+          result.action,
+          result.expected,
+          result.actual,
+          result.failureReason,
+          result.durationMs,
+        ];
+      }
+    }
+    return csvFile(
+      'ux-tests.csv',
+      [
+        'test_id',
+        'test',
+        'viewport',
+        'status',
+        'preconditions',
+        'page_url',
+        'target',
+        'action',
+        'expected',
+        'actual',
+        'failure_reason',
+        'duration_ms',
+      ],
+      rows(),
+    );
   }
 
   /** End-of-test screenshot; `<img>` can't send headers, so the org may come as `?organizationId=`. */

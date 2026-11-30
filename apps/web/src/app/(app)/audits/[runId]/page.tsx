@@ -180,6 +180,14 @@ export default function AuditDetailPage() {
             >
               View project
             </Link>
+            {isTerminalRunStatus(data.status) ? (
+              <Link
+                href={`/audits/${data.id}/compare`}
+                className="underline-offset-4 hover:underline"
+              >
+                Compare
+              </Link>
+            ) : null}
           </span>
         }
         actions={can('MEMBER') ? <RunActions run={data} /> : null}

@@ -195,9 +195,10 @@ model Organization {
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  members  OrganizationMember[]
-  projects Project[]
-  testRuns TestRun[]
+  members     OrganizationMember[]
+  projects    Project[]
+  testRuns    TestRun[]
+  invitations Invitation[]
 
   @@map("organizations")
 }
@@ -278,12 +279,14 @@ model Project {
   updatedAt                   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt                   DateTime?           @map("deleted_at") @db.Timestamptz(3)
 
-  organization Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   testRuns     TestRun[]
   pages        Page[]
   issues       Issue[]
   integration  ProjectIntegration?
   baselines    VisualBaseline[]
+  schedule     AuditSchedule?
+  notification ProjectNotification?
   syncRuns     SyncRun[]
 
   @@index([organizationId, deletedAt])
@@ -318,6 +321,8 @@ model TestRun {
   summaries    ModuleSummary[]
   uiCaptures   UiCapture[]
   uxResults    UxTestResult[]
+  reports      Report[]
+  shareLinks   ShareLink[]
 
   @@index([organizationId, createdAt(sort: Desc)])
   @@index([projectId, createdAt(sort: Desc)])
@@ -1034,4 +1039,150 @@ model UxTestResult {
 
   @@unique([testRunId, testId, viewport])
   @@map("ux_test_results")
+}
+
+enum ReportScope {
+  EXECUTIVE
+  SEO
+  SECURITY
+  CONTENT
+  UI
+  UX
+}
+
+enum ReportStatus {
+  PENDING
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+/// A generated PDF report of one audit (P6-02/P6-03).
+model Report {
+  id             String       @id @default(uuid(7)) @db.Uuid
+  organizationId String       @map("organization_id") @db.Uuid
+  projectId      String       @map("project_id") @db.Uuid
+  testRunId      String       @map("test_run_id") @db.Uuid
+  scope          ReportScope
+  status         ReportStatus @default(PENDING)
+  storageKey     String?      @map("storage_key")
+  sizeBytes      Int?         @map("size_bytes")
+  error          String?
+  createdById    String?      @map("created_by") @db.Uuid
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  completedAt    DateTime?    @map("completed_at") @db.Timestamptz(3)
+
+  testRun TestRun @relation(fields: [testRunId], references: [id], onDelete: Cascade)
+
+  @@index([testRunId])
+  @@map("reports")
+}
+
+/// Read-only link to an audit report for people without an account (P6-06). Only a hash of the
+/// token is stored; links expire and can be revoked.
+model ShareLink {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  organizationId String      @map("organization_id") @db.Uuid
+  projectId      String      @map("project_id") @db.Uuid
+  testRunId      String      @map("test_run_id") @db.Uuid
+  scope          ReportScope
+  tokenHash      String      @unique @map("token_hash")
+  expiresAt      DateTime    @map("expires_at") @db.Timestamptz(3)
+  revokedAt      DateTime?   @map("revoked_at") @db.Timestamptz(3)
+  createdById    String?     @map("created_by") @db.Uuid
+  viewCount      Int         @default(0) @map("view_count")
+  lastViewedAt   DateTime?   @map("last_viewed_at") @db.Timestamptz(3)
+  createdAt      DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  testRun TestRun @relation(fields: [testRunId], references: [id], onDelete: Cascade)
+
+  @@index([testRunId])
+  @@map("share_links")
+}
+
+enum ScheduleFrequency {
+  WEEKLY
+  MONTHLY
+}
+
+/// Recurring audit of a project (P6-05), driven by a BullMQ job scheduler.
+model AuditSchedule {
+  id             String            @id @default(uuid(7)) @db.Uuid
+  organizationId String            @map("organization_id") @db.Uuid
+  projectId      String            @unique @map("project_id") @db.Uuid
+  frequency      ScheduleFrequency
+  /// 0 = Sunday … 6 = Saturday (weekly).
+  dayOfWeek      Int?              @map("day_of_week")
+  /// 1–28 (monthly), so every month has the day.
+  dayOfMonth     Int?              @map("day_of_month")
+  hourUtc        Int               @map("hour_utc")
+  modules        AuditModule[]
+  enabled        Boolean           @default(true)
+  lastRunAt      DateTime?         @map("last_run_at") @db.Timestamptz(3)
+  lastRunId      String?           @map("last_run_id") @db.Uuid
+  lastError      String?           @map("last_error")
+  createdById    String?           @map("created_by") @db.Uuid
+  createdAt      DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("audit_schedules")
+}
+
+/// Who gets emailed about a project's audits, and when (P6-05).
+model ProjectNotification {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  projectId      String   @unique @map("project_id") @db.Uuid
+  onCompletion   Boolean  @default(false) @map("on_completion")
+  onNewCritical  Boolean  @default(true) @map("on_new_critical")
+  /// Stored trimmed and lower-cased.
+  emails         String[]
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@map("project_notifications")
+}
+
+/// Token-based invitation to join an organization (P6-07); only the token hash is stored.
+model Invitation {
+  id             String     @id @default(uuid(7)) @db.Uuid
+  organizationId String     @map("organization_id") @db.Uuid
+  /// Stored trimmed and lower-cased.
+  email          String
+  role           MemberRole
+  tokenHash      String     @unique @map("token_hash")
+  invitedById    String?    @map("invited_by") @db.Uuid
+  expiresAt      DateTime   @map("expires_at") @db.Timestamptz(3)
+  acceptedAt     DateTime?  @map("accepted_at") @db.Timestamptz(3)
+  revokedAt      DateTime?  @map("revoked_at") @db.Timestamptz(3)
+  createdAt      DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@map("invitations")
+}
+
+enum EmailStatus {
+  SENT
+  FAILED
+}
+
+/// Every email the platform sent or tried to send (notifications, invitations).
+model EmailMessage {
+  id                String      @id @default(uuid(7)) @db.Uuid
+  organizationId    String?     @map("organization_id") @db.Uuid
+  kind              String
+  to                String[]
+  subject           String
+  status            EmailStatus
+  providerMessageId String?     @map("provider_message_id")
+  error             String?
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([organizationId, createdAt])
+  @@map("email_messages")
 }

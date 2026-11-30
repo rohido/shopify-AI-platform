@@ -3,6 +3,7 @@
 import type { ModuleResultsDto, UxResultDto } from '@qa/core';
 import { ChevronDownIcon } from 'lucide-react';
 import { useState } from 'react';
+import { ExportButton } from '@/components/common/export-button';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useUxResults } from '@/lib/api/ux';
@@ -71,7 +72,10 @@ export function UxDashboard({ results }: { results: ModuleResultsDto }) {
         </div>
       ) : null}
       <section className="space-y-2">
-        <h2 className="text-base font-medium">Shopping journey tests</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-medium">Shopping journey tests</h2>
+          <ExportButton path={`/test-runs/${results.testRunId}/ux-results/export`} />
+        </div>
         <p className="text-sm text-muted-foreground">
           Each test checks the business outcome (cart contents, checkout redirect), not just that a
           click worked. No customer data is submitted and checkout stops before payment.

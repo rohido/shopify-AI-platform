@@ -4,6 +4,7 @@ import { PAGE_STATUS_FILTERS, PAGE_TYPES, type PageType } from '@qa/core';
 import { ChevronLeftIcon, ChevronRightIcon, FileSearchIcon, SearchIcon } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { useDeferredValue, useState } from 'react';
+import { ExportButton } from '@/components/common/export-button';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { PageDetailSheet } from '@/components/pages/page-detail-sheet';
 import { Badge } from '@/components/ui/badge';
@@ -117,6 +118,9 @@ export default function ProjectPagesPage() {
             ))}
           </SelectContent>
         </Select>
+        <div className="sm:ml-auto">
+          <ExportButton path={`/projects/${projectId}/pages/export`} />
+        </div>
       </div>
 
       {pages.isPending ? (

@@ -4,6 +4,7 @@ import {
   type AuditModule,
   isTerminalRunStatus,
   type ModuleResultsDto,
+  type RunComparisonDto,
   type RunResultsDto,
   type TestRunStatus,
 } from '@qa/core';
@@ -33,5 +34,18 @@ export function useModuleResults(runId: string, module: AuditModule) {
     queryKey: queryKeys.moduleResults(orgId, runId, module),
     queryFn: ({ signal }) =>
       api<ModuleResultsDto>(`/test-runs/${runId}/results/${module}`, { orgId, signal }),
+  });
+}
+
+/** This audit against the previous finished one, or against `against` (P6-01). */
+export function useComparison(runId: string, against: string | null) {
+  const { orgId } = useActiveOrg();
+  return useQuery({
+    queryKey: ['org', orgId, 'run', runId, 'comparison', against],
+    queryFn: ({ signal }) =>
+      api<RunComparisonDto>(
+        `/test-runs/${runId}/results/comparison${against ? `?against=${against}` : ''}`,
+        { orgId, signal },
+      ),
   });
 }

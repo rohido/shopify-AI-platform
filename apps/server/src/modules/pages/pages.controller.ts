@@ -1,4 +1,4 @@
-import { Controller, Get, Module, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Module, Param, Query, StreamableFile, UseGuards } from '@nestjs/common';
 import {
   idParamSchema,
   type ListPagesQuery,
@@ -7,6 +7,7 @@ import {
   type PageSummaryDto,
   type Paginated,
 } from '@qa/core';
+import { csvFile } from '../../common/http/csv.js';
 import { CurrentOrg, type OrgContext } from '../../common/http/request-context.js';
 import { OrgGuard } from '../organizations/org.guard.js';
 import { OrganizationsModule } from '../organizations/organizations.module.js';
@@ -24,6 +25,30 @@ export class PagesController {
     @Query({ schema: listPagesQuerySchema }) query: ListPagesQuery,
   ): Promise<Paginated<PageSummaryDto>> {
     return this.pages.list(org.organizationId, projectId, query);
+  }
+
+  @Get('export')
+  async export(
+    @CurrentOrg() org: OrgContext,
+    @Param('projectId', { schema: idParamSchema }) projectId: string,
+  ): Promise<StreamableFile> {
+    return csvFile(
+      'pages.csv',
+      [
+        'url',
+        'final_url',
+        'page_type',
+        'http_status',
+        'depth',
+        'indexable',
+        'in_sitemap',
+        'title',
+        'response_time_ms',
+        'error',
+        'last_crawled_at',
+      ],
+      await this.pages.exportRows(org.organizationId, projectId),
+    );
   }
 
   @Get(':pageId')

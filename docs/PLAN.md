@@ -11,13 +11,13 @@
 
 ## Now
 
-|                     |                                                                                                            |
-| ------------------- | ---------------------------------------------------------------------------------------------------------- |
-| **Current phase**   | Phase 6 — Reports, history, schedules, notifications                                                       |
-| **Status**          | ⬜ Not started (Phases 0–5 ✅; acceptance items P1-14, P3-11, P4-11, P5-10 wait for a dev/benchmark store) |
-| **Next action**     | P6-01 (read the Phase 6 section first)                                                                     |
-| **Last updated**    | 2026-11-30                                                                                                 |
-| **Blocked on user** | Shopify Partner account + dev stores, and benchmark store access, for the acceptance items only.           |
+|                     |                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------ |
+| **Current phase**   | Phase 6 — Reports, history, schedules, notifications                                             |
+| **Status**          | 🟡 In progress — P6-01 comparison, P6-04 CSV exports, P6-08 rule settings (done in P4-01)        |
+| **Next action**     | P6-02/P6-03 reports + PDF → P6-06 share links → P6-05 schedules + email → P6-07 invitations      |
+| **Last updated**    | 2026-11-30                                                                                       |
+| **Blocked on user** | Shopify Partner account + dev stores, and benchmark store access, for the acceptance items only. |
 
 ## Phase status
 
@@ -31,7 +31,7 @@ Legend: ⬜ not started · 🟡 in progress · ✅ done · ⏸ blocked
 | 3   | Shopify integration & store data sync                                                 | Platform | ✅     |
 | 4   | Content & Store Data Basic (products, inventory, tax, collections, blogs, media)      | Basic    | ✅     |
 | 5   | Browser engine + UI Basic + UX Basic                                                  | Basic    | ✅     |
-| 6   | Reports, history, schedules, notifications                                            | Basic    | ⬜     |
+| 6   | Reports, history, schedules, notifications                                            | Basic    | 🟡     |
 | 7   | SEO Advanced + Performance (structured data, Shopify SEO, CWV)                        | Advanced | ⬜     |
 | 8   | Content Advanced — storefront↔admin reconciliation, content graph, media intelligence | Advanced | ⬜     |
 | 9   | UX Advanced — full ecommerce journeys, accessibility                                  | Advanced | ⬜     |
@@ -335,14 +335,14 @@ is decided from cart state; 15 sampled pages × 3 viewports finish in < 6 min on
 
 ### Deliverables
 
-- [ ] P6-01 Historical comparison: new / fixed / reopened / unchanged issues, score deltas, product & collection count changes, inventory changes between sync snapshots
+- [x] P6-01 Historical comparison: new / fixed / reopened / unchanged issues, score deltas, product & collection count changes, inventory changes between sync snapshots
 - [ ] P6-02 Executive report (store overview, audit date, scores, critical/high findings, top recommendations ranked by impact, comparison with previous audit) + five module reports
 - [ ] P6-03 PDF export via the browser engine printing a server-rendered report page (no extra PDF library)
-- [ ] P6-04 CSV exports for every table (streamed)
+- [x] P6-04 CSV exports for every table (streamed)
 - [ ] P6-05 Scheduled audits (weekly/monthly per project, BullMQ job schedulers) + email notifications (AWS SES) on completion and on new critical issues
 - [ ] P6-06 Read-only share links (signed, expiring, revocable)
 - [ ] P6-07 Email invitations to organizations (token-based)
-- [ ] P6-08 Rule settings per project: catalogue of every rule (from `ruleCatalog()`), enable/disable, severity, thresholds (rule option schemas), with write-time validation of `configuration.rules` against each rule's schema
+- [x] P6-08 Rule settings per project: catalogue of every rule (from `ruleCatalog()`), enable/disable, severity, thresholds (rule option schemas), with write-time validation of `configuration.rules` against each rule's schema
 
 ### UI — what to check
 
@@ -429,6 +429,7 @@ fixtures; scheduled audit runs unattended and emails the summary.
 
 Newest first. One line per meaningful step: date · phase/item · what changed · verification.
 
+- 2026-11-30 · **P6-01, P6-04, P6-08** · Comparison of any two audits of a project (score deltas, issues new / fixed / reopened / unchanged across intermediate audits via occurrences + status history, severity counts, store snapshot changes from content facts) with a Compare page; streamed CSV exports for pages, audits, module checks, UI captures and UX tests (issues and store data already existed) and export buttons on every table; P6-08 was delivered as P4-01. Verified: history integration test (three audits, pairwise and skip-one comparisons), exports, `pnpm check` green.
 - 2026-11-30 · **Phase 5 complete** (P5-10 benchmark-store acceptance pending) · Next: Phase 6 · D-029. P5-09: web E2E smoke suite (`pnpm --filter @qa/web e2e`) against the live stack — register → project → audit with live completion, viewer can't start audits, 390 px without overflow on dashboard/project/audit/issues, dark mode — 3/3 passed. Performance on the local fixture: UI audit 10 pages × 3 viewports in 13 s, UX journey (9 tests) in 13 s on one worker.
 - 2026-11-30 · **P5-06…P5-08** · UX Basic: nine journey tests with the PRD §4.7 result model (console errors, failed requests, header/footer links resolve, mobile menu opens, search finds a real product, add to cart verified via `/cart.js` count + variant, cart page lists the line, checkout reached then stopped, empty-cart state); `ux_test_results` table + screenshots; one UX rule per test (add-to-cart/checkout CRITICAL; errored runs INFO, skipped not applicable); UX dashboard with expected vs actual and evidence. Safety: POSTs only to cart endpoints, checkout/payment hosts blocked, carts cleared through the guarded fetcher, isolated contexts, one test at a time. **Security fix:** redirects are now followed inside the request guard hop by hop (Chromium followed fulfilled 3xx responses itself, bypassing the allow-list/SSRF checks). Verified: browser tests (journey passes; faults where clicks succeed but outcomes fail are caught), server integration test (9/9 pass; faults → CRITICAL add-to-cart + HIGH mobile-menu issues), `pnpm check` green.
 - 2026-11-30 · **P5-05** · Visual regression: first capture of a page × viewport becomes its baseline (`visual_baselines`); later captures are compared WebP-to-WebP with pixelmatch (masks + AA tolerance), the changed share and a diff image are stored, `ui.visual.changed` flags changes over a configurable tolerance (default 1%); members accept a capture as the new baseline (audit-logged) and the next audit verifies the issue. UI: Current/Baseline/Diff toggle and Δ badges in the gallery, visual-diff evidence in the issue drawer. Verified: integration test (baseline → identical = 0% → theme change flagged with diff → accept → VERIFIED only for the accepted page); live demo boxes aligned (CSS-px sizing fix, live scroll offsets).

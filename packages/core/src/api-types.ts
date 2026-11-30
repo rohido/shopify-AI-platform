@@ -12,8 +12,11 @@ import type {
   ProductStatus,
   ProjectEnvironment,
   ProjectStatus,
+  ReportScope,
+  ReportStatus,
   RuleExecutionStatus,
   RuleScope,
+  ScheduleFrequency,
   Severity,
   StoreConnectionMode,
   StoreConnectionStatus,
@@ -601,4 +604,110 @@ export interface UxResultDto {
   durationMs: number;
   hasScreenshot: boolean;
   details: string[];
+}
+
+// ---------- comparison, reports, sharing, schedules, invitations (Phase 6) ----------
+
+export interface ComparisonIssueDto {
+  id: string;
+  ruleId: string;
+  module: AuditModule;
+  severity: Severity;
+  title: string;
+  pageUrl: string | null;
+}
+
+/** Two audits of one project side by side (P6-01). */
+export interface RunComparisonDto {
+  current: { id: string; createdAt: string; overallScore: number | null };
+  previous: { id: string; createdAt: string; overallScore: number | null } | null;
+  scores: {
+    module: AuditModule;
+    current: number | null;
+    previous: number | null;
+    delta: number | null;
+  }[];
+  issues: {
+    new: number;
+    fixed: number;
+    reopened: number;
+    unchanged: number;
+    /** Actionable issues (no INFO) by severity in each audit. */
+    bySeverity: { current: SeverityCounts; previous: SeverityCounts | null };
+  };
+  /** Most severe new / fixed issues (up to 20 each). */
+  newIssues: ComparisonIssueDto[];
+  fixedIssues: ComparisonIssueDto[];
+  store: {
+    products: { current: number | null; previous: number | null };
+    variants: { current: number | null; previous: number | null };
+    collections: { current: number | null; previous: number | null };
+    articles: { current: number | null; previous: number | null };
+    /** Available units per location (from the inventory audit facts). */
+    inventory: { location: string; current: number | null; previous: number | null }[];
+  } | null;
+}
+
+export interface ReportDto {
+  id: string;
+  testRunId: string;
+  scope: ReportScope;
+  status: ReportStatus;
+  sizeBytes: number | null;
+  error: string | null;
+  createdAt: string;
+  completedAt: string | null;
+}
+
+export interface ShareLinkDto {
+  id: string;
+  testRunId: string;
+  scope: ReportScope;
+  expiresAt: string;
+  revokedAt: string | null;
+  viewCount: number;
+  lastViewedAt: string | null;
+  createdAt: string;
+  active: boolean;
+}
+
+/** Returned once, when a link is created: the token never comes back. */
+export interface CreatedShareLinkDto extends ShareLinkDto {
+  url: string;
+}
+
+export interface AuditScheduleDto {
+  frequency: ScheduleFrequency;
+  dayOfWeek: number | null;
+  dayOfMonth: number | null;
+  hourUtc: number;
+  modules: AuditModule[];
+  enabled: boolean;
+  nextRunAt: string | null;
+  lastRunAt: string | null;
+  lastRunId: string | null;
+  lastError: string | null;
+}
+
+export interface NotificationSettingsDto {
+  onCompletion: boolean;
+  onNewCritical: boolean;
+  emails: string[];
+}
+
+export interface InvitationDto {
+  id: string;
+  email: string;
+  role: MemberRole;
+  expiresAt: string;
+  createdAt: string;
+  invitedBy: string | null;
+}
+
+/** What an invitee sees before accepting. */
+export interface InvitationPreviewDto {
+  organizationName: string;
+  email: string;
+  role: MemberRole;
+  expired: boolean;
 }

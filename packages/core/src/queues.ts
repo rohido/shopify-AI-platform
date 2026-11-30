@@ -19,6 +19,10 @@ export const QUEUES = {
   figmaSync: 'figma-sync',
   aiAnalysis: 'ai-analysis',
   reportGeneration: 'report-generation',
+  /** Fires scheduled audits (BullMQ job schedulers, P6-05). */
+  schedules: 'schedules',
+  /** Audit emails: completion summaries and new critical issues (P6-05). */
+  notifications: 'notifications',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];
@@ -106,3 +110,12 @@ export type OutboxEventType = (typeof OUTBOX_EVENTS)[keyof typeof OUTBOX_EVENTS]
 export function runProgressChannel(testRunId: string): string {
   return `qa:run-progress:${testRunId}`;
 }
+
+export const reportJobPayloadSchema = z.object({ reportId: z.uuid() });
+export type ReportJobPayload = z.infer<typeof reportJobPayloadSchema>;
+
+export const scheduleJobPayloadSchema = z.object({ projectId: z.uuid() });
+export type ScheduleJobPayload = z.infer<typeof scheduleJobPayloadSchema>;
+
+export const notificationJobPayloadSchema = z.object({ testRunId: z.uuid() });
+export type NotificationJobPayload = z.infer<typeof notificationJobPayloadSchema>;

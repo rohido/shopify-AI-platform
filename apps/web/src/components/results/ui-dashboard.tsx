@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { ExportButton } from '@/components/common/export-button';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { SeverityBadge } from '@/components/issues/issue-badges';
 import { Badge } from '@/components/ui/badge';
@@ -304,7 +305,10 @@ export function UiDashboard({ results }: { results: ModuleResultsDto }) {
         </div>
       ) : null}
       <section className="space-y-3">
-        <h2 className="text-base font-medium">Pages × viewports</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-base font-medium">Pages × viewports</h2>
+          <ExportButton path={`/test-runs/${results.testRunId}/ui-captures/export`} />
+        </div>
         {captures.isPending ? (
           <LoadingRows rows={4} />
         ) : captures.isError ? (

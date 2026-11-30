@@ -4,6 +4,7 @@ import type { AuditModule, SeoFacts } from '@qa/core';
 import { ArrowLeftIcon } from 'lucide-react';
 import Link from 'next/link';
 import { notFound, useParams } from 'next/navigation';
+import { ExportButton } from '@/components/common/export-button';
 import { PageHeader } from '@/components/common/page-header';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { ModuleStateBadge, ScoreValue } from '@/components/issues/issue-badges';
@@ -99,6 +100,14 @@ function ModuleResults({ runId, module }: { runId: string; module: AuditModule }
       </div>
       {seo ? <SeoFactsView facts={seo} /> : null}
       {security ? <SecurityFactsView facts={security} /> : null}
+      {executions.length > 0 ? (
+        <div className="flex justify-end">
+          <ExportButton
+            path={`/test-runs/${runId}/results/${module}/export`}
+            label="Export checks"
+          />
+        </div>
+      ) : null}
       {executions.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           {card.message ?? 'No checks ran for this module.'}

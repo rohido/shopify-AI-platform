@@ -8,6 +8,7 @@ import {
   Post,
   Query,
   Sse,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -39,6 +40,7 @@ import {
   takeWhile,
 } from 'rxjs';
 import { AppError } from '../../common/errors/app-error.js';
+import { csvFile } from '../../common/http/csv.js';
 import {
   type AuthContext,
   CurrentAuth,
@@ -79,6 +81,32 @@ export class TestRunsController {
     @Query({ schema: paginationQuerySchema }) query: PaginationQuery,
   ): Promise<Paginated<TestRunDto>> {
     return this.testRuns.list(org.organizationId, { ...query, projectId });
+  }
+
+  @Get('projects/:projectId/test-runs/export')
+  async export(
+    @CurrentOrg() org: OrgContext,
+    @Param('projectId', { schema: idParamSchema }) projectId: string,
+  ): Promise<StreamableFile> {
+    return csvFile(
+      'audits.csv',
+      [
+        'audit_id',
+        'created_at',
+        'status',
+        'modules',
+        'overall_score',
+        'seo_score',
+        'security_score',
+        'content_score',
+        'ui_score',
+        'ux_score',
+        'started_at',
+        'completed_at',
+        'triggered_by',
+      ],
+      await this.testRuns.exportRows(org.organizationId, projectId),
+    );
   }
 
   @Get('test-runs')

@@ -10,6 +10,8 @@ import {
   PRODUCT_STATUSES,
   PROJECT_ENVIRONMENTS,
   PROJECT_STATUSES,
+  REPORT_SCOPES,
+  SCHEDULE_FREQUENCIES,
   SEVERITIES,
 } from './enums.js';
 import { normalizeWebsiteUrl, WebsiteUrlError } from './url.js';
@@ -337,3 +339,57 @@ export const STORE_EXPORT_KINDS = [
 ] as const;
 export type StoreExportKind = (typeof STORE_EXPORT_KINDS)[number];
 export const storeExportKindSchema = z.enum(STORE_EXPORT_KINDS);
+
+// ---------- reports, sharing, schedules, notifications, invitations (Phase 6) ----------
+
+export const createReportSchema = z.object({ scope: z.enum(REPORT_SCOPES).default('EXECUTIVE') });
+export type CreateReportInput = z.infer<typeof createReportSchema>;
+
+export const reportScopeQuerySchema = z.object({
+  scope: z.enum(REPORT_SCOPES).default('EXECUTIVE'),
+});
+export type ReportScopeQuery = z.infer<typeof reportScopeQuerySchema>;
+
+export const createShareLinkSchema = z.object({
+  scope: z.enum(REPORT_SCOPES).default('EXECUTIVE'),
+  expiresInDays: z.number().int().min(1).max(90).default(14),
+});
+export type CreateShareLinkInput = z.infer<typeof createShareLinkSchema>;
+
+/** Share and invitation tokens: 32 random bytes, base64url. */
+export const tokenParamSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/, 'Invalid link');
+
+export const comparisonQuerySchema = z.object({ against: z.uuid().optional() });
+export type ComparisonQuery = z.infer<typeof comparisonQuerySchema>;
+
+export const auditScheduleSchema = z
+  .object({
+    frequency: z.enum(SCHEDULE_FREQUENCIES),
+    dayOfWeek: z.number().int().min(0).max(6).nullable().default(null),
+    dayOfMonth: z.number().int().min(1).max(28).nullable().default(null),
+    hourUtc: z.number().int().min(0).max(23),
+    modules: z.array(z.enum(AUDIT_MODULES)).min(1),
+    enabled: z.boolean().default(true),
+  })
+  .refine(
+    (value) =>
+      value.frequency === 'WEEKLY' ? value.dayOfWeek !== null : value.dayOfMonth !== null,
+    {
+      message: 'Pick the day the audit runs',
+      path: ['frequency'],
+    },
+  );
+export type AuditScheduleInput = z.infer<typeof auditScheduleSchema>;
+
+export const notificationSettingsSchema = z.object({
+  onCompletion: z.boolean(),
+  onNewCritical: z.boolean(),
+  emails: z.array(emailSchema).max(20),
+});
+export type NotificationSettingsInput = z.infer<typeof notificationSettingsSchema>;
+
+export const createInvitationSchema = z.object({
+  email: emailSchema,
+  role: z.enum(MEMBER_ROLES).exclude(['OWNER']),
+});
+export type CreateInvitationInput = z.infer<typeof createInvitationSchema>;
