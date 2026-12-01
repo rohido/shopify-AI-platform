@@ -11,6 +11,7 @@ import {
 import { CrawlInputLoader } from './crawl-input.loader.js';
 import { ImageProbeService } from './image-probe.service.js';
 import { IssueRecorder } from './issue-recorder.service.js';
+import { PlatformDomainProbe } from './platform-domain.probe.js';
 import { RuleAuditService } from './rule-audit.service.js';
 import { SecretScannerService } from './secret-scanner.service.js';
 import { SecurityAuditHandler } from './security-audit.handler.js';
@@ -26,6 +27,7 @@ import { TransportProbeService } from './transport-probe.service.js';
     CrawlInputLoader,
     StoreInputLoader,
     StoreOfferLoader,
+    PlatformDomainProbe,
     IssueRecorder,
     RuleAuditService,
     SecretScannerService,

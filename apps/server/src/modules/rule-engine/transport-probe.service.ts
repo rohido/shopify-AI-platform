@@ -9,7 +9,7 @@ import {
 
 const PROBE_TIMEOUT_MS = 10_000;
 
-type HttpRedirectFacts = NonNullable<CrawlAuditInput['transport']>['httpRedirect'];
+type HttpRedirectFacts = NonNullable<NonNullable<CrawlAuditInput['transport']>['httpRedirect']>;
 
 /**
  * Passive transport checks (PRD §7.2 A): what any browser sees when it connects — the TLS
@@ -24,7 +24,10 @@ export class TransportProbeService {
 
   async probe(origin: string): Promise<NonNullable<CrawlAuditInput['transport']>> {
     const { hostname, host } = new URL(origin);
-    const [https, httpRedirect] = await Promise.all([this.tls(hostname), this.http(host)]);
+    const [https, httpRedirect] = await Promise.all([
+      this.tls(hostname),
+      this.redirectOf(`http://${host}/`),
+    ]);
     return { https, httpRedirect };
   }
 
@@ -40,8 +43,8 @@ export class TransportProbeService {
     };
   }
 
-  /** One request to `http://host/` without following redirects. */
-  private async http(host: string): Promise<HttpRedirectFacts> {
+  /** One request without following redirects: how `url` answers (status + Location). */
+  async redirectOf(url: string): Promise<HttpRedirectFacts> {
     const fetcher = createSafeFetcher({
       userAgent: this.config.crawlerUserAgent,
       timeoutMs: PROBE_TIMEOUT_MS,
@@ -49,7 +52,7 @@ export class TransportProbeService {
       ...this.network,
     });
     try {
-      const response = await fetcher.fetch(`http://${host}/`, {
+      const response = await fetcher.fetch(url, {
         followRedirects: false,
         readBody: false,
       });

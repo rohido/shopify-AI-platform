@@ -160,6 +160,16 @@ export interface SecretMatch {
   pageUrl: string;
 }
 
+/** One request to the platform's store domain (e.g. `store.myshopify.com`), redirects not followed. */
+export interface PlatformDomainFacts {
+  domain: string;
+  /** The URL that was requested. */
+  url: string;
+  status: number | null;
+  location: string | null;
+  error: string | null;
+}
+
 /** Admin catalogue facts for cross-checking product structured data (P7-01). */
 export interface StoreOfferIndex {
   /** Shop currency (ISO 4217): Admin prices are in this currency. */
@@ -211,6 +221,8 @@ export interface CrawlAuditInput {
   secrets: SecretMatch[];
   /** The store's catalogue from this audit's sync; null/absent without a connected store. */
   store?: StoreOfferIndex | null;
+  /** How the platform's own store domain answers (P7-02); null/absent when not probed. */
+  platformDomain?: PlatformDomainFacts | null;
   /** Evaluation time (ISO); injected so rules stay deterministic. */
   now: string;
 }

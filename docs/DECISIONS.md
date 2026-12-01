@@ -445,3 +445,22 @@ P3-01 re-check of D-005 against Shopify's current docs. What changed and what we
 - **Availability: definite contradictions only.** "In stock" for a tracked, no-overselling variant
   with nothing available, or "out of stock" for one that can always be bought. Stock that exists only
   at locations that can't ship may legitimately read "sold out", so that case is never flagged.
+
+### D-032 · Shopify URL patterns and hreflang (Phase 7) · 2026-11-30
+
+- **Shopify's own URL patterns are judged by their canonical, not by their existence.** Collection-
+  scoped product URLs, `?variant=` links and filtered views are normal in themes; they are only a
+  problem when they canonicalize to themselves (or, for page 2+, when pagination points to page 1
+  or is noindexed). Tag pages and `/collections/all` can be deliberate landing pages, so indexable
+  ones are a warning/recommendation, never a defect.
+- **The platform domain is probed only for connected stores.** The `*.myshopify.com` domain comes from
+  the store connection (never guessed from page scripts), so audits of unconnected sites and test
+  fixtures make no extra requests. One request through the SSRF guard, redirects not followed; a
+  permanent redirect to the audited site passes, content or a redirect elsewhere is a defect, a
+  temporary redirect a warning, and errors or password pages are not judged.
+- **hreflang codes are validated with the runtime's ICU data** (`Intl.DisplayNames`), not a copied
+  ISO table; the few codes ICU names but ISO 3166-1 doesn't assign (UK, EU, …) are rejected
+  explicitly. Return links and target health are only judged for alternates the crawl fetched.
+- **Limitation:** the crawl frontier de-duplicates `?variant=` URLs with their product URL, so a
+  variant URL is fetched only when it is the first one seen for that product; variant canonicals
+  are checked whenever such a URL was crawled.

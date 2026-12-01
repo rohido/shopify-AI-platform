@@ -12,7 +12,9 @@ import * as uxRules from '../ux/rules.js';
 import type { UxAuditInput } from '../ux/types.js';
 import * as securityContent from './security/content-rules.js';
 import * as securityTransport from './security/transport-rules.js';
+import * as seoHreflang from './seo/hreflang-rules.js';
 import * as seoPage from './seo/page-rules.js';
+import * as seoShopify from './seo/shopify-rules.js';
 import * as seoSite from './seo/site-rules.js';
 import * as seoStructured from './seo/structured-data-rules.js';
 
@@ -26,6 +28,8 @@ export const SEO_RULES: readonly Rule<CrawlAuditInput>[] = [
   ...rulesIn<CrawlAuditInput>(seoPage),
   ...rulesIn<CrawlAuditInput>(seoSite),
   ...rulesIn<CrawlAuditInput>(seoStructured),
+  ...rulesIn<CrawlAuditInput>(seoShopify),
+  ...rulesIn<CrawlAuditInput>(seoHreflang),
 ];
 export const SECURITY_RULES: readonly Rule<CrawlAuditInput>[] = [
   ...rulesIn<CrawlAuditInput>(securityTransport),

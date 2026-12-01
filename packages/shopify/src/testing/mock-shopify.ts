@@ -359,6 +359,8 @@ export interface MockShopifyOptions {
   catalog?: MockCatalog;
   grantedScopes?: readonly string[];
   port?: number;
+  /** Response of `GET /` on the shop domain (the storefront); without it the path is a 404. */
+  storefront?: { status: number; location?: string };
 }
 
 export interface MockShopify {
@@ -643,6 +645,16 @@ export async function startMockShopify(options: MockShopifyOptions): Promise<Moc
           }
         }
         res.end();
+        return;
+      }
+      if (req.method === 'GET' && path === '/' && options.storefront) {
+        // How the store's own myshopify.com domain answers a visitor (redirect or content).
+        requests.push({ method: 'GET', path, kind: 'storefront' });
+        res.writeHead(options.storefront.status, {
+          'content-type': 'text/html; charset=utf-8',
+          ...(options.storefront.location ? { location: options.storefront.location } : {}),
+        });
+        res.end('<!doctype html><title>Storefront</title>');
         return;
       }
       send(res, 404, { error: 'not found' });

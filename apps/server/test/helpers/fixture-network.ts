@@ -1,5 +1,5 @@
 import { type FixtureStore, startFixtureStore } from '@qa/crawler/testing';
-import { type MockShopify, startMockShopify } from '@qa/shopify/testing';
+import { type MockShopify, type MockShopifyOptions, startMockShopify } from '@qa/shopify/testing';
 import {
   CRAWLER_NETWORK_OPTIONS,
   type CrawlerNetworkOptions,
@@ -28,7 +28,7 @@ export async function startFixtureSite(
 /** A mock Shopify store reachable as `https?://<shop>` through the same guarded transport. */
 export async function startShopifyMock(
   shop: string,
-  options: { legacyTokens?: string[] } = {},
+  options: Omit<MockShopifyOptions, 'shop'> = {},
 ): Promise<{ mock: MockShopify; overrides: ProviderOverrides }> {
   const mock = await startMockShopify({ shop, ...options });
   const network: CrawlerNetworkOptions = {
