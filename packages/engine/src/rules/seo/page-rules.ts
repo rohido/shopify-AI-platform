@@ -379,7 +379,8 @@ export const canonicalNoindexConflict = pageRule({
   title: 'Page is noindex but canonicalizes elsewhere',
   description: 'Combining noindex with a canonical to another URL sends contradictory signals.',
   recommendation: 'Use either a canonical to the preferred URL or noindex — not both.',
-  appliesTo: hasNoindex,
+  // Search, cart and account pages are meant to stay out of the index whatever they canonicalize to.
+  appliesTo: (page) => hasNoindex(page) && isContentPage(page),
   check: (page) => {
     const canonical = canonicalOf(page);
     return canonical && !sameUrl(canonical, documentUrl(page))

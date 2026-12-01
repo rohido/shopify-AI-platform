@@ -129,3 +129,47 @@ describe('content facts (P7-03)', () => {
     expect(seoFacts(input(), 0).content).toBeUndefined();
   });
 });
+
+describe('near-duplicate clusters (P7-03)', () => {
+  // A–B 10 bits, B–C 12, A–C 14: a chain within the default 12, not one cluster.
+  const FP_A = '0000000000000000';
+  const FP_B = '000003ff00000000';
+  const FP_C = '0003fff000000000';
+
+  it('do not chain similar-to-similar pages into one cluster', () => {
+    // Own text only: three pages are too few to infer template boilerplate.
+    const bare = (path: string, sim: string) =>
+      page(path, { pageType: 'PRODUCT' }, { contentBlocks: [block(path, sim, 60)] });
+    const a = bare('/products/a', FP_A);
+    const b = bare('/products/b', FP_B);
+    const c = bare('/products/c', FP_C);
+    const texts = C_texts([a, b, c]);
+    const distance = (x: number, y: number) =>
+      hamming(texts[x]?.simhash ?? [0, 0], texts[y]?.simhash ?? [0, 0]);
+    expect(distance(0, 1)).toBeLessThanOrEqual(12);
+    expect(distance(0, 2)).toBeGreaterThan(12);
+    const findings = run(C.nearDuplicateContent, input({ pages: [a, b, c] })).findings;
+    // Closest pair first: {a, b} forms; c is within reach of b but not of a, so it stays out.
+    expect(findings).toHaveLength(1);
+    expect((findings[0]?.evidence[0] as { items?: string[] } | undefined)?.items).toEqual([
+      expect.stringContaining('/products/a'),
+      expect.stringContaining('/products/b'),
+    ]);
+  });
+
+  it('compare pages of the same template only', () => {
+    const listing = page(
+      '/collections/linen',
+      { pageType: 'COLLECTION' },
+      { contentBlocks: [block('f1', FP_A, 60)] },
+    );
+    const item = page(
+      '/products/linen',
+      { pageType: 'PRODUCT' },
+      { contentBlocks: [block('f2', FP_B, 60)] },
+    );
+    expect(run(C.nearDuplicateContent, input({ pages: [listing, item] })).findings).toEqual([]);
+  });
+});
+
+const C_texts = (pages: ReturnType<typeof page>[]) => C.pageTexts(input({ pages }));

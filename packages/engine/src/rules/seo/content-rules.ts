@@ -192,49 +192,53 @@ export const nearDuplicateContent = defineRule<CrawlAuditInput, { maxDistance: n
   }),
   evaluate(input, { maxDistance }) {
     const texts = comparable(input);
-    const parent = texts.map((_, index) => index);
-    const root = (index: number): number => {
-      let current = index;
-      while (parent[current] !== current) {
-        current = parent[current] ?? current;
-      }
-      return current;
-    };
-    // Every pair: a few thousand pages are a few million popcounts, well under a second.
-    const linked: { a: string; b: string; distance: number }[] = [];
+    // Pairs within the distance, same template only: a product and a collection listing it are not
+    // duplicates of each other.
+    const linked: { a: number; b: number; distance: number }[] = [];
     for (let i = 0; i < texts.length; i += 1) {
       for (let j = i + 1; j < texts.length; j += 1) {
         const a = texts[i];
         const b = texts[j];
-        if (!a || !b || a.textKey === b.textKey) {
+        if (!a || !b || a.pageType !== b.pageType || a.textKey === b.textKey) {
           continue;
         }
         const distance = hamming(a.simhash, b.simhash);
         if (distance <= maxDistance) {
-          linked.push({ a: a.url, b: b.url, distance });
-          parent[root(j)] = root(i);
+          linked.push({ a: i, b: j, distance });
         }
       }
     }
-    const clusters = [
-      ...groupBy(
-        texts.map((_, index) => index),
-        (index) => String(root(index)),
-      ),
-    ]
-      .map(([, members]) =>
-        members.map((index) => texts[index]).filter((text) => text !== undefined),
-      )
-      .filter((members) => new Set(members.map((text) => text.textKey)).size > 1);
+    // Complete linkage, closest pairs first: a cluster grows only when every member stays within
+    // the distance of every other, so similar-to-similar chains don't snowball into one cluster.
+    linked.sort((x, y) => x.distance - y.distance);
+    const clusterOf = texts.map((_, index) => [index]);
+    const close = (x: number, y: number): boolean => {
+      const a = texts[x];
+      const b = texts[y];
+      return !!a && !!b && hamming(a.simhash, b.simhash) <= maxDistance;
+    };
+    for (const pair of linked) {
+      const left = clusterOf[pair.a] ?? [];
+      const right = clusterOf[pair.b] ?? [];
+      if (left === right || !left.every((x) => right.every((y) => close(x, y)))) {
+        continue;
+      }
+      const merged = [...left, ...right];
+      for (const index of merged) {
+        clusterOf[index] = merged;
+      }
+    }
+    const clusters = [...new Set(clusterOf)]
+      .filter((members) => members.length > 1)
+      .map((members) => members.map((index) => texts[index]).filter((text) => text !== undefined));
     const findings: Finding[] = clusters.map((members) => {
       const urls = members.map((text) => text.url).sort();
-      const inCluster = new Set(urls);
-      // The least similar linked pair: every page is at least this close to another one.
+      // The least similar pair in the cluster: every member is at least this close to all others.
       const farthest = Math.max(
         0,
-        ...linked
-          .filter((pair) => inCluster.has(pair.a) && inCluster.has(pair.b))
-          .map((pair) => pair.distance),
+        ...members.flatMap((a, i) =>
+          members.slice(i + 1).map((b) => hamming(a.simhash, b.simhash)),
+        ),
       );
       return {
         entityKey: `near-duplicate:${shortHash(urls[0] ?? '')}`,
@@ -254,9 +258,10 @@ export const nearDuplicateContent = defineRule<CrawlAuditInput, { maxDistance: n
 
 const thinOptions = z.object({
   productMinWords: z.number().int().min(0).max(5000).default(50),
-  pageMinWords: z.number().int().min(0).max(5000).default(100),
+  /** Off by default: contact, brand and tool pages are short on purpose. */
+  pageMinWords: z.number().int().min(0).max(5000).default(0),
   articleMinWords: z.number().int().min(0).max(5000).default(150),
-  /** Collections often carry no copy on purpose; 0 turns the check off. */
+  /** Collections often carry no copy on purpose; 0 turns a template's check off. */
   collectionMinWords: z.number().int().min(0).max(5000).default(0),
 });
 type ThinOptions = z.infer<typeof thinOptions>;
