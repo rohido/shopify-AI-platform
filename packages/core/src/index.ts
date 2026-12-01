@@ -4,6 +4,7 @@ export * from './enums.js';
 export * from './errors.js';
 export * from './evidence.js';
 export * from './job-results.js';
+export * from './performance.js';
 export * from './queues.js';
 export * from './schemas.js';
 export * from './store-models.js';

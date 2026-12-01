@@ -3,6 +3,8 @@ export * from './content/helpers.js';
 export { type ImageRef, storeImages } from './content/rules/media-rules.js';
 export * from './content/types.js';
 export * from './facts.js';
+export * from './performance/sampling.js';
+export * from './performance/types.js';
 export * from './rules/helpers.js';
 export * from './rules/index.js';
 export * from './runner.js';

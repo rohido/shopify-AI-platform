@@ -7,6 +7,8 @@ export const QUEUES = {
   discovery: 'discovery',
   shopifySync: 'shopify-sync',
   seoAudit: 'seo-audit',
+  /** Page performance via PageSpeed Insights and CrUX (P7-04). */
+  performanceAudit: 'performance-audit',
   uiAudit: 'ui-audit',
   uxAudit: 'ux-audit',
   productAudit: 'product-audit',
@@ -42,7 +44,10 @@ export interface ModuleJobSpec {
  * they run in parallel and fail independently (partial completion).
  */
 export const MODULE_JOBS: Record<AuditModule, readonly ModuleJobSpec[]> = {
-  SEO: [{ jobType: 'seo-audit', queue: QUEUES.seoAudit }],
+  SEO: [
+    { jobType: 'seo-audit', queue: QUEUES.seoAudit },
+    { jobType: 'performance-audit', queue: QUEUES.performanceAudit },
+  ],
   SECURITY: [{ jobType: 'security-audit', queue: QUEUES.securityAudit }],
   UI: [{ jobType: 'ui-audit', queue: QUEUES.uiAudit }],
   UX: [{ jobType: 'ux-audit', queue: QUEUES.uxAudit }],

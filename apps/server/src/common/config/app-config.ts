@@ -43,6 +43,11 @@ const envSchema = z.object({
   MAIL_FROM: z.string().min(3),
   MAIL_DIR: z.string().min(1).default('.data/mail'),
   SES_REGION: z.string().min(1).optional(),
+  /**
+   * Free Google Cloud API key with the PageSpeed Insights and Chrome UX Report APIs enabled
+   * (P7-04). Without it the performance job is skipped: keyless calls share an exhausted quota.
+   */
+  PAGESPEED_API_KEY: z.string().min(10).optional(),
 });
 
 export interface AppConfig {
@@ -67,6 +72,7 @@ export interface AppConfig {
   shopifyInsecureHttp: boolean;
   browserExecutablePath: string | null;
   mail: { driver: 'file' | 'ses'; from: string; dir: string; sesRegion: string | null };
+  pagespeedApiKey: string | null;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -150,6 +156,7 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       dir: env.MAIL_DIR,
       sesRegion: env.SES_REGION ?? null,
     },
+    pagespeedApiKey: env.PAGESPEED_API_KEY ?? null,
   };
 }
 

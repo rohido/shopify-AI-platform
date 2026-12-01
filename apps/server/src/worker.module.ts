@@ -21,6 +21,8 @@ import { NotificationsWorkerModule } from './modules/notifications/notifications
 import { OrchestratorHandler } from './modules/orchestrator/orchestrator.handler.js';
 import { OrchestratorModule } from './modules/orchestrator/orchestrator.module.js';
 import { OutboxDispatcher } from './modules/outbox/outbox-dispatcher.service.js';
+import { PerformanceModule } from './modules/performance/performance.module.js';
+import { PerformanceAuditHandler } from './modules/performance/performance-audit.handler.js';
 import { ReportHandler } from './modules/reports/report.handler.js';
 import { ReportsWorkerModule } from './modules/reports/reports-worker.module.js';
 import { CONTENT_AUDIT_HANDLERS } from './modules/rule-engine/content-audit.service.js';
@@ -56,6 +58,7 @@ export class WorkerModule {
         MailModule,
         NotificationsWorkerModule,
         SchedulesWorkerModule,
+        PerformanceModule,
       ],
       providers: [
         OutboxDispatcher,
@@ -75,6 +78,7 @@ export class WorkerModule {
             ReportHandler,
             NotificationHandler,
             ScheduleHandler,
+            PerformanceAuditHandler,
           ],
         },
       ],

@@ -82,15 +82,19 @@ describe('test runs', () => {
       return run.status === 'COMPLETED' ? run : undefined;
     });
     await site.store.close();
-    // Discovery crawls first; SEO + Security run their rule packs; CONTENT fans out into six
-    // sub-module jobs that skip without a connected store (internal linking arrives in Phase 8).
-    expect(finished.jobs).toHaveLength(9);
+    // Discovery crawls first; SEO runs its rule pack plus the performance job (skipped without a
+    // PageSpeed API key); Security runs; CONTENT fans out into six sub-module jobs that skip
+    // without a connected store (internal linking arrives in Phase 8).
+    expect(finished.jobs).toHaveLength(10);
     const discovery = finished.jobs.find((job) => job.jobType === 'discovery');
     expect(discovery).toMatchObject({ status: 'COMPLETED', module: null });
     expect(discovery?.result?.crawl).toMatchObject({ crawled: expect.any(Number) });
     const statusOf = (module: string) =>
       new Set(finished.jobs.filter((job) => job.module === module).map((job) => job.status));
-    expect(statusOf('SEO')).toEqual(new Set(['COMPLETED']));
+    expect(statusOf('SEO')).toEqual(new Set(['COMPLETED', 'SKIPPED']));
+    expect(finished.jobs.find((job) => job.jobType === 'performance-audit')?.result).toMatchObject({
+      reason: 'NO_API_KEY',
+    });
     expect(statusOf('SECURITY')).toEqual(new Set(['COMPLETED']));
     expect(statusOf('CONTENT')).toEqual(new Set(['SKIPPED']));
     const contentReasons = new Set(

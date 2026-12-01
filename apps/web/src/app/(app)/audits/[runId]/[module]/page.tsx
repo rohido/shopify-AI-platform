@@ -10,6 +10,7 @@ import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { ModuleStateBadge, ScoreValue } from '@/components/issues/issue-badges';
 import { ChecksByArea } from '@/components/results/checks-by-area';
 import { ContentDashboard } from '@/components/results/content-dashboard';
+import { PerformanceFactsView } from '@/components/results/performance-facts';
 import { SecurityFactsView } from '@/components/results/security-facts';
 import { UiDashboard } from '@/components/results/ui-dashboard';
 import { UxDashboard } from '@/components/results/ux-dashboard';
@@ -189,6 +190,7 @@ function ModuleResults({ runId, module }: { runId: string; module: AuditModule }
   const { card, executions, facts } = results.data;
   const seo = facts.find((item) => item.kind === 'SEO');
   const security = facts.find((item) => item.kind === 'SECURITY');
+  const performance = facts.find((item) => item.kind === 'PERFORMANCE');
   const summary = card.summary;
   return (
     <>
@@ -219,6 +221,7 @@ function ModuleResults({ runId, module }: { runId: string; module: AuditModule }
         <Stat label="High findings" value={summary?.findingsBySeverity.HIGH ?? '—'} />
       </div>
       {seo ? <SeoFactsView facts={seo} /> : null}
+      {performance ? <PerformanceFactsView facts={performance} /> : null}
       {security ? <SecurityFactsView facts={security} /> : null}
       {executions.length > 0 ? (
         <div className="flex justify-end">

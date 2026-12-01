@@ -489,3 +489,22 @@ P3-01 re-check of D-005 against Shopify's current docs. What changed and what we
   covering footer links is still reported.
 - **robots.txt-blocked URLs don’t use the page budget:** they cost no request; they are still recorded
   (up to the page cap) so reports show what was skipped.
+
+### D-034 · Performance via PageSpeed Insights and CrUX (Phase 7) · 2026-12-01
+
+- **Google measures, we judge.** Lab data comes from PageSpeed Insights (Lighthouse on Google’s
+  servers) and real-user data from the Chrome UX Report API (Google recommends it over the CrUX block
+  inside PSI, which it plans to drop). Google fetches the store, so performance adds no request from
+  our network to user-supplied URLs and needs no browser isolation.
+- **A free API key is required.** Keyless PSI calls share a global quota that was already exhausted
+  (HTTP 429) on our first call; one free Google Cloud key with both APIs enabled covers PSI (25k
+  queries/day) and CrUX (150 queries/minute). Without it the job is skipped with instructions — never
+  retried against the shared quota, and tests never reach the internet.
+- **Cheap sampling:** one page per key template (home, product, collection, article — the shallowest
+  crawled), mobile only, two Lighthouse runs at a time.
+- **Real users first.** Each metric is judged on the URL’s CrUX 75th percentile when Chrome has it, else
+  on the lab run; INP only exists for real users, TBT only in the lab. Google’s good/poor boundaries:
+  needs improvement is a MEDIUM warning, poor a HIGH defect. Opportunities are Lighthouse audits and
+  insights that did not pass with ≥ 300 ms or ≥ 100 KiB estimated savings.
+- **Not covered by PSI:** password-protected stores. A local Lighthouse fallback (P7-06) must not give
+  Chrome open network access — it needs pinned, pre-verified public IPs or an egress-isolated worker.

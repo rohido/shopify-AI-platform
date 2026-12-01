@@ -1,4 +1,9 @@
 import { z } from 'zod';
+import {
+  fieldMetricsSchema,
+  PERFORMANCE_STRATEGIES,
+  performancePageSchema,
+} from './performance.js';
 
 /**
  * Result the discovery job stores in `test_jobs.result`; audit modules read it back, so it is a
@@ -267,7 +272,20 @@ export const uxFactsSchema = z.object({
 });
 export type UxFacts = z.infer<typeof uxFactsSchema>;
 
+/** Dashboard facts of the performance job (P7-04): sampled pages, lab and real-user metrics. */
+export const performanceFactsSchema = z.object({
+  kind: z.literal('PERFORMANCE'),
+  strategy: z.enum(PERFORMANCE_STRATEGIES),
+  pages: z.array(performancePageSchema),
+  /** Real-user metrics of the whole origin (CrUX), when Chrome has enough data. */
+  origin: fieldMetricsSchema.nullable(),
+  /** False when no API key was configured, so CrUX was not queried. */
+  fieldDataQueried: z.boolean(),
+});
+export type PerformanceFacts = z.infer<typeof performanceFactsSchema>;
+
 export const moduleFactsSchema = z.discriminatedUnion('kind', [
+  performanceFactsSchema,
   uiFactsSchema,
   uxFactsSchema,
   seoFactsSchema,

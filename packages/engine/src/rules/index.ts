@@ -5,6 +5,8 @@ import * as contentInventory from '../content/rules/inventory-rules.js';
 import * as contentMedia from '../content/rules/media-rules.js';
 import * as contentProduct from '../content/rules/product-rules.js';
 import type { StoreAuditInput } from '../content/types.js';
+import * as performanceRules from '../performance/rules.js';
+import type { PerformanceAuditInput } from '../performance/types.js';
 import type { CrawlAuditInput, Rule, RuleMeta } from '../types.js';
 import * as uiRules from '../ui/rules.js';
 import type { UiAuditInput } from '../ui/types.js';
@@ -51,6 +53,10 @@ export type ContentJobType = keyof typeof CONTENT_RULES_BY_JOB;
 export const CONTENT_RULES: readonly Rule<StoreAuditInput>[] =
   Object.values(CONTENT_RULES_BY_JOB).flat();
 
+/** Page performance: Core Web Vitals and Lighthouse opportunities (P7-04), an SEO sub-job. */
+export const PERFORMANCE_RULES: readonly Rule<PerformanceAuditInput>[] =
+  rulesIn<PerformanceAuditInput>(performanceRules);
+
 /** UI Basic: layout and image checks on rendered page × viewport captures (P5-04). */
 export const UI_RULES: readonly Rule<UiAuditInput>[] = rulesIn<UiAuditInput>(uiRules);
 
@@ -59,13 +65,14 @@ export const UX_RULES: readonly Rule<UxAuditInput>[] = rulesIn<UxAuditInput>(uxR
 
 type AnyRule =
   | Rule<CrawlAuditInput>
+  | Rule<PerformanceAuditInput>
   | Rule<StoreAuditInput>
   | Rule<UiAuditInput>
   | Rule<UxAuditInput>;
 
 /** Rule packs per module. */
 export const RULES_BY_MODULE: Readonly<Partial<Record<AuditModule, readonly AnyRule[]>>> = {
-  SEO: SEO_RULES,
+  SEO: [...SEO_RULES, ...PERFORMANCE_RULES],
   SECURITY: SECURITY_RULES,
   CONTENT: CONTENT_RULES,
   UI: UI_RULES,

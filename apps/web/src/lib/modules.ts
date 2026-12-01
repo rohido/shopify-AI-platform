@@ -38,6 +38,7 @@ const JOB_LABELS: Record<string, string> = {
   discovery: 'Crawl & classify pages',
   'shopify-sync': 'Store data sync',
   'seo-audit': 'SEO checks',
+  'performance-audit': 'Performance (Core Web Vitals)',
   'security-audit': 'Security checks',
   'ui-audit': 'UI checks',
   'ux-audit': 'UX journeys',

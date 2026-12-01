@@ -120,6 +120,13 @@ Both images run as the non-root `node` user. Configuration is environment-only (
 `apps/server/.env.example`); the API refuses to start with an invalid configuration. The web image
 needs `--build-arg API_URL=…` (no default; the build fails without it).
 
+## Performance checks
+
+The SEO module measures one page per key template with PageSpeed Insights and the Chrome UX Report.
+Both need one free Google Cloud API key: create a project, enable "PageSpeed Insights API" and "Chrome
+UX Report API", create an API key (no billing needed) and set `PAGESPEED_API_KEY` in
+`apps/server/.env`. Without it the performance job is skipped and the audit says why.
+
 ## Email
 
 The API and worker send email through `MAIL_DRIVER`: `file` (default) writes every message to
