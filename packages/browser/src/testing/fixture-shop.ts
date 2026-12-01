@@ -75,6 +75,10 @@ form label{display:block;margin:12px 0 4px}select,input[type=search]{min-height:
 footer{border-top:1px solid #eee;padding:24px;margin-top:40px}footer a{margin-right:16px;color:inherit;padding:12px 0;display:inline-block}
 .cookie{position:fixed;left:16px;right:16px;bottom:16px;background:#222;color:#fff;padding:16px;border-radius:8px;display:flex;gap:12px;align-items:center;z-index:30}
 .cookie button{min-height:44px;padding:8px 16px}
+.visually-hidden{position:absolute!important;overflow:hidden;width:1px;height:1px;margin:-1px;padding:0;border:0;clip:rect(0 0 0 0);white-space:nowrap}
+.accordion-toggle{display:block;min-height:44px;padding:10px 0;background:none;border:0;font-size:16px}
+.accordion-panel{height:0;overflow:hidden}.accordion-panel a{display:block;padding:4px 0;font-size:13px}
+footer details summary{display:block;min-height:44px;padding:10px 0;cursor:pointer}
 @media (max-width:700px){.desktop-nav{display:none}.menu-toggle{display:inline-block}}
 `;
 
@@ -102,7 +106,9 @@ function layout(title: string, template: string, body: string): string {
 <button class="menu-toggle" aria-label="Open menu" aria-controls="drawer" aria-expanded="false">☰</button></header>
 <nav id="drawer" class="drawer" aria-label="Mobile">${nav}</nav>
 <main><h1>${title}</h1>${body}</main>
-<footer><a href="${ROUTES.about}">About us</a><a href="${ROUTES.search}">Search</a><a href="${ROUTES.refunds}">Refunds</a></footer>
+<footer><h2 class="visually-hidden">Footer navigation</h2><a href="${ROUTES.about}">About us</a><a href="${ROUTES.search}">Search</a><a href="${ROUTES.refunds}">Refunds</a>
+<div class="accordion"><button class="accordion-toggle" type="button" aria-expanded="false">Help</button><div class="accordion-panel"><a href="${ROUTES.about}">Shipping</a><a href="${ROUTES.refunds}">Returns</a></div></div>
+<details><summary>More</summary><a href="${ROUTES.about}">Careers</a></details></footer>
 <div class="cookie" role="dialog" aria-label="Cookie consent"><span>We use cookies.</span><button type="button">Accept</button></div>
 <script>
 ${faults.mobileMenu ? '' : "document.querySelector('.menu-toggle').addEventListener('click',function(){var d=document.getElementById('drawer');var o=d.classList.toggle('open');this.setAttribute('aria-expanded',String(o));});"}

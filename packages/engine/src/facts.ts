@@ -3,10 +3,12 @@ import {
   documents,
   documentUrl,
   errorCode,
+  groupBy,
   isIndexablePage,
   primaryPage,
 } from './rules/helpers.js';
 import { collectCookies, thirdPartyDomains } from './rules/security/content-rules.js';
+import { pageTexts } from './rules/seo/content-rules.js';
 import type { RuleRunResult } from './runner.js';
 import type { AuditPage, CrawlAuditInput } from './types.js';
 
@@ -27,9 +29,14 @@ export function detectPlatformHosting(
   return shopify ? 'SHOPIFY' : null;
 }
 
-export function seoFacts(input: CrawlAuditInput, sitemapUrlCount: number): SeoFacts {
+export function seoFacts(
+  input: CrawlAuditInput,
+  sitemapUrlCount: number,
+  result?: RuleRunResult,
+): SeoFacts {
   const docs = documents(input);
   const structuredData = structuredDataFacts(docs.filter(isIndexablePage), input.store != null);
+  const content = contentFacts(input, result);
   return {
     kind: 'SEO',
     crawledUrls: input.pages.filter((page) => errorCode(page.error) !== 'ROBOTS_DISALLOWED').length,
@@ -39,6 +46,37 @@ export function seoFacts(input: CrawlAuditInput, sitemapUrlCount: number): SeoFa
     robotsFound: input.robots?.found ?? false,
     crawlComplete: input.crawlComplete,
     ...(structuredData ? { structuredData } : {}),
+    ...(content ? { content } : {}),
+  };
+}
+
+/** Own-text size per template and duplicate clusters, from the content rules' results. */
+function contentFacts(input: CrawlAuditInput, result?: RuleRunResult): SeoFacts['content'] {
+  const texts = pageTexts(input);
+  if (texts.length === 0) {
+    return undefined;
+  }
+  const findingsOf = (ruleId: string) =>
+    result?.findings.filter((item) => item.rule.id === ruleId) ?? [];
+  const thinUrls = new Set(findingsOf('seo.content.thin').map((item) => item.finding.entityKey));
+  const median = (values: number[]): number => {
+    const sorted = [...values].sort((a, b) => a - b);
+    const middle = Math.floor(sorted.length / 2);
+    return sorted.length % 2 === 1
+      ? (sorted[middle] ?? 0)
+      : Math.round(((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2);
+  };
+  return {
+    templates: [...groupBy(texts, (text) => text.pageType)]
+      .map(([pageType, group]) => ({
+        pageType,
+        pages: group.length,
+        medianOwnWords: median(group.map((text) => text.uniqueWords)),
+        thin: group.filter((text) => thinUrls.has(text.url)).length,
+      }))
+      .sort((a, b) => b.pages - a.pages || a.pageType.localeCompare(b.pageType)),
+    duplicateClusters: findingsOf('seo.content.duplicate').length,
+    nearDuplicateClusters: findingsOf('seo.content.near_duplicate').length,
   };
 }
 

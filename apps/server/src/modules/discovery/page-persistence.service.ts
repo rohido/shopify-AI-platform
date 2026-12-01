@@ -160,6 +160,7 @@ export class PagePersistenceService {
         error: block.error,
       })),
       structuredData: extract?.structuredData ?? null,
+      contentBlocks: extract?.contentBlocks ?? null,
       classificationSource: page.classification.source,
       shopify: extract
         ? {

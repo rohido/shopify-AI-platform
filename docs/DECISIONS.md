@@ -464,3 +464,26 @@ P3-01 re-check of D-005 against Shopify's current docs. What changed and what we
 - **Limitation:** the crawl frontier de-duplicates `?variant=` URLs with their product URL, so a
   variant URL is fetched only when it is the first one seen for that product; variant canonicals
   are checked whenever such a URL was crawled.
+
+### D-033 · Own-text fingerprints and on-screen checks (Phase 7) · 2026-12-01
+
+- **Pages are compared on their own text.** The crawler stores per-block fingerprints of the main
+  text (exact hash, 64-bit SimHash of 3-word shingles, word count), never the text. Blocks shared by
+  at least half of a template’s pages (4+ pages) or of the site (6+ pages) are theme boilerplate and
+  are removed before judging, so shipping notes and “you may also like” sections don’t make every
+  product a near-duplicate — and don’t hide a missing description. A description repeated on most
+  products therefore reads as boilerplate: those products show up as thin rather than duplicate.
+- **Near-duplicates use a short-text threshold.** The page SimHash is the word-weighted majority of
+  its own blocks’ fingerprints. 3 of 64 bits (the web-scale rule) misses short product copy with a
+  word or two changed (measured 5–10 bits); unrelated copy sits at 24+, so the default is 12 bits
+  (≈ 80% similar, cos(π·d/64)), configurable 0–20. All pairs are compared: a few thousand pages are a
+  few million popcounts, so no LSH index is needed.
+- **Thin content is per template** (own words below 50 product / 100 page / 150 article; collections
+  off by default because many have no copy on purpose).
+- **Layout checks judge what is on screen.** Controls and text count only when Chromium reports them
+  visible (`checkVisibility`: closed `<details>`, content-visibility, opacity), larger than 1 px
+  (screen-reader-only text is hidden on purpose) and not cut off by overflow-clipping ancestors
+  (collapsed accordions, off-track carousel slides). Fixed layers are exempt, so a floating chat button
+  covering footer links is still reported.
+- **robots.txt-blocked URLs don’t use the page budget:** they cost no request; they are still recorded
+  (up to the page cap) so reports show what was skipped.

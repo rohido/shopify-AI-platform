@@ -19,9 +19,55 @@ export function collectLayout(): LayoutFacts {
     if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) {
       return false;
     }
+    // Also false inside closed <details>, content-visibility: hidden or transparent ancestors.
+    if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) {
+      return false;
+    }
     const r = el.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 && !hiddenByAncestor(el);
+    // Screen-reader-only text (`.visually-hidden`: 1×1 px, clipped) is invisible on purpose.
+    return r.width > 1 && r.height > 1 && !hiddenByAncestor(el);
   };
+  const CLIPPING = ['hidden', 'clip', 'auto', 'scroll'];
+  /**
+   * Cut off by its overflow-clipping ancestors (collapsed accordions, carousel slides off the
+   * track): nothing of it is on screen. Fixed layers are not clipped by their ancestors.
+   */
+  const clippedAway = (el: Element): boolean => {
+    if (style(el).position === 'fixed') {
+      return false;
+    }
+    const r = el.getBoundingClientRect();
+    let { left, top, right, bottom } = r;
+    for (
+      let p = el.parentElement;
+      p && p !== document.body && p !== document.documentElement;
+      p = p.parentElement
+    ) {
+      const s = style(p);
+      const clipX = CLIPPING.includes(s.overflowX);
+      const clipY = CLIPPING.includes(s.overflowY);
+      if (clipX || clipY) {
+        const pr = p.getBoundingClientRect();
+        if (clipX) {
+          left = Math.max(left, pr.left);
+          right = Math.min(right, pr.right);
+        }
+        if (clipY) {
+          top = Math.max(top, pr.top);
+          bottom = Math.min(bottom, pr.bottom);
+        }
+        if (right - left <= 1 || bottom - top <= 1) {
+          return true;
+        }
+      }
+      if (s.position === 'fixed') {
+        break;
+      }
+    }
+    return false;
+  };
+  /** Visible and actually on screen: what a shopper can see and tap. */
+  const shown = (el: Element): boolean => visible(el) && !clippedAway(el);
   // Current scroll offset at measurement time: hit-testing below scrolls the page.
   const box = (r: DOMRect): Box => ({
     x: Math.round(r.left + window.scrollX),
@@ -120,7 +166,7 @@ export function collectLayout(): LayoutFacts {
   // ---- controls covered by other controls ----
   const controlSelector =
     'a[href], button, input:not([type="hidden"]), select, textarea, [role="button"], summary';
-  const controls = [...document.querySelectorAll(controlSelector)].filter(visible).slice(0, 400);
+  const controls = [...document.querySelectorAll(controlSelector)].filter(shown).slice(0, 400);
   const obscuredControls: LayoutFacts['obscuredControls'] = [];
   const area = (r: DOMRect) => r.width * r.height;
   for (let i = 0; i < controls.length && obscuredControls.length < MAX; i += 1) {
@@ -154,7 +200,7 @@ export function collectLayout(): LayoutFacts {
   for (const el of document.querySelectorAll(
     'h1,h2,h3,h4,h5,h6,p,a,button,label,li,span,td,th,dt,dd',
   )) {
-    if (clippedText.length >= MAX || ownText(el) === '' || !visible(el)) {
+    if (clippedText.length >= MAX || ownText(el) === '' || !shown(el)) {
       continue;
     }
     const s = style(el);
@@ -200,7 +246,7 @@ export function collectLayout(): LayoutFacts {
       if (smallText.length >= MAX) {
         break;
       }
-      if (el.tagName === 'SUP' || el.tagName === 'SUB' || ownText(el) === '' || !visible(el)) {
+      if (el.tagName === 'SUP' || el.tagName === 'SUB' || ownText(el) === '' || !shown(el)) {
         continue;
       }
       const size = Number.parseFloat(style(el).fontSize);

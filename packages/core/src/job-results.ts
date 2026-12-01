@@ -50,6 +50,21 @@ export const seoFactsSchema = z.object({
   sitemapUrls: z.number(),
   robotsFound: z.boolean(),
   crawlComplete: z.boolean(),
+  /** Own-text size per template and duplicate clusters (P7-03); absent before it existed. */
+  content: z
+    .object({
+      templates: z.array(
+        z.object({
+          pageType: z.string(),
+          pages: z.number(),
+          medianOwnWords: z.number(),
+          thin: z.number(),
+        }),
+      ),
+      duplicateClusters: z.number(),
+      nearDuplicateClusters: z.number(),
+    })
+    .optional(),
   /** Structured data coverage on indexable pages (P7-01); absent on audits before it existed. */
   structuredData: z
     .object({

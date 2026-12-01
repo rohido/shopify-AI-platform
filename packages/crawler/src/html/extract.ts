@@ -1,6 +1,7 @@
-import type { StructuredData } from '@qa/core';
+import type { ContentBlock, StructuredData } from '@qa/core';
 import { type CheerioAPI, load } from 'cheerio';
 import { isInternalUrl, normalizeUrl } from '../url/normalize.js';
+import { contentBlocks, mainContent } from './content-blocks.js';
 import { extractStructuredData } from './structured-data.js';
 
 export interface ExtractedLink {
@@ -63,6 +64,8 @@ export interface PageExtract {
   jsonLd: JsonLdBlock[];
   /** JSON-LD + microdata normalized for the structured-data checks (P7-01). */
   structuredData: StructuredData;
+  /** Main-text block fingerprints for duplicate and thin-content checks (P7-03). */
+  contentBlocks: ContentBlock[];
   openGraph: Record<string, string>;
   bodyClasses: string[];
   wordCount: number;
@@ -230,6 +233,7 @@ export function extractPage(
       .filter((src): src is string => src !== null),
     jsonLd,
     structuredData: extractStructuredData($, jsonLd, base),
+    contentBlocks: contentBlocks($),
     openGraph,
     bodyClasses: ($('body').attr('class') ?? '').split(/\s+/).filter(Boolean),
     wordCount: countWords($),
@@ -239,9 +243,7 @@ export function extractPage(
 
 /** Visible words of the main content (falls back to body minus header/nav/footer). */
 function countWords($: CheerioAPI): number {
-  const root = $('main').first().length > 0 ? $('main').first().clone() : $('body').clone();
-  root.find('script, style, noscript, template, svg, header, nav, footer').remove();
-  const text = collapse(root.text());
+  const text = collapse(mainContent($).text());
   return text === '' ? 0 : text.split(' ').length;
 }
 

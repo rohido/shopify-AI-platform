@@ -83,3 +83,10 @@ export interface StructuredData {
   articles: StructuredArticle[];
   organizations: StructuredOrganization[];
 }
+
+/**
+ * Fingerprint of one block of a page's main text (P7-03): exact hash (8 hex), 64-bit SimHash of its
+ * word shingles (16 hex) and word count — enough to strip template boilerplate and compare pages
+ * without storing their text.
+ */
+export type ContentBlock = [hash: string, simhash: string, words: number];

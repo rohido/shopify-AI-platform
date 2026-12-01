@@ -32,7 +32,7 @@ import type { EvidenceItem } from './evidence.js';
 import type { ModuleFacts } from './job-results.js';
 import type { AuditConfiguration, RuleOverride } from './schemas.js';
 import type { ShopInfo, StoreDataCounts } from './store-models.js';
-import type { StructuredData } from './structured-data.js';
+import type { ContentBlock, StructuredData } from './structured-data.js';
 
 /**
  * Response contracts of the HTTP API. The server types its return values with these and the web
@@ -173,6 +173,8 @@ export interface PageSnapshotMetadata {
   jsonLd: { type: string | null; valid: boolean; error: string | null }[];
   /** Normalized schema.org data (P7-01); absent on snapshots captured before it existed. */
   structuredData?: StructuredData | null;
+  /** Main-text block fingerprints (P7-03); absent on snapshots captured before it existed. */
+  contentBlocks?: ContentBlock[] | null;
   classificationSource: string;
   shopify: { detected: boolean; pageType: string | null; themeName: string | null } | null;
   bodyTruncated: boolean;

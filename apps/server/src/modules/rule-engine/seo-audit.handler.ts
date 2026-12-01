@@ -42,7 +42,7 @@ export class SeoAuditHandler implements QueueHandler {
         rules: SEO_RULES,
         input,
         complete: input.crawlComplete,
-        facts: () => seoFacts(input, context.discovery.sitemapUrlCount),
+        facts: (result) => seoFacts(input, context.discovery.sitemapUrlCount, result),
       });
     });
   }

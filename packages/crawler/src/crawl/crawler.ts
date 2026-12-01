@@ -208,6 +208,10 @@ export async function crawlSite(
     const base = { url: item.url, depth: item.depth, discoveredVia: item.via, inSitemap };
     if (options.respectRobots && !robots.isAllowed(item.url)) {
       stats.robotsBlocked += 1;
+      // Blocked URLs cost no request; record them (bounded) so reports can show what was skipped.
+      if (stats.robotsBlocked > options.maxPages) {
+        return;
+      }
       await hooks.onPage({
         ...base,
         response: null,
@@ -302,7 +306,10 @@ export async function crawlSite(
       await Promise.race(inFlight);
       continue;
     }
-    fetched += 1;
+    // Only fetched URLs use the page budget: robots-disallowed ones are never requested.
+    if (!options.respectRobots || robots.isAllowed(next.url)) {
+      fetched += 1;
+    }
     const task = crawlOne(next).finally(() => {
       inFlight.delete(task);
       hooks.onProgress?.({ ...stats });

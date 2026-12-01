@@ -111,6 +111,14 @@ describe('crawlSite', () => {
     expect(capped.summary.stoppedBecause).toBe('MAX_PAGES');
   });
 
+  it('does not spend the page budget on URLs robots.txt blocks', async () => {
+    // The home page links /cart and /private/secret (both disallowed) among its first links.
+    const { pages, summary } = await crawl(fetcher, store.origin, { maxPages: 8 });
+    expect(pages.filter((page) => !page.robotsBlocked)).toHaveLength(8);
+    expect(summary.robotsBlocked).toBe(2);
+    expect(summary.stoppedBecause).toBe('MAX_PAGES');
+  });
+
   it('stops when cancelled', async () => {
     let calls = 0;
     const { summary, pages } = await crawl(fetcher, store.origin, {

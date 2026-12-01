@@ -1,5 +1,6 @@
 export * from './crawl/crawler.js';
 export * from './html/classify.js';
+export * from './html/content-blocks.js';
 export * from './html/extract.js';
 export * from './html/fragment.js';
 export * from './links/link-checker.js';

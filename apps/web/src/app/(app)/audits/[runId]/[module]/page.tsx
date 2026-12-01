@@ -50,7 +50,53 @@ function SeoFactsView({ facts }: { facts: SeoFacts }) {
         <Stat label="Crawl" value={facts.crawlComplete ? 'Complete' : 'Page cap reached'} />
       </div>
       {facts.structuredData ? <StructuredDataFacts facts={facts.structuredData} /> : null}
+      {facts.content ? <ContentFacts facts={facts.content} /> : null}
     </>
+  );
+}
+
+function ContentFacts({ facts }: { facts: NonNullable<SeoFacts['content']> }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Own text</CardTitle>
+        <CardDescription>
+          Words each indexable page has of its own, after removing text the theme repeats on most
+          pages of the template.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Stat label="Duplicate-text clusters" value={facts.duplicateClusters} />
+          <Stat label="Near-duplicate clusters" value={facts.nearDuplicateClusters} />
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-xs text-muted-foreground">
+              <tr>
+                <th className="py-1.5 text-left font-normal">Template</th>
+                <th className="py-1.5 text-right font-normal">Pages</th>
+                <th className="py-1.5 text-right font-normal">Median own words</th>
+                <th className="py-1.5 text-right font-normal">Thin</th>
+              </tr>
+            </thead>
+            <tbody>
+              {facts.templates.map((template) => (
+                <tr key={template.pageType} className="border-t">
+                  <td className="py-1.5">
+                    {PAGE_TYPE_LABELS[template.pageType as keyof typeof PAGE_TYPE_LABELS] ??
+                      template.pageType}
+                  </td>
+                  <td className="py-1.5 text-right tabular-nums">{template.pages}</td>
+                  <td className="py-1.5 text-right tabular-nums">{template.medianOwnWords}</td>
+                  <td className="py-1.5 text-right tabular-nums">{template.thin}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
 
