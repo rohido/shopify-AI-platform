@@ -143,7 +143,7 @@ Node 26 LTS · pnpm 11 · Turborepo 2.11 · TypeScript 7.0 (strict, ESM) · Biom
 NestJS 12 (ESM, Express 5 adapter, Standard Schema validation) · Zod 4 · Prisma 7.10 + `@prisma/adapter-pg`
 · PostgreSQL 18 · Valkey 9 + BullMQ 6 · Next.js 16.4 + React 19.3 · Tailwind CSS 4.3 + shadcn/ui ·
 TanStack Query 5 · Playwright 1.65 · Cheerio 1.2 · undici 8 · Sharp 0.35 · Pixelmatch 8 · Lighthouse 13
-· pino 10 · AI: Model Studio's OpenAI-compatible API (client picked in P12-01, see D-026).
+(+ puppeteer-core 25, its driver) · pino 10 · AI: Model Studio's OpenAI-compatible API (client picked in P12-01, see D-026).
 Verified: Next 16.4.6 builds with TS 7.0.2; TS 7 emits decorator metadata for NestJS DI.
 Prisma 8 is still RC (`8.0.0-rc.*`) → stay on 7.10 stable until 8.0 GA.
 
@@ -530,3 +530,32 @@ P3-01 re-check of D-005 against Shopify's current docs. What changed and what we
   data and content blocks. Both runs are loaded through the tenant-scoped run lookup first.
 - **Bounded output:** at most 50 URLs per group, with full counts alongside; the UI opens
   regressions and collapses improvements and edits.
+
+### D-036 · Local Lighthouse fallback behind an egress proxy (Phase 7) · 2026-12-02
+
+- **When:** PageSpeed Insights can’t measure the store — no `PAGESPEED_API_KEY`, or a storefront
+  password Google can’t get past. The performance job then runs Lighthouse 13 on the worker with
+  PSI’s settings (performance category, mobile, simulated throttling) on the same sampled
+  templates. Lab only: CrUX needs the key, and a locked store has no real users anyway.
+  `LOCAL_LIGHTHOUSE=false` turns it off (and is the test default).
+- **Chromium gets exactly one way out: a per-run egress proxy.** Lighthouse drives Chromium over CDP
+  itself, so D-029’s request-by-request interception can’t be used. Each run starts a loopback HTTP
+  proxy and a fresh headless Chromium with `--proxy-server` (loopback included via `<-loopback>`),
+  `--host-resolver-rules=MAP * ~NOTFOUND` (no name resolves outside the proxy) and WebRTC limited
+  to proxied TCP. The proxy applies the crawler’s guard to every connection: the DNS answer must be
+  public and that exact address is dialled (rebinding-safe), IP literals must be public, ports 80
+  and 443 only, and per-run caps (1,500 connections, 150 MB, 2 minutes). HTTPS passes as an opaque
+  CONNECT tunnel; plain HTTP is forwarded one hop at a time, so every redirect comes back through
+  the proxy. Chosen over host-resolver pinning alone (it doesn’t stop IP literals) and over an
+  egress-isolated container (infrastructure we don’t have in dev/tests).
+- **Third parties load here, unlike in UI audits.** Apps, payment widgets and trackers are often the
+  largest cost of a Shopify page, and PSI loads them, so the fallback must too (a real store’s home
+  page: 561 requests across 25 hosts). Reaching any public host is SSRF-safe; the caps bound abuse.
+  UI audits keep their store-only allow-list (D-029) for deterministic screenshots.
+- **The storefront password** is unlocked like discovery does it; the cookie is set host-only in
+  that Chromium, so it never travels to other hosts.
+- **One run at a time per worker** (parallel runs skew each other’s CPU-bound metrics) and a fresh
+  browser profile per page (cold cache, as PSI measures).
+- **Honest labels:** facts record `source: LOCAL`; lab readings from our worker carry confidence 0.8,
+  because CPU-bound metrics (TBT, LCP) scale with our hardware rather than Google’s reference
+  machines; the dashboard says where the numbers come from and why real-user data is missing.

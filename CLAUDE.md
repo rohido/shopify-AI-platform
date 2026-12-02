@@ -114,6 +114,10 @@ docs/           PLAN.md (status), DECISIONS.md (why)
 - Browser requests are served by `@qa/browser`'s route guard; never let Chromium see a 3xx (it
   follows redirects itself, outside the guard) and never use `context.request`/`route.fetch` (they
   bypass the SSRF-guarded fetcher).
+- Local Lighthouse (P7-06) can't use the route guard: its Chromium's only network path is the
+  per-run egress proxy (`startEgressProxy`). Never add proxy-bypass entries or drop the
+  `--host-resolver-rules` NOTFOUND rule in `runLighthouse`. `LOCAL_LIGHTHOUSE` is off in
+  `testConfig()`; a test that needs real runs turns it on (each run costs seconds of Chromium).
 - UX tests judge outcomes (`/cart.js`, checkout redirect), not clicks; only cart endpoints may get
   POSTs (`isForbiddenUx`).
 - Browser screenshots are stored at device resolution (2× on mobile) but every box and stored

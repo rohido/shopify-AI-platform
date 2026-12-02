@@ -28,7 +28,12 @@ function Metric({ metric, value }: { metric: CwvMetric; value: number | null | u
     return <span className="text-muted-foreground">—</span>;
   }
   return (
-    <span className={cn('font-medium tabular-nums', RATING_STYLE[cwvRating(metric, value)])}>
+    <span
+      className={cn(
+        'font-medium whitespace-nowrap tabular-nums',
+        RATING_STYLE[cwvRating(metric, value)],
+      )}
+    >
       {formatMetric(metric, value)}
     </span>
   );
@@ -54,7 +59,7 @@ function OriginTiles({ origin }: { origin: FieldMetrics }) {
   );
 }
 
-function PageRow({ page }: { page: PerformancePage }) {
+function PageRow({ page, local }: { page: PerformancePage; local: boolean }) {
   const label = PAGE_TYPE_LABELS[page.pageType as keyof typeof PAGE_TYPE_LABELS] ?? page.pageType;
   if (page.error) {
     return (
@@ -88,22 +93,24 @@ function PageRow({ page }: { page: PerformancePage }) {
         <Metric metric="tbt" value={page.lab?.tbtMs} />
       </td>
       <td className="py-1.5 text-right text-xs text-muted-foreground">
-        {page.field ? 'real users' : 'lab'}
+        {page.field ? 'real users' : local ? 'local lab' : 'lab'}
       </td>
     </tr>
   );
 }
 
-/** Core Web Vitals per measured template and for the whole store (P7-04). */
+/** Core Web Vitals per measured template and for the whole store (P7-04, local runs P7-06). */
 export function PerformanceFactsView({ facts }: { facts: PerformanceFacts }) {
+  const local = facts.source === 'LOCAL';
   return (
     <Card>
       <CardHeader>
         <CardTitle>Performance ({facts.strategy.toLowerCase()})</CardTitle>
         <CardDescription>
-          Lab runs by PageSpeed Insights; real-user values (75th percentile, last 28 days) from the
-          Chrome UX Report when Chrome has enough visits. Green is good, amber needs improvement,
-          red is poor.
+          {local
+            ? 'Lab runs by Lighthouse on our worker (simulated mobile), used when PageSpeed Insights is not available — no Google API key, or a password-protected store. Values depend on our hardware, so they can differ from PageSpeed Insights.'
+            : 'Lab runs by PageSpeed Insights; real-user values (75th percentile, last 28 days) from the Chrome UX Report when Chrome has enough visits.'}{' '}
+          Green is good, amber needs improvement, red is poor.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -111,11 +118,14 @@ export function PerformanceFactsView({ facts }: { facts: PerformanceFacts }) {
           <OriginTiles origin={facts.origin} />
         ) : (
           <p className="text-sm text-muted-foreground">
-            No real-user data for the whole store yet — Chrome needs enough visits.
+            {facts.fieldDataQueried
+              ? 'No real-user data for the whole store yet — Chrome needs enough visits.'
+              : 'No real-user data: the Chrome UX Report needs a Google API key (PAGESPEED_API_KEY) and a public store.'}
           </p>
         )}
+        {/* Seven columns don't fit a phone: the table scrolls inside the card instead of squeezing. */}
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="w-full min-w-[34rem] text-sm">
             <thead className="text-xs text-muted-foreground">
               <tr>
                 <th className="py-1.5 text-left font-normal">Template</th>
@@ -129,7 +139,7 @@ export function PerformanceFactsView({ facts }: { facts: PerformanceFacts }) {
             </thead>
             <tbody>
               {facts.pages.map((page) => (
-                <PageRow key={page.url} page={page} />
+                <PageRow key={page.url} page={page} local={local} />
               ))}
             </tbody>
           </table>

@@ -1,12 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import type {
-  FieldMetrics,
-  LabMetrics,
-  PerformanceOpportunity,
-  PerformanceStrategy,
-} from '@qa/core';
+import type { FieldMetrics, PerformanceStrategy } from '@qa/core';
 import { z } from 'zod';
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
+import { type LabRun, parseLighthouseResult } from './lighthouse-result.js';
 
 /**
  * PageSpeed Insights (lab: Lighthouse on Google's servers) and the Chrome UX Report API (real users)
@@ -34,95 +30,13 @@ export class PerformanceQuotaError extends Error {}
 
 // ---------- PageSpeed Insights ----------
 
-const auditSchema = z
-  .object({
-    title: z.string().optional(),
-    score: z.number().nullable().optional(),
-    scoreDisplayMode: z.string().optional(),
-    displayValue: z.string().optional(),
-    numericValue: z.number().optional(),
-    metricSavings: z.record(z.string(), z.number()).optional(),
-    details: z
-      .object({
-        type: z.string().optional(),
-        overallSavingsBytes: z.number().optional(),
-      })
-      .loose()
-      .optional(),
-  })
-  .loose();
-
-const pagespeedSchema = z.object({
-  lighthouseResult: z
-    .object({
-      lighthouseVersion: z.string().optional(),
-      runtimeError: z.object({ code: z.string(), message: z.string().optional() }).optional(),
-      categories: z
-        .object({ performance: z.object({ score: z.number().nullable().optional() }).optional() })
-        .optional(),
-      audits: z.record(z.string(), auditSchema).default({}),
-    })
-    .loose(),
-});
-
-export interface LabRun {
-  lab: LabMetrics;
-  opportunities: PerformanceOpportunity[];
-}
+const pagespeedSchema = z.object({ lighthouseResult: z.unknown() });
 
 const apiErrorSchema = z.object({ error: z.object({ message: z.string().optional() }).loose() });
 
-function numeric(audits: Record<string, z.infer<typeof auditSchema>>, id: string): number | null {
-  const value = audits[id]?.numericValue;
-  return typeof value === 'number' && Number.isFinite(value) ? value : null;
-}
-
-/** Lighthouse audits that estimate savings and did not pass (opportunities and insights). */
-function opportunitiesOf(
-  audits: Record<string, z.infer<typeof auditSchema>>,
-): PerformanceOpportunity[] {
-  return Object.entries(audits).flatMap(([id, audit]) => {
-    const estimates =
-      audit.details?.type === 'opportunity' || audit.scoreDisplayMode === 'metricSavings';
-    if (!estimates || audit.score === null || audit.score === undefined || audit.score >= 0.9) {
-      return [];
-    }
-    const savings = Object.fromEntries(
-      Object.entries(audit.metricSavings ?? {}).filter(([, value]) => value > 0),
-    );
-    const bytes = audit.details?.overallSavingsBytes ?? null;
-    if (Object.keys(savings).length === 0 && !bytes) {
-      return [];
-    }
-    return [
-      { id, title: audit.title ?? id, displayValue: audit.displayValue ?? null, savings, bytes },
-    ];
-  });
-}
-
 /** Parses a runPagespeed response; exported for tests. */
 export function parsePagespeed(body: unknown): LabRun {
-  const result = pagespeedSchema.parse(body).lighthouseResult;
-  if (result.runtimeError && result.runtimeError.code !== 'NO_ERROR') {
-    throw new Error(
-      `Lighthouse could not load the page: ${result.runtimeError.code}${result.runtimeError.message ? ` — ${result.runtimeError.message}` : ''}`,
-    );
-  }
-  const audits = result.audits;
-  const score = result.categories?.performance?.score;
-  return {
-    lab: {
-      score: typeof score === 'number' ? Math.round(score * 100) : null,
-      lcpMs: numeric(audits, 'largest-contentful-paint'),
-      cls: numeric(audits, 'cumulative-layout-shift'),
-      tbtMs: numeric(audits, 'total-blocking-time'),
-      fcpMs: numeric(audits, 'first-contentful-paint'),
-      speedIndexMs: numeric(audits, 'speed-index'),
-      ttfbMs: numeric(audits, 'server-response-time'),
-      lighthouseVersion: result.lighthouseVersion ?? null,
-    },
-    opportunities: opportunitiesOf(audits),
-  };
+  return parseLighthouseResult(pagespeedSchema.parse(body).lighthouseResult);
 }
 
 // ---------- Chrome UX Report ----------

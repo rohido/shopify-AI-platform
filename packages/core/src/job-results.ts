@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   fieldMetricsSchema,
+  PERFORMANCE_SOURCES,
   PERFORMANCE_STRATEGIES,
   performancePageSchema,
 } from './performance.js';
@@ -276,6 +277,8 @@ export type UxFacts = z.infer<typeof uxFactsSchema>;
 export const performanceFactsSchema = z.object({
   kind: z.literal('PERFORMANCE'),
   strategy: z.enum(PERFORMANCE_STRATEGIES),
+  /** Facts stored before the local fallback existed all came from PageSpeed Insights. */
+  source: z.enum(PERFORMANCE_SOURCES).default('PAGESPEED'),
   pages: z.array(performancePageSchema),
   /** Real-user metrics of the whole origin (CrUX), when Chrome has enough data. */
   origin: fieldMetricsSchema.nullable(),

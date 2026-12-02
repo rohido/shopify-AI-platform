@@ -125,7 +125,12 @@ needs `--build-arg API_URL=…` (no default; the build fails without it).
 The SEO module measures one page per key template with PageSpeed Insights and the Chrome UX Report.
 Both need one free Google Cloud API key: create a project, enable "PageSpeed Insights API" and "Chrome
 UX Report API", create an API key (no billing needed) and set `PAGESPEED_API_KEY` in
-`apps/server/.env`. Without it the performance job is skipped and the audit says why.
+`apps/server/.env`.
+
+Without the key, and for password-protected stores, the worker runs Lighthouse itself (the same
+mobile lab settings, no real-user data) through an egress proxy that only reaches public addresses.
+It needs the headless shell (`pnpm --filter @qa/browser install-browser`); set `LOCAL_LIGHTHOUSE=false`
+to skip performance instead.
 
 ## Email
 

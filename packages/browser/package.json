@@ -27,8 +27,10 @@
   "dependencies": {
     "@qa/core": "workspace:*",
     "@qa/crawler": "workspace:*",
+    "lighthouse": "13.6.0",
     "pixelmatch": "8.0.0",
     "playwright-core": "1.65.1",
+    "puppeteer-core": "25.19.0",
     "sharp": "0.35.6"
   },
   "devDependencies": {

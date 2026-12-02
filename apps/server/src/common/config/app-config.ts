@@ -45,9 +45,14 @@ const envSchema = z.object({
   SES_REGION: z.string().min(1).optional(),
   /**
    * Free Google Cloud API key with the PageSpeed Insights and Chrome UX Report APIs enabled
-   * (P7-04). Without it the performance job is skipped: keyless calls share an exhausted quota.
+   * (P7-04). Without it PageSpeed Insights is not used: keyless calls share an exhausted quota.
    */
   PAGESPEED_API_KEY: z.string().min(10).optional(),
+  /**
+   * Measure with Lighthouse on the worker when PageSpeed Insights can't (no API key, or a
+   * password-protected store): lab metrics only (P7-06).
+   */
+  LOCAL_LIGHTHOUSE: z.stringbool().default(true),
 });
 
 export interface AppConfig {
@@ -73,6 +78,7 @@ export interface AppConfig {
   browserExecutablePath: string | null;
   mail: { driver: 'file' | 'ses'; from: string; dir: string; sesRegion: string | null };
   pagespeedApiKey: string | null;
+  localLighthouse: boolean;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -157,6 +163,7 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       sesRegion: env.SES_REGION ?? null,
     },
     pagespeedApiKey: env.PAGESPEED_API_KEY ?? null,
+    localLighthouse: env.LOCAL_LIGHTHOUSE,
   };
 }
 

@@ -11,6 +11,6 @@ import { UxAuditHandler } from './ux-audit.handler.js';
 @Module({
   imports: [OrchestratorModule, CrawlerNetworkModule, RuleEngineModule],
   providers: [BrowserPool, StorefrontSessionService, UiAuditHandler, UxAuditHandler],
-  exports: [UiAuditHandler, UxAuditHandler, BrowserPool],
+  exports: [UiAuditHandler, UxAuditHandler, BrowserPool, StorefrontSessionService],
 })
 export class BrowserAuditModule {}

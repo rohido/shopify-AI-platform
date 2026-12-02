@@ -44,6 +44,8 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
     MAIL_DIR: TEST_MAIL_DIR,
     // The mock Shopify in tests speaks plain HTTP (refused in production).
     SHOPIFY_INSECURE_HTTP: 'true',
+    // Real Lighthouse runs only where a test asks for them (each takes seconds of Chromium).
+    LOCAL_LIGHTHOUSE: 'false',
     ...overrides,
   });
 }

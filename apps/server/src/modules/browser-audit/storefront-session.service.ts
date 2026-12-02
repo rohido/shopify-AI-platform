@@ -36,6 +36,8 @@ export interface StorefrontSession {
   fetcher: SafeFetcher;
   /** Store hosts and the platform's asset CDN; everything else is blocked in the browser. */
   isAllowedHost: (host: string) => boolean;
+  /** The store has a storefront password (the browser gets past it with `cookies`). */
+  passwordProtected: boolean;
   /** Storefront-password unlock cookie, when the store is protected. */
   cookies: { name: string; value: string; url: string }[];
   userAgent: string;
@@ -43,8 +45,9 @@ export interface StorefrontSession {
 }
 
 /**
- * Shared setup of the browser modules (UI, UX): the run's configuration, the sampled templates
- * (D-020), a guarded fetcher every browser request goes through, and the password unlock.
+ * Shared setup of the browser modules (UI, UX, local Lighthouse): the run's configuration, the
+ * sampled templates (D-020), a guarded fetcher every browser request goes through, and the
+ * password unlock.
  */
 @Injectable()
 export class StorefrontSessionService {
@@ -110,6 +113,7 @@ export class StorefrontSessionService {
         sample,
         fetcher,
         isAllowedHost: (host) => siteHosts.has(host) || SHOPIFY_ASSET_HOSTS.includes(host),
+        passwordProtected: run.project.storefrontPasswordEncrypted !== null,
         cookies,
         userAgent: this.config.crawlerUserAgent,
         close: () => fetcher.close(),

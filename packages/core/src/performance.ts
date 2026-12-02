@@ -1,12 +1,19 @@
 import { z } from 'zod';
 
 /**
- * Page performance (P7-04): lab measurements from PageSpeed Insights (Lighthouse on Google's
- * infrastructure) and real-user Core Web Vitals from the Chrome UX Report, per sampled page.
+ * Page performance (P7-04): lab measurements from Lighthouse (PageSpeed Insights, or our worker as a
+ * fallback) and real-user Core Web Vitals from the Chrome UX Report, per sampled page.
  */
 
 export const PERFORMANCE_STRATEGIES = ['MOBILE', 'DESKTOP'] as const;
 export type PerformanceStrategy = (typeof PERFORMANCE_STRATEGIES)[number];
+
+/**
+ * Who ran Lighthouse: PageSpeed Insights (Google's servers, with real-user data from CrUX) or our
+ * own worker (P7-06: password-protected stores or no API key; lab only, values vary by hardware).
+ */
+export const PERFORMANCE_SOURCES = ['PAGESPEED', 'LOCAL'] as const;
+export type PerformanceSource = (typeof PERFORMANCE_SOURCES)[number];
 
 /** Google's published good / poor boundaries (75th percentile); TBT uses Lighthouse's scoring. */
 export const CWV_THRESHOLDS = {

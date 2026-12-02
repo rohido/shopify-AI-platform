@@ -1,4 +1,4 @@
-import type { FieldMetrics, LabMetrics, PerformancePage } from '@qa/core';
+import type { FieldMetrics, LabMetrics, PerformancePage, PerformanceSource } from '@qa/core';
 import { describe, expect, it } from 'vitest';
 import { PERFORMANCE_RULES, performanceSample, type Rule, runRules } from '../src/index.js';
 import * as P from '../src/performance/rules.js';
@@ -46,9 +46,11 @@ function page(path: string, overrides: Partial<PerformancePage> = {}): Performan
 const input = (
   pages: PerformancePage[],
   originField: FieldMetrics | null = null,
+  source: PerformanceSource = 'PAGESPEED',
 ): PerformanceAuditInput => ({
   origin: ORIGIN,
   strategy: 'MOBILE',
+  source,
   pages,
   originField,
 });
@@ -98,6 +100,25 @@ describe('performance rules (P7-04)', () => {
     expect(findings[1]?.evidence[1]).toMatchObject({
       rows: [['3.1 s', '≤ 2.5 s', '> 4.0 s', 'lab run, simulated mobile']],
     });
+  });
+
+  it('say when a lab value comes from our own worker and weigh it lower (P7-06)', () => {
+    const slow = page('/b', { lab: lab({ lcpMs: 3100 }) });
+    const local = run(P.largestContentfulPaint, input([slow], null, 'LOCAL')).findings;
+    expect(local).toMatchObject([
+      { confidence: 0.8, detail: 'LCP 3.1 s (needs improvement; good ≤ 2.5 s)' },
+    ]);
+    expect(local[0]?.evidence[1]).toMatchObject({
+      rows: [
+        ['3.1 s', '≤ 2.5 s', '> 4.0 s', 'lab run on our worker (Lighthouse), simulated mobile'],
+      ],
+    });
+    // Google's lab run and real users keep full confidence.
+    expect(run(P.largestContentfulPaint, input([slow])).findings[0]?.confidence).toBe(1);
+    const real = page('/a', { field: field({ lcpMs: 4600 }) });
+    expect(
+      run(P.largestContentfulPaint, input([real], null, 'LOCAL')).findings[0]?.confidence,
+    ).toBe(1);
   });
 
   it('judge INP on real users only and CLS, TBT and TTFB on either', () => {

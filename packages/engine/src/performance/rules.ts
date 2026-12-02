@@ -1,4 +1,4 @@
-import type { EvidenceItem, FieldMetrics, PerformancePage } from '@qa/core';
+import type { EvidenceItem, FieldMetrics, PerformancePage, PerformanceSource } from '@qa/core';
 import { CWV_THRESHOLDS, evidenceList } from '@qa/core';
 import type { Finding, Rule } from '../types.js';
 import { defineRule } from '../types.js';
@@ -7,7 +7,8 @@ import type { PerformanceAuditInput } from './types.js';
 /**
  * Page performance (P7-04): Core Web Vitals judged on real-user data (CrUX, 75th percentile) when
  * Chrome has it for the URL, otherwise on the lab run; plus Lighthouse's savings opportunities.
- * Thresholds are Google's published good / poor boundaries.
+ * Thresholds are Google's published good / poor boundaries. Lab runs on our own worker (P7-06)
+ * depend on its hardware, so their findings carry a lower confidence.
  */
 
 // Performance is part of SEO (Phase 7); the `performance` area comes from the rule ids.
@@ -34,11 +35,16 @@ const measured = (input: PerformanceAuditInput): PerformancePage[] =>
 interface Reading {
   value: number;
   source: string;
+  confidence: number;
 }
+
+/** CPU-bound lab metrics scale with the machine; ours isn't Google's reference hardware. */
+const LOCAL_LAB_CONFIDENCE = 0.8;
 
 /** Real-user value first (what Google ranks on), the lab value otherwise. */
 function reading(
   page: PerformancePage,
+  source: PerformanceSource,
   field: keyof Pick<FieldMetrics, 'lcpMs' | 'inpMs' | 'cls' | 'ttfbMs'> | null,
   lab: 'lcpMs' | 'cls' | 'tbtMs' | 'ttfbMs' | null,
 ): Reading | null {
@@ -47,12 +53,20 @@ function reading(
     return {
       value: real,
       source: `real users, 75th percentile${page.field?.period ? ` (${page.field.period})` : ''}`,
+      confidence: 1,
     };
   }
   const simulated = lab ? page.lab?.[lab] : null;
-  return simulated !== null && simulated !== undefined
-    ? { value: simulated, source: 'lab run, simulated mobile' }
-    : null;
+  if (simulated === null || simulated === undefined) {
+    return null;
+  }
+  return source === 'LOCAL'
+    ? {
+        value: simulated,
+        source: 'lab run on our worker (Lighthouse), simulated mobile',
+        confidence: LOCAL_LAB_CONFIDENCE,
+      }
+    : { value: simulated, source: 'lab run, simulated mobile', confidence: 1 };
 }
 
 function metricRule(spec: {
@@ -62,7 +76,7 @@ function metricRule(spec: {
   title: string;
   description: string;
   recommendation: string;
-  read: (page: PerformancePage) => Reading | null;
+  read: (page: PerformancePage, source: PerformanceSource) => Reading | null;
 }): Rule<PerformanceAuditInput> {
   return defineRule<PerformanceAuditInput>({
     ...performance,
@@ -75,7 +89,7 @@ function metricRule(spec: {
     recommendation: spec.recommendation,
     evaluate(input) {
       const judged = measured(input).flatMap((page) => {
-        const value = spec.read(page);
+        const value = spec.read(page, input.source);
         return value ? [{ page, value }] : [];
       });
       const { good, poor, unit } = spec.threshold;
@@ -93,6 +107,7 @@ function metricRule(spec: {
               pageUrl: page.url,
               severity: isPoor ? 'HIGH' : 'MEDIUM',
               findingType: isPoor ? 'DEFECT' : 'WARNING',
+              confidence: value.confidence,
               detail: `${spec.metric} ${format(value.value, unit)} (${isPoor ? 'poor' : 'needs improvement'}; good ≤ ${format(good, unit)})`,
               evidence: [
                 { kind: 'url', label: 'Page', url: page.url },
@@ -127,7 +142,7 @@ export const largestContentfulPaint = metricRule({
     'LCP is when the main image or heading appears. Google uses it in rankings; above 2.5 s shoppers notice the wait.',
   recommendation:
     'Serve the hero/product image in a modern format at the displayed size, preload it, and remove render-blocking scripts and apps above the fold.',
-  read: (page) => reading(page, 'lcpMs', 'lcpMs'),
+  read: (page, source) => reading(page, source, 'lcpMs', 'lcpMs'),
 });
 
 export const interactionToNextPaint = metricRule({
@@ -139,7 +154,7 @@ export const interactionToNextPaint = metricRule({
     'INP is how quickly the page responds to taps and clicks (real users only). Slow responses make filters, variant pickers and add-to-cart feel broken.',
   recommendation:
     'Cut main-thread JavaScript: remove unused apps, defer non-critical scripts and break up long tasks.',
-  read: (page) => reading(page, 'inpMs', null),
+  read: (page, source) => reading(page, source, 'inpMs', null),
 });
 
 export const cumulativeLayoutShift = metricRule({
@@ -151,7 +166,7 @@ export const cumulativeLayoutShift = metricRule({
     'CLS measures content jumping around as the page loads — the classic mis-tap on “Add to cart”. Google uses it in rankings.',
   recommendation:
     'Give images, embeds and banners fixed dimensions or aspect ratios and avoid inserting content above existing content.',
-  read: (page) => reading(page, 'cls', 'cls'),
+  read: (page, source) => reading(page, source, 'cls', 'cls'),
 });
 
 export const totalBlockingTime = metricRule({
@@ -163,7 +178,7 @@ export const totalBlockingTime = metricRule({
     'Total Blocking Time is the lab stand-in for responsiveness: how long scripts block the page from reacting during load.',
   recommendation:
     'Audit third-party apps and theme scripts; defer or remove what isn’t needed for the first view.',
-  read: (page) => reading(page, null, 'tbtMs'),
+  read: (page, source) => reading(page, source, null, 'tbtMs'),
 });
 
 export const timeToFirstByte = metricRule({
@@ -175,7 +190,7 @@ export const timeToFirstByte = metricRule({
     'Time to First Byte is how long the first byte of the page takes. Everything else waits for it.',
   recommendation:
     'Reduce redirects before the page, and heavy Liquid loops or apps that render server-side; check the store’s location and market settings.',
-  read: (page) => reading(page, 'ttfbMs', 'ttfbMs'),
+  read: (page, source) => reading(page, source, 'ttfbMs', 'ttfbMs'),
 });
 
 const SAVINGS_MS = 300;
