@@ -8,6 +8,7 @@ import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigat
 import { PageHeader } from '@/components/common/page-header';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { ScoreValue, SeverityBadge } from '@/components/issues/issue-badges';
+import { SeoChangesCard } from '@/components/results/seo-changes';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Select,
@@ -195,6 +196,7 @@ function Comparison({ data }: { data: RunComparisonDto }) {
           empty="No issues were verified fixed."
         />
       </div>
+      {data.seo ? <SeoChangesCard seo={data.seo} /> : null}
       {data.store ? (
         <Card>
           <CardHeader>

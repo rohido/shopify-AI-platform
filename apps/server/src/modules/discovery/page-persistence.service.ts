@@ -137,6 +137,7 @@ export class PagePersistenceService {
     }
 
     const metadata: PageSnapshotMetadata = {
+      status: response?.status ?? null,
       redirects: response?.redirects ?? [],
       redirectError: response?.redirectError ?? null,
       timing: response?.timing ?? null,

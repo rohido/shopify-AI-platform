@@ -2,13 +2,14 @@ import { Injectable } from '@nestjs/common';
 import {
   AUDIT_MODULES,
   type ComparisonIssueDto,
+  DISCOVERY_JOB_TYPE,
   type ModuleFacts,
   moduleFactsSchema,
   type RunComparisonDto,
   SEVERITIES,
   type SeverityCounts,
 } from '@qa/core';
-import { emptySeverityCounts, overallScore } from '@qa/engine';
+import { emptySeverityCounts, overallScore, type PageState, seoChanges } from '@qa/engine';
 import { AppError } from '../../common/errors/app-error.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 
@@ -33,7 +34,8 @@ const factsOf = (run: RunRef | null): ModuleFacts[] =>
 /**
  * Two audits of one project side by side (P6-01): score deltas, issues new / fixed / reopened /
  * unchanged between them (also across audits in between: "fixed" means verified fixed by an audit
- * after the older one), and store snapshot changes from the content facts.
+ * after the older one), store snapshot changes from the content facts, and page-level SEO changes
+ * from the page snapshots (P7-05).
  */
 @Injectable()
 export class ComparisonService {
@@ -154,7 +156,64 @@ export class ComparisonService {
       newIssues: await describe(newIds),
       fixedIssues: await describe(fixedIds),
       store: storeChanges(factsOf(newer), factsOf(older)),
+      seo: older ? await this.seoChanges(older.id, newer.id) : null,
     };
+  }
+
+  /** Page-level SEO changes (P7-05); null when either audit crawled no pages. */
+  private async seoChanges(olderId: string, newerId: string): Promise<RunComparisonDto['seo']> {
+    const [before, after, completeBefore, completeAfter] = await Promise.all([
+      this.pageStates(olderId),
+      this.pageStates(newerId),
+      this.crawlComplete(olderId),
+      this.crawlComplete(newerId),
+    ]);
+    if (before.length === 0 || after.length === 0) {
+      return null;
+    }
+    return seoChanges(before, after, { bothCrawlsComplete: completeBefore && completeAfter });
+  }
+
+  /** The SEO-relevant fields of each snapshot, read straight from the JSON (not whole snapshots). */
+  private async pageStates(testRunId: string): Promise<PageState[]> {
+    const rows = await this.prisma.$queryRaw<
+      {
+        url: string;
+        status: number | null;
+        title: string | null;
+        description: string | null;
+        robots: string;
+        canonical: string | null;
+        redirects_to: string | null;
+      }[]
+    >`
+      SELECT p.url,
+             (s.metadata->>'status')::int AS status,
+             s.metadata->>'title' AS title,
+             s.metadata->>'metaDescription' AS description,
+             concat_ws(', ', s.metadata->>'metaRobots', s.metadata->'headers'->>'x-robots-tag') AS robots,
+             s.metadata->'canonicals'->>0 AS canonical,
+             s.metadata->'redirects'->-1->>'location' AS redirects_to
+      FROM page_snapshots s
+      JOIN pages p ON p.id = s.page_id
+      WHERE s.test_run_id = ${testRunId}::uuid`;
+    return rows.map((row) => ({
+      url: row.url,
+      status: row.status,
+      title: row.title,
+      description: row.description,
+      robots: row.robots === '' ? null : row.robots,
+      canonical: row.canonical,
+      redirectsTo: row.redirects_to ? resolveUrl(row.redirects_to, row.url) : null,
+    }));
+  }
+
+  private async crawlComplete(testRunId: string): Promise<boolean> {
+    const job = await this.prisma.testJob.findFirst({
+      where: { testRunId, jobType: DISCOVERY_JOB_TYPE },
+      select: { result: true },
+    });
+    return (job?.result as { stoppedBecause?: unknown } | null)?.stoppedBecause === 'COMPLETED';
   }
 
   private load(organizationId: string, testRunId: string): Promise<RunRef | null> {
@@ -186,6 +245,14 @@ export class ComparisonService {
         jobs: { where: { module: 'CONTENT' }, select: { result: true } },
       },
     });
+  }
+}
+
+function resolveUrl(location: string, base: string): string {
+  try {
+    return new URL(location, base).href;
+  } catch {
+    return location;
   }
 }
 

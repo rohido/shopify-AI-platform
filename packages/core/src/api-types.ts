@@ -153,6 +153,8 @@ export interface PageAssetDto {
 
 /** Evidence captured for a page in one run (stored as JSON on the snapshot). */
 export interface PageSnapshotMetadata {
+  /** HTTP status of the final response (P7-05); absent on snapshots captured before it existed. */
+  status?: number | null;
   redirects: { url: string; status: number; location: string }[];
   redirectError: 'LOOP' | 'TOO_MANY' | null;
   timing: { ttfbMs: number; totalMs: number } | null;
@@ -625,6 +627,43 @@ export interface ComparisonIssueDto {
 }
 
 /** Two audits of one project side by side (P6-01). */
+/** One URL whose SEO state changed between two audits (P7-05). */
+export interface SeoChange {
+  url: string;
+  before: string | null;
+  after: string | null;
+}
+
+/** Page-level SEO changes between two audits, from their page snapshots (P7-05). */
+export interface SeoChangesDto {
+  /** False when either audit predates recorded statuses: errors and indexability can't be compared. */
+  statusesKnown: boolean;
+  pages: { before: number; after: number };
+  /** Full counts; each list below keeps the first 50. */
+  totals: {
+    newErrors: number;
+    recovered: number;
+    lostIndexability: number;
+    gainedIndexability: number;
+    titleChanges: number;
+    descriptionChanges: number;
+    canonicalChanges: number;
+    newPages: number;
+    missingPages: number;
+  };
+  newErrors: SeoChange[];
+  recovered: SeoChange[];
+  lostIndexability: SeoChange[];
+  gainedIndexability: SeoChange[];
+  titleChanges: SeoChange[];
+  descriptionChanges: SeoChange[];
+  canonicalChanges: SeoChange[];
+  newPages: string[];
+  missingPages: string[];
+  /** Missing pages are only reported when both crawls covered the whole site. */
+  missingPagesJudged: boolean;
+}
+
 export interface RunComparisonDto {
   current: { id: string; createdAt: string; overallScore: number | null };
   previous: { id: string; createdAt: string; overallScore: number | null } | null;
@@ -653,6 +692,8 @@ export interface RunComparisonDto {
     /** Available units per location (from the inventory audit facts). */
     inventory: { location: string; current: number | null; previous: number | null }[];
   } | null;
+  /** Page-level SEO changes; null without an earlier audit with crawled pages. */
+  seo: SeoChangesDto | null;
 }
 
 export interface ReportDto {

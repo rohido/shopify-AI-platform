@@ -508,3 +508,25 @@ P3-01 re-check of D-005 against Shopify's current docs. What changed and what we
   insights that did not pass with ≥ 300 ms or ≥ 100 KiB estimated savings.
 - **Not covered by PSI:** password-protected stores. A local Lighthouse fallback (P7-06) must not give
   Chrome open network access — it needs pinned, pre-verified public IPs or an egress-isolated worker.
+
+### D-035 · Historical SEO comparison from page snapshots (Phase 7) · 2026-12-02
+
+- **Page by page, not issue by issue.** The issue diff (new/fixed, P6-01) misses changes no rule
+  flags — a rewritten title, a canonical that moved, a page that quietly became `noindex`. The SEO
+  diff compares what each audit recorded per URL: a pure engine function over two snapshot
+  projections, computed when the comparison is requested; nothing extra is stored.
+- **Snapshots record the HTTP status.** Audits from before this change have none, so the comparison
+  reports `statusesKnown: false` and skips errors, indexability and page edits instead of guessing.
+- **Indexability is explained in words** with one precedence: HTTP ≥ 400 → redirect → `noindex`
+  (meta robots or `X-Robots-Tag`) → canonical to another URL → indexable. A page only counts as lost
+  or gained between a known indexable and a known non-indexable state.
+- **Title, description and canonical changes need the page served by both audits** (2xx, no
+  redirect) and ignore whitespace, so an error page’s title is never a “title change”.
+- **Missing pages only when both crawls covered the whole site** (discovery stopped because it
+  finished, not at a page or time cap): a capped crawl can’t tell “gone” from “not reached”. New pages
+  are always listed.
+- **Cheap reads:** a raw SQL projection pulls only status, title, description, robots, first
+  canonical and last redirect location from the snapshot JSON, which also holds heavy structured
+  data and content blocks. Both runs are loaded through the tenant-scoped run lookup first.
+- **Bounded output:** at most 50 URLs per group, with full counts alongside; the UI opens
+  regressions and collapses improvements and edits.
