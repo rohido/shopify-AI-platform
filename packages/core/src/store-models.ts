@@ -175,6 +175,43 @@ export interface StorePage {
   templateSuffix: string | null;
 }
 
+/** Store records that have a storefront page of their own (P8-01 reconciliation). */
+export const CATALOG_KINDS = ['PRODUCT', 'COLLECTION', 'PAGE', 'ARTICLE'] as const;
+export type CatalogKind = (typeof CATALOG_KINDS)[number];
+
+/** What a navigation menu item opens: a store record, a built-in page or a plain URL. */
+export const MENU_ITEM_KINDS = [
+  'PRODUCT',
+  'COLLECTION',
+  'PAGE',
+  'BLOG',
+  'ARTICLE',
+  'URL',
+  'BUILT_IN',
+] as const;
+export type MenuItemKind = (typeof MENU_ITEM_KINDS)[number];
+
+export interface StoreMenuItem {
+  externalId: string;
+  title: string;
+  kind: MenuItemKind;
+  /** As the platform stores it: a path for store pages, absolute for other sites; null if unset. */
+  url: string | null;
+  /** The linked record (`externalId` of a product, collection, page, blog or article). */
+  resourceExternalId: string | null;
+  items: StoreMenuItem[];
+}
+
+/** An online-store navigation menu (main menu, footer, …) with its nested items. */
+export interface StoreMenu {
+  externalId: string;
+  handle: string;
+  title: string;
+  /** The platform's built-in menus (e.g. main menu and footer), which can't be deleted. */
+  isDefault: boolean;
+  items: StoreMenuItem[];
+}
+
 /** Entity counts of one sync (or of the current store snapshot). */
 export interface StoreDataCounts {
   products: number;

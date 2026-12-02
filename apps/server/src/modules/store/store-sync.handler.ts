@@ -185,6 +185,12 @@ export class StoreSyncHandler implements QueueHandler {
       if (!updatedSince && result.skipped === 0) {
         await writer.prune();
       }
+      if (result.warnings.length > 0) {
+        this.logger.warn(
+          { projectId: integration.projectId, syncRunId, warnings: result.warnings },
+          'Store sync left out optional data',
+        );
+      }
       const completedAt = new Date();
       await this.prisma.syncRun.update({
         where: { id: syncRunId },

@@ -33,6 +33,8 @@ export interface MockCatalog {
   collections: MockEntity[];
   blogs: MockEntity[];
   pages: MockEntity[];
+  /** Navigation menus as the Admin API returns them (nested `items`). */
+  menus: Line[];
 }
 
 const gid = (type: string, id: number) => `gid://shopify/${type}/${id}`;
@@ -63,7 +65,8 @@ const longArticle = (n: number): string =>
 /**
  * Every content finding the default catalogue must produce (P4-10): `[ruleId, entityKey]`, with
  * `*` for group findings (keyed by a hash). Clean controls (products 13–14, article 2, the
- * Featured and On Sale collections) must produce none.
+ * Featured and On Sale collections, menu items other than 4, 5 and 9) must produce none. Menu
+ * item 9 links to a page the storefront lacks: only a crawl that reaches it can report it.
  */
 export const MOCK_EXPECTED_CONTENT_FINDINGS: readonly (readonly [string, string])[] = [
   ['content.product.barcode_invalid', gid('ProductVariant', 101)],
@@ -100,6 +103,9 @@ export const MOCK_EXPECTED_CONTENT_FINDINGS: readonly (readonly [string, string]
   ['content.collection.description_missing', gid('Collection', 3)],
   ['content.collection.seo_missing', gid('Collection', 3)],
   ['content.collection.products_uncovered', 'store'],
+  // Menus (P8-01): a draft product and the empty collection in the main menu.
+  ['content.navigation.hidden_target', gid('MenuItem', 4)],
+  ['content.navigation.hidden_target', gid('MenuItem', 5)],
   ['content.article.body_short', gid('Article', 1)],
   ['content.article.heading_hierarchy', gid('Article', 1)],
   ['content.article.image_alt_missing', gid('Article', 1)],
@@ -146,7 +152,9 @@ export function createMockCatalog(options: MockCatalogOptions = {}): MockCatalog
       createdAt: at(0),
       updatedAt,
       publishedAt: n === 8 ? null : at(n),
-      onlineStoreUrl: n === 8 ? null : `https://demo-store.com/products/demo-product-${n}`,
+      // Like Shopify: no online-store URL unless published there (8 is a draft, 9 isn't published).
+      onlineStoreUrl:
+        n === 8 || n === 9 ? null : `https://demo-store.com/products/demo-product-${n}`,
       totalInventory: 10,
       tracksInventory: true,
       hasOnlyDefaultVariant: n % 2 !== 0,
@@ -347,7 +355,66 @@ export function createMockCatalog(options: MockCatalogOptions = {}): MockCatalog
     ],
   }));
 
-  return { shopName: 'Demo Store', locations, products, inventoryItems, collections, blogs, pages };
+  return {
+    shopName: 'Demo Store',
+    locations,
+    products,
+    inventoryItems,
+    collections,
+    blogs,
+    pages,
+    menus: demoMenus(),
+  };
+}
+
+const menuItem = (
+  id: number,
+  title: string,
+  type: string,
+  url: string,
+  resourceId: string | null = null,
+  items: Line[] = [],
+): Line => ({ id: gid('MenuItem', id), title, type, url, resourceId, items });
+
+/**
+ * Main menu and footer (P8-01): items 4 (a draft product), 5 (the empty collection) and 9 (a page
+ * the storefront doesn't have) lead nowhere; the rest are clean controls.
+ */
+function demoMenus(): Line[] {
+  return [
+    {
+      id: gid('Menu', 1),
+      handle: 'main-menu',
+      title: 'Main menu',
+      isDefault: true,
+      items: [
+        menuItem(1, 'Home', 'FRONTPAGE', '/'),
+        menuItem(2, 'Featured', 'COLLECTION', '/collections/featured', gid('Collection', 1), [
+          menuItem(3, 'Demo Product 1', 'PRODUCT', '/products/demo-product-1', gid('Product', 1)),
+          menuItem(4, 'Old favourite', 'PRODUCT', '/products/demo-product-8', gid('Product', 8)),
+        ]),
+        menuItem(
+          5,
+          'Coming soon',
+          'COLLECTION',
+          '/collections/empty-collection',
+          gid('Collection', 3),
+        ),
+        menuItem(6, 'About', 'PAGE', '/pages/about', gid('Page', 1)),
+      ],
+    },
+    {
+      id: gid('Menu', 2),
+      handle: 'footer',
+      title: 'Footer menu',
+      isDefault: true,
+      items: [
+        menuItem(7, 'Search', 'SEARCH', '/search'),
+        menuItem(8, 'News', 'BLOG', '/blogs/news', gid('Blog', 1)),
+        menuItem(9, 'Shipping', 'HTTP', '/pages/shipping'),
+      ],
+    },
+  ];
 }
 
 export interface MockShopifyOptions {
@@ -565,6 +632,29 @@ export async function startMockShopify(options: MockShopifyOptions): Promise<Moc
               partialDataUrl: null,
             }
           : null,
+      });
+      return;
+    }
+    if (query.includes('menus(')) {
+      if (!scopes.includes('read_online_store_navigation')) {
+        requests.push({ method: 'POST', path: req.url ?? '', kind: 'menus' });
+        send(
+          res,
+          200,
+          {
+            errors: [
+              {
+                message: 'Access denied for menus field.',
+                extensions: { code: 'ACCESS_DENIED' },
+              },
+            ],
+          },
+          headers,
+        );
+        return;
+      }
+      reply('menus', {
+        menus: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: catalog.menus },
       });
       return;
     }

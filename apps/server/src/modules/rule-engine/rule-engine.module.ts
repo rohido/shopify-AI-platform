@@ -18,15 +18,18 @@ import { SecurityAuditHandler } from './security-audit.handler.js';
 import { SeoAuditHandler } from './seo-audit.handler.js';
 import { StoreInputLoader } from './store-input.loader.js';
 import { StoreOfferLoader } from './store-offer.loader.js';
+import { StorefrontAuditHandler } from './storefront-audit.handler.js';
+import { StorefrontInputLoader } from './storefront-input.loader.js';
 import { TransportProbeService } from './transport-probe.service.js';
 
-/** Worker side of the rule-based modules: SEO, Security and the Content sub-modules. */
+/** Worker side of the rule-based modules: SEO, Security, the Content sub-modules and the storefront reconciliation. */
 @Module({
   imports: [OrchestratorModule, CrawlerNetworkModule],
   providers: [
     CrawlInputLoader,
     StoreInputLoader,
     StoreOfferLoader,
+    StorefrontInputLoader,
     PlatformDomainProbe,
     IssueRecorder,
     RuleAuditService,
@@ -36,6 +39,7 @@ import { TransportProbeService } from './transport-probe.service.js';
     ContentAuditService,
     SeoAuditHandler,
     SecurityAuditHandler,
+    StorefrontAuditHandler,
     {
       provide: CONTENT_AUDIT_HANDLERS,
       useFactory: (service: ContentAuditService) =>
@@ -48,6 +52,7 @@ import { TransportProbeService } from './transport-probe.service.js';
   exports: [
     SeoAuditHandler,
     SecurityAuditHandler,
+    StorefrontAuditHandler,
     CONTENT_AUDIT_HANDLERS,
     IssueRecorder,
     RuleAuditService,

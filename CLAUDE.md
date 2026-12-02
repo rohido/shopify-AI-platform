@@ -147,6 +147,9 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   `WEB_ORIGIN` (and `E2E_BASE_URL` for the E2E suites), or every mutation fails.
 - A running `next dev` reloads `next.config.ts` on every save: change it in one write. A
   half-applied multi-step edit crashes the dev server.
+- After big `node_modules` changes (`pnpm add`), a long-running `next dev` can keep stale
+  `@qa/core` modules: SSR 500s with an export `undefined` in core while the client renders fine.
+  Restart `next dev` before suspecting the code.
 - `next.config.ts` imports `API_PREFIX` from `@qa/core`'s build, and Next re-reads it only when the
   config file changes: rebuild `@qa/core` first, or restart `next dev` after rebuilding — otherwise
   the prefix is `undefined` and every `/api/v1` call 404s.

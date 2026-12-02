@@ -6,6 +6,7 @@ import type {
   ModuleFacts,
   ModuleJobDto,
   ProductFacts,
+  StorefrontFacts,
 } from '@qa/core';
 import { ScoreValue } from '@/components/issues/issue-badges';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -194,6 +195,101 @@ export function ModuleJobs({ jobs }: { jobs: ModuleJobDto[] }) {
 }
 
 /** Store-data metrics of a run (PRD §6.3A–§6.9A), one section per sub-module that ran. */
+const RECORD_LABEL: Record<StorefrontFacts['records'][number]['kind'], string> = {
+  PRODUCT: 'Products',
+  COLLECTION: 'Collections',
+  PAGE: 'Pages',
+  ARTICLE: 'Articles',
+};
+
+function Cell({ value, warn = false }: { value: number; warn?: boolean }) {
+  return (
+    <td
+      className={`px-2 py-1.5 text-right ${warn && value > 0 ? 'font-medium text-amber-600 dark:text-amber-400' : ''}`}
+    >
+      {value}
+    </td>
+  );
+}
+
+/** Admin records against this audit's crawl, and the navigation menus (P8-01). */
+function Storefront({ facts }: { facts: StorefrontFacts }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Storefront vs store admin</CardTitle>
+        <CardDescription>
+          What the store admin says is live or hidden, against what this audit’s crawl got. Only
+          crawled URLs are judged
+          {facts.crawlComplete
+            ? '.'
+            : ' — the crawl stopped early, so some records weren’t reached.'}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {/* Eight columns don't fit a phone: the table scrolls inside the card. */}
+        <div className="overflow-x-auto rounded-md ring-1 ring-foreground/10">
+          <table className="w-full min-w-[40rem] text-sm">
+            <thead className="bg-muted/50 text-xs text-muted-foreground">
+              <tr>
+                {[
+                  'Records',
+                  'Live in admin',
+                  'Hidden in admin',
+                  'Live, crawled',
+                  'Live, don’t open',
+                  'Hidden, still open',
+                  'Hidden, still linked',
+                ].map((column, index) => (
+                  <th
+                    key={column}
+                    scope="col"
+                    className={`px-2 py-1.5 font-medium ${index === 0 ? 'text-left' : 'text-right'}`}
+                  >
+                    {column}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y tabular-nums">
+              {facts.records.map((row) => (
+                <tr key={row.kind}>
+                  <th scope="row" className="px-2 py-1.5 text-left font-normal">
+                    {RECORD_LABEL[row.kind]}
+                  </th>
+                  <Cell value={row.live} />
+                  <Cell value={row.hidden} />
+                  <Cell value={row.liveCrawled} />
+                  <Cell value={row.liveFailing} warn />
+                  <Cell value={row.hiddenOpened} warn />
+                  <Cell value={row.hiddenLinked} warn />
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        {facts.menus.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            Navigation menus couldn’t be read, so menu links weren’t checked (the store connection
+            needs the online store navigation permission).
+          </p>
+        ) : (
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            {facts.menus.map((menu) => (
+              <Metric
+                key={menu.handle}
+                label={`${menu.title} · ${menu.items} item${menu.items === 1 ? '' : 's'}`}
+                value={`${menu.problems} problem${menu.problems === 1 ? '' : 's'}`}
+                warn={menu.problems > 0}
+              />
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function ContentFactsView({ facts }: { facts: ModuleFacts[] }) {
   return (
     <div className="space-y-4">
@@ -209,6 +305,8 @@ export function ContentFactsView({ facts }: { facts: ModuleFacts[] }) {
             return <Blogs key={item.kind} facts={item} />;
           case 'CONTENT_MEDIA':
             return <Media key={item.kind} facts={item} />;
+          case 'STOREFRONT':
+            return <Storefront key={item.kind} facts={item} />;
           default:
             return null;
         }

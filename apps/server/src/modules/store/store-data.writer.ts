@@ -4,6 +4,7 @@ import type {
   StoreCollection,
   StoreInventoryLevel,
   StoreLocation,
+  StoreMenu,
   StorePage,
 } from '@qa/core';
 import type { MappedProduct, StoreSyncSink } from '@qa/shopify';
@@ -289,6 +290,27 @@ export class StoreDataWriter implements StoreSyncSink {
     );
   }
 
+  async menus(items: StoreMenu[]): Promise<void> {
+    await this.prisma.$transaction(
+      items.map((menu) => {
+        const data = {
+          handle: menu.handle,
+          title: menu.title,
+          isDefault: menu.isDefault,
+          items: toJsonValue(menu.items),
+          ...this.stamp,
+        };
+        return this.prisma.storeMenu.upsert({
+          where: {
+            projectId_externalId: { projectId: this.projectId, externalId: menu.externalId },
+          },
+          create: { projectId: this.projectId, externalId: menu.externalId, ...data },
+          update: data,
+        });
+      }),
+    );
+  }
+
   /**
    * After a complete full sync: delete everything this sync didn't see (removed in the store).
    * "Not seen" means not written since this sync started — never "written by another sync", so a
@@ -308,6 +330,7 @@ export class StoreDataWriter implements StoreSyncSink {
       this.prisma.article.deleteMany({ where: stale }),
       this.prisma.blog.deleteMany({ where: stale }),
       this.prisma.shopPage.deleteMany({ where: stale }),
+      this.prisma.storeMenu.deleteMany({ where: stale }),
     ]);
   }
 }
@@ -326,5 +349,6 @@ export async function purgeStoreData(prisma: PrismaService, projectId: string): 
     prisma.article.deleteMany({ where }),
     prisma.blog.deleteMany({ where }),
     prisma.shopPage.deleteMany({ where }),
+    prisma.storeMenu.deleteMany({ where }),
   ]);
 }

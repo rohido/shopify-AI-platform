@@ -5,6 +5,7 @@ import {
   PERFORMANCE_STRATEGIES,
   performancePageSchema,
 } from './performance.js';
+import { CATALOG_KINDS } from './store-models.js';
 
 /**
  * Result the discovery job stores in `test_jobs.result`; audit modules read it back, so it is a
@@ -287,8 +288,40 @@ export const performanceFactsSchema = z.object({
 });
 export type PerformanceFacts = z.infer<typeof performanceFactsSchema>;
 
+/** Storefront ↔ store admin reconciliation (P8-01), per record kind and per menu. */
+export const storefrontFactsSchema = z.object({
+  kind: z.literal('STOREFRONT'),
+  /** False when the crawl stopped early: records may simply not have been reached. */
+  crawlComplete: z.boolean(),
+  records: z.array(
+    z.object({
+      kind: z.enum(CATALOG_KINDS),
+      /** Live on the online store according to the admin, and hidden there. */
+      live: z.number().int(),
+      hidden: z.number().int(),
+      /** Live records whose storefront URL this crawl requested, and those that failed. */
+      liveCrawled: z.number().int(),
+      liveFailing: z.number().int(),
+      /** Hidden records the storefront still served, and hidden records pages link to. */
+      hiddenOpened: z.number().int(),
+      hiddenLinked: z.number().int(),
+    }),
+  ),
+  /** Empty when the store's navigation couldn't be read. */
+  menus: z.array(
+    z.object({
+      handle: z.string(),
+      title: z.string(),
+      items: z.number().int(),
+      problems: z.number().int(),
+    }),
+  ),
+});
+export type StorefrontFacts = z.infer<typeof storefrontFactsSchema>;
+
 export const moduleFactsSchema = z.discriminatedUnion('kind', [
   performanceFactsSchema,
+  storefrontFactsSchema,
   uiFactsSchema,
   uxFactsSchema,
   seoFactsSchema,

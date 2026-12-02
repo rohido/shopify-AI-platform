@@ -56,6 +56,43 @@ export const LOCATIONS_QUERY = `query Locations($cursor: String) {
   }
 }`;
 
+/** Online-store navigation (P8-01); menus nest up to three levels. Needs `read_online_store_navigation`. */
+export const MENUS_QUERY = `query Menus($cursor: String) {
+  menus(first: 50, after: $cursor) {
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    nodes {
+      id
+      handle
+      title
+      isDefault
+      items {
+        id
+        title
+        type
+        url
+        resourceId
+        items {
+          id
+          title
+          type
+          url
+          resourceId
+          items {
+            id
+            title
+            type
+            url
+            resourceId
+          }
+        }
+      }
+    }
+  }
+}`;
+
 export const RUN_BULK_QUERY_MUTATION = `mutation RunBulkQuery($query: String!, $groupObjects: Boolean!) {
   bulkOperationRunQuery(query: $query, groupObjects: $groupObjects) {
     bulkOperation {

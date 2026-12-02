@@ -957,6 +957,23 @@ model ShopPage {
   @@map("shop_pages")
 }
 
+/// Online-store navigation menus (P8-01). `items` holds StoreMenuItem[] (@qa/core), nested the way
+/// the platform nests them (up to three levels).
+model StoreMenu {
+  id            String   @id @default(uuid(7)) @db.Uuid
+  projectId     String   @map("project_id") @db.Uuid
+  externalId    String   @map("external_id")
+  handle        String
+  title         String
+  isDefault     Boolean  @map("is_default")
+  items         Json
+  lastSyncRunId String   @map("last_sync_run_id") @db.Uuid
+  lastSyncedAt  DateTime @map("last_synced_at") @db.Timestamptz(3)
+
+  @@unique([projectId, externalId])
+  @@map("store_menus")
+}
+
 /// One sampled page rendered at one viewport in an audit (P5-02/P5-03): screenshot artifacts,
 /// measured layout facts and what happened on the wire.
 model UiCapture {

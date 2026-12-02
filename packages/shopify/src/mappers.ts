@@ -1,6 +1,7 @@
 import {
   type ChannelPublication,
   INVENTORY_POLICIES,
+  type MenuItemKind,
   PRODUCT_STATUSES,
   type ShopInfo,
   type StoreArticle,
@@ -9,6 +10,8 @@ import {
   type StoreInventoryLevel,
   type StoreLocation,
   type StoreMedia,
+  type StoreMenu,
+  type StoreMenuItem,
   type StoreMetafield,
   type StorePage,
   type StoreProduct,
@@ -462,6 +465,76 @@ export function mapPageGroup(group: BulkGroup): MapResult<StorePage> {
       updatedAt: p.updatedAt,
       templateSuffix: p.templateSuffix,
     },
+  };
+}
+
+interface RawMenuItem {
+  id: string;
+  title: string;
+  type: string;
+  url?: string | null | undefined;
+  resourceId?: string | null | undefined;
+  items?: RawMenuItem[] | undefined;
+}
+
+const menuItemSchema: z.ZodType<RawMenuItem> = z.object({
+  id: z.string(),
+  title: z.string(),
+  type: z.string(),
+  url: z.string().nullable().optional(),
+  resourceId: z.string().nullable().optional(),
+  get items() {
+    return z.array(menuItemSchema).optional();
+  },
+});
+
+const menuSchema = z.object({
+  id: z.string(),
+  handle: z.string(),
+  title: z.string(),
+  isDefault: z.boolean(),
+  items: z.array(menuItemSchema),
+});
+
+export const menusPageSchema = z.object({
+  menus: z.object({
+    pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+    nodes: z.array(z.unknown()),
+  }),
+});
+
+/** Shopify menu item types that open a synced record; the rest are built-in pages or URLs. */
+const MENU_ITEM_KINDS: Readonly<Record<string, MenuItemKind>> = {
+  PRODUCT: 'PRODUCT',
+  COLLECTION: 'COLLECTION',
+  PAGE: 'PAGE',
+  BLOG: 'BLOG',
+  ARTICLE: 'ARTICLE',
+  HTTP: 'URL',
+};
+
+function toMenuItem(item: RawMenuItem): StoreMenuItem {
+  return {
+    externalId: item.id,
+    title: item.title,
+    kind: MENU_ITEM_KINDS[item.type] ?? 'BUILT_IN',
+    url: item.url ?? null,
+    resourceExternalId: item.resourceId ?? null,
+    items: (item.items ?? []).map(toMenuItem),
+  };
+}
+
+export function mapMenu(node: unknown): StoreMenu | null {
+  const parsed = menuSchema.safeParse(node);
+  if (!parsed.success) {
+    return null;
+  }
+  return {
+    externalId: parsed.data.id,
+    handle: parsed.data.handle,
+    title: parsed.data.title,
+    isDefault: parsed.data.isDefault,
+    items: parsed.data.items.map(toMenuItem),
   };
 }
 

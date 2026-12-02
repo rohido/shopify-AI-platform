@@ -4,6 +4,7 @@ import type {
   StoreCollection,
   StoreInventoryLevel,
   StoreLocation,
+  StoreMenu,
   StorePage,
 } from '@qa/core';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -15,6 +16,7 @@ import {
   type MappedProduct,
   mapShopInfo,
   SHOP_INFO_QUERY,
+  SHOPIFY_SCOPES,
   ShopifyAuthError,
   type ShopifyTransport,
   type StoreSyncSink,
@@ -31,6 +33,7 @@ function memorySink() {
     collections: [] as StoreCollection[],
     blogs: [] as { blog: StoreBlog; articles: StoreArticle[] }[],
     pages: [] as StorePage[],
+    menus: [] as StoreMenu[],
     batches: 0,
   };
   const push =
@@ -46,6 +49,7 @@ function memorySink() {
     collections: push(data.collections),
     blogs: push(data.blogs),
     pages: push(data.pages),
+    menus: push(data.menus),
   };
   return { sink, data };
 }
@@ -98,6 +102,7 @@ describe('store sync against the mock Shopify', () => {
     const result = await syncStore(client, store.transport, sink, { ...fastBulk, batchSize: 5 });
     expect(result).toEqual({
       skipped: 0,
+      warnings: [],
       counts: {
         locations: 2,
         products: 14,
@@ -152,6 +157,45 @@ describe('store sync against the mock Shopify', () => {
       data.collections.find((c) => c.handle === 'empty-collection')?.productExternalIds,
     ).toEqual([]);
     expect(data.blogs[0]?.articles.map((a) => a.isPublished)).toEqual([true, true, false]);
+
+    // Navigation (P8-01): nested items keep their order; record links keep the record's id.
+    expect(data.menus.map((menu) => [menu.handle, menu.isDefault])).toEqual([
+      ['main-menu', true],
+      ['footer', true],
+    ]);
+    const featured = data.menus[0]?.items[1];
+    expect(featured).toMatchObject({
+      title: 'Featured',
+      kind: 'COLLECTION',
+      url: '/collections/featured',
+      resourceExternalId: 'gid://shopify/Collection/1',
+    });
+    expect(featured?.items.map((item) => [item.title, item.kind, item.resourceExternalId])).toEqual(
+      [
+        ['Demo Product 1', 'PRODUCT', 'gid://shopify/Product/1'],
+        ['Old favourite', 'PRODUCT', 'gid://shopify/Product/8'],
+      ],
+    );
+    expect(data.menus[1]?.items.map((item) => [item.title, item.kind])).toEqual([
+      ['Search', 'BUILT_IN'],
+      ['News', 'BLOG'],
+      ['Shipping', 'URL'],
+    ]);
+  });
+
+  it('skips menus with a warning when the connection may not read navigation', async () => {
+    const store = await mockStore({
+      grantedScopes: SHOPIFY_SCOPES.filter((scope) => scope !== 'read_online_store_navigation'),
+    });
+    close = store.close;
+    const { client } = await connectedClient(store.transport, store.mock);
+    const { sink, data } = memorySink();
+    const result = await syncStore(client, store.transport, sink, fastBulk);
+    expect(result.warnings).toEqual([
+      'Navigation menus were not synced: the connection lacks the read_online_store_navigation scope',
+    ]);
+    expect(data.menus).toEqual([]);
+    expect(result.counts.products).toBe(14);
   });
 
   it('syncs only entities updated after the cursor', async () => {

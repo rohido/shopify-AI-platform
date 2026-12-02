@@ -102,7 +102,7 @@ describe('test runs', () => {
         .filter((job) => job.module === 'CONTENT')
         .map((job) => (job.result as { reason?: string } | null)?.reason),
     );
-    expect(contentReasons).toEqual(new Set(['NOT_CONNECTED', 'NOT_IMPLEMENTED']));
+    expect(contentReasons).toEqual(new Set(['NOT_CONNECTED']));
     expect(finished.startedAt).not.toBeNull();
     expect(finished.completedAt).not.toBeNull();
     const event = await t.prisma.outboxEvent.findFirstOrThrow();

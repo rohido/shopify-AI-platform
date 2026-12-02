@@ -5,6 +5,7 @@ import type {
   StoreDataCounts,
   StoreInventoryLevel,
   StoreLocation,
+  StoreMenu,
   StorePage,
 } from '@qa/core';
 import type { AdminClient } from './admin-client.js';
@@ -15,6 +16,7 @@ import {
   readJsonl,
   runBulkQuery,
 } from './bulk.js';
+import { ShopifyApiError } from './errors.js';
 import {
   locationsPageSchema,
   type MappedProduct,
@@ -23,14 +25,17 @@ import {
   mapCollectionGroup,
   mapInventoryGroup,
   mapLocation,
+  mapMenu,
   mapPageGroup,
   mapProductGroup,
+  menusPageSchema,
 } from './mappers.js';
 import {
   blogsBulkQuery,
   collectionsBulkQuery,
   inventoryBulkQuery,
   LOCATIONS_QUERY,
+  MENUS_QUERY,
   pagesBulkQuery,
   productsBulkQuery,
 } from './queries.js';
@@ -44,6 +49,7 @@ export interface StoreSyncSink {
   collections(items: StoreCollection[]): Promise<void>;
   blogs(items: { blog: StoreBlog; articles: StoreArticle[] }[]): Promise<void>;
   pages(items: StorePage[]): Promise<void>;
+  menus(items: StoreMenu[]): Promise<void>;
 }
 
 export interface StoreSyncOptions extends BulkRunOptions {
@@ -59,12 +65,15 @@ export type StoreSyncStage =
   | 'inventory'
   | 'collections'
   | 'blogs'
-  | 'pages';
+  | 'pages'
+  | 'menus';
 
 export interface StoreSyncResult {
   counts: StoreDataCounts;
   /** Lines that failed validation and were left out (surfaced on the sync run). */
   skipped: number;
+  /** Optional data the store didn't give us (e.g. menus without the navigation scope). */
+  warnings: string[];
 }
 
 export const emptyStoreCounts = (): StoreDataCounts => ({
@@ -82,8 +91,8 @@ export const emptyStoreCounts = (): StoreDataCounts => ({
 /**
  * Pulls a store's catalogue and content through bulk operations (P3-05): locations, products
  * (variants, media, metafields, publications), inventory levels × locations, collections with
- * memberships, blogs with articles, pages. Blogs and pages are always read in full (small); the
- * rest honour `updatedSince` for incremental syncs.
+ * memberships, blogs with articles, pages, navigation menus. Blogs, pages and menus are always read
+ * in full (small); the rest honour `updatedSince` for incremental syncs.
  */
 export async function syncStore(
   client: AdminClient,
@@ -92,6 +101,7 @@ export async function syncStore(
   options: StoreSyncOptions = {},
 ): Promise<StoreSyncResult> {
   const counts = emptyStoreCounts();
+  const warnings: string[] = [];
   let skipped = 0;
   const batchSize = options.batchSize ?? 100;
   const progress = (stage: StoreSyncStage) => options.onProgress?.(stage, { ...counts });
@@ -176,7 +186,44 @@ export async function syncStore(
     },
     'pages',
   );
-  return { counts, skipped };
+  if (!(await syncMenus(client, sink, options))) {
+    warnings.push(
+      'Navigation menus were not synced: the connection lacks the read_online_store_navigation scope',
+    );
+  }
+  progress('menus');
+  return { counts, skipped, warnings };
+}
+
+/** False when the token may not read navigation (older connections): menus are optional data. */
+async function syncMenus(
+  client: AdminClient,
+  sink: StoreSyncSink,
+  options: StoreSyncOptions,
+): Promise<boolean> {
+  let cursor: string | null = null;
+  const menus: StoreMenu[] = [];
+  try {
+    do {
+      const response: unknown = await client.request(
+        MENUS_QUERY,
+        { cursor },
+        options.signal ? { signal: options.signal } : {},
+      );
+      const page = menusPageSchema.parse(response).menus;
+      menus.push(...page.nodes.map(mapMenu).filter((menu): menu is StoreMenu => menu !== null));
+      cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+    } while (cursor);
+  } catch (error) {
+    if (error instanceof ShopifyApiError && error.code === 'ACCESS_DENIED') {
+      return false;
+    }
+    throw error;
+  }
+  if (menus.length > 0) {
+    await sink.menus(menus);
+  }
+  return true;
 }
 
 async function syncLocations(

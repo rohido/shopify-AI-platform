@@ -559,3 +559,32 @@ P3-01 re-check of D-005 against Shopify's current docs. What changed and what we
 - **Honest labels:** facts record `source: LOCAL`; lab readings from our worker carry confidence 0.8,
   because CPU-bound metrics (TBT, LCP) scale with our hardware rather than Google’s reference
   machines; the dashboard says where the numbers come from and why real-user data is missing.
+
+### D-037 · Storefront ↔ store admin reconciliation (Phase 8) · 2026-12-02
+
+- **Both sides from the same audit.** Content’s `content-linking` job compares this audit’s crawl
+  with this audit’s store sync; a sync that didn’t complete skips the job, so nothing is judged on
+  stale data. Without a crawl only the navigation menus can be judged.
+- **Matching pages to records:** Shopify pages print the record’s `resourceId`, compared with the
+  numeric id of the admin GID (exact). Pages that failed print nothing, so their URL handle is used:
+  `/products/<h>` (also collection-scoped and market-prefixed), `/collections/<h>` (not the
+  built-in `all`, `vendors`, `types`), `/pages/<h>`, `/blogs/<blog>/<article>`.
+- **Live means what an anonymous shopper gets:** products active or unlisted with an Online Store
+  URL or publication; collections published on the Online Store; pages and articles published with
+  their publish date passed. Everything else is hidden, with the admin’s own reason.
+- **Only checks that need both sides** — admin-only checks (empty or unpublished collections,
+  article links to hidden products) stay in the Content rules, structured-data prices and stock in
+  P7-01: a live record whose URL fails or lands on another record (market redirects to the same
+  record are fine; fetch errors and the password page prove nothing); a hidden record whose page
+  still renders (exact id only); pages linking to hidden records, grouped per record (menu targets
+  are reported once, as the menu problem); a collection’s plain first page listing no product while
+  the admin has purchasable members (links on at least half of at least four pages are navigation
+  and don’t count; confidence 0.7); menu items pointing to hidden, deleted or product-less records,
+  and menu URLs that failed in the crawl.
+- **Menus come from the Admin API** (`menus`, `read_online_store_navigation`, three levels), read
+  in full on every sync. A connection without the scope only loses the menu checks (sync warning).
+- **Lifecycle:** each rule returns the records or menu items it judged; “links to hidden items”
+  only resolve after a complete crawl, when a missing link really means it’s gone.
+- **Not used: `/products/<handle>.js`.** It is the platform’s own copy of the admin data, so a
+  difference would be sync lag or market pricing rather than a store problem. What the product page
+  visibly shows per variant is P9-01.

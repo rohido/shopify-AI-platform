@@ -29,6 +29,7 @@ import { CONTENT_AUDIT_HANDLERS } from './modules/rule-engine/content-audit.serv
 import { RuleEngineModule } from './modules/rule-engine/rule-engine.module.js';
 import { SecurityAuditHandler } from './modules/rule-engine/security-audit.handler.js';
 import { SeoAuditHandler } from './modules/rule-engine/seo-audit.handler.js';
+import { StorefrontAuditHandler } from './modules/rule-engine/storefront-audit.handler.js';
 import { StoreSyncModule } from './modules/store/store.module.js';
 import { StoreSyncHandler } from './modules/store/store-sync.handler.js';
 import { QUEUE_HANDLERS, type QueueHandler } from './worker/queue-handler.js';
@@ -73,6 +74,7 @@ export class WorkerModule {
             SeoAuditHandler,
             SecurityAuditHandler,
             CONTENT_AUDIT_HANDLERS,
+            StorefrontAuditHandler,
             UiAuditHandler,
             UxAuditHandler,
             ReportHandler,
