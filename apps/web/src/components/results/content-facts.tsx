@@ -131,6 +131,8 @@ function Collections({ facts }: { facts: CollectionFacts }) {
       <Metric label="Missing description" {...flag(facts.missingDescription)} />
       <Metric label="SEO not customised" value={facts.missingSeo} />
       <Metric label="Products in no collection" value={facts.productsInNoCollection} />
+      <Metric label="Automated, members checked" value={facts.membershipChecked} />
+      <Metric label="Automated, not checkable" value={facts.membershipNotChecked} />
     </Section>
   );
 }

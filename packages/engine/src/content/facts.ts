@@ -7,6 +7,7 @@ import type {
   StoreInventoryLevel,
 } from '@qa/core';
 import type { RuleRunResult } from '../runner.js';
+import { expectedFor, isAutomated } from './collection-conditions.js';
 import {
   isBlank,
   isImage,
@@ -167,6 +168,7 @@ export function inventoryFacts(input: StoreAuditInput): InventoryFacts {
 
 export function collectionFacts(input: StoreAuditInput): CollectionFacts {
   const published = input.collections.filter(isPublishedCollection);
+  const automated = input.collections.filter(isAutomated);
   const products = new Map(input.products.map((product) => [product.externalId, product]));
   return {
     kind: 'CONTENT_COLLECTIONS',
@@ -192,6 +194,8 @@ export function collectionFacts(input: StoreAuditInput): CollectionFacts {
       liveProducts(input),
       (product) => product.collectionIds.length === 0,
     ),
+    membershipChecked: automated.filter((item) => expectedFor(input, item) !== null).length,
+    membershipNotChecked: automated.filter((item) => expectedFor(input, item) === null).length,
   };
 }
 

@@ -114,6 +114,73 @@ export interface StoreInventoryLevel {
   quantities: InventoryQuantities;
 }
 
+/** Product attributes collection conditions test that the evaluator models (P8-02). */
+export const COLLECTION_CONDITION_FIELDS = [
+  'PRODUCT_TAG',
+  'PRODUCT_TITLE',
+  'PRODUCT_TYPE',
+  'PRODUCT_VENDOR',
+  'PRODUCT_STATUS',
+  'VARIANT_TITLE',
+  'VARIANT_PRICE',
+  'VARIANT_COMPARE_AT_PRICE',
+  'VARIANT_INVENTORY',
+] as const;
+export type CollectionConditionField = (typeof COLLECTION_CONDITION_FIELDS)[number];
+
+/** One condition of an automated collection, as the platform defines it. */
+export interface CollectionCondition {
+  /** Null for condition types the evaluator doesn't model (metafields, category, weight, …). */
+  field: CollectionConditionField | null;
+  /** The platform's own name for the condition type (e.g. `ProductTag`), shown on evidence. */
+  platformType: string;
+  /** e.g. `EQUALS`, `CONTAINS`, `TAGGED_WITH`, `GREATER_THAN`, `IS_SET`; null when unknown. */
+  relation: string | null;
+  /** Compared values; amounts and quantities as decimal strings. */
+  values: string[];
+  /** Whether a product must match all of `values` or any one of them. */
+  matchType: 'ALL' | 'ANY';
+}
+
+/** Conditions plus manual selections and exclusions (the 2026-07 collection model). */
+export interface CollectionConditionsSource {
+  kind: 'CONDITIONS';
+  externalId: string;
+  /** Conditions pick variants rather than whole products; membership stays per product. */
+  targetsVariants: boolean;
+  /** How the inclusion conditions combine. */
+  matchType: 'ALL' | 'ANY';
+  conditions: CollectionCondition[];
+  includedProductIds: string[];
+  exclusion: {
+    matchType: 'ALL' | 'ANY';
+    conditions: CollectionCondition[];
+    collectionIds: string[];
+    productIds: string[];
+  };
+  /** False when the manual selections ran past what was read, so the lists above are partial. */
+  selectionsComplete: boolean;
+}
+
+/** Membership taken from other collections. */
+export interface CollectionSubCollectionsSource {
+  kind: 'SUB_COLLECTIONS';
+  externalId: string;
+  collectionIds: string[];
+}
+
+/** A source type this version of the adapter doesn't know. */
+export interface CollectionUnknownSource {
+  kind: 'UNKNOWN';
+  externalId: string;
+  platformType: string;
+}
+
+export type CollectionSource =
+  | CollectionConditionsSource
+  | CollectionSubCollectionsSource
+  | CollectionUnknownSource;
+
 export interface StoreCollection {
   externalId: string;
   title: string;
@@ -134,6 +201,8 @@ export interface StoreCollection {
   /** Member products in collection order. */
   productExternalIds: string[];
   publications: ChannelPublication[];
+  /** How membership is defined (P8-02); null until the sources have been read. */
+  sources: CollectionSource[] | null;
 }
 
 export interface StoreBlog {

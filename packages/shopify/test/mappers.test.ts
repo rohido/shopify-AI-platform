@@ -3,6 +3,7 @@ import {
   gidType,
   groupBulkLines,
   mapCollectionGroup,
+  mapCollectionSources,
   mapInventoryGroup,
   mapProductGroup,
 } from '../src/index.js';
@@ -108,5 +109,121 @@ describe('bulk grouping and mapping', () => {
     });
     expect(gidType('gid://shopify/MediaImage/5')).toBe('MediaImage');
     expect(gidType(42)).toBeNull();
+  });
+
+  it('maps collection sources, keeping condition types it does not model as unknown', () => {
+    const none = { pageInfo: { hasNextPage: false }, nodes: [] };
+    const mapped = mapCollectionSources({
+      id: 'gid://shopify/Collection/9',
+      sources: [
+        {
+          __typename: 'CollectionConditionsSource',
+          id: 'gid://shopify/CollectionSource/1',
+          targetType: 'VARIANTS',
+          inclusion: {
+            matchType: 'ANY',
+            conditions: [
+              {
+                __typename: 'CollectionSourceInclusionConditionVariantPrice',
+                priceRelation: 'GREATER_THAN',
+                price: { amount: '20.0', currencyCode: 'USD' },
+              },
+              {
+                __typename: 'CollectionSourceInclusionConditionVariantInventory',
+                inventoryRelation: 'LESS_THAN',
+                quantity: 3,
+              },
+              { __typename: 'CollectionSourceInclusionConditionMetafieldBoolean' },
+            ],
+            selections: {
+              pageInfo: { hasNextPage: true },
+              nodes: [{ product: { id: 'gid://shopify/Product/1' }, variantIds: null }],
+            },
+          },
+          exclusion: {
+            matchType: null,
+            conditions: [
+              {
+                __typename: 'CollectionSourceExclusionConditionProductVendor',
+                vendorRelation: 'EQUALS',
+                values: ['Acme'],
+                matchType: 'ANY',
+              },
+              {
+                __typename: 'CollectionSourceExclusionConditionCollection',
+                collections: [{ id: 'gid://shopify/Collection/4' }],
+              },
+            ],
+            selections: none,
+          },
+        },
+        {
+          __typename: 'CollectionSubCollectionsSource',
+          id: 'gid://shopify/CollectionSource/2',
+          collections: [{ id: 'gid://shopify/Collection/5' }],
+        },
+        { __typename: 'CollectionStorefrontSlotSource', id: 'gid://shopify/CollectionSource/3' },
+      ],
+    });
+    expect(mapped?.collectionExternalId).toBe('gid://shopify/Collection/9');
+    expect(mapped?.sources).toEqual([
+      {
+        kind: 'CONDITIONS',
+        externalId: 'gid://shopify/CollectionSource/1',
+        targetsVariants: true,
+        matchType: 'ANY',
+        conditions: [
+          {
+            field: 'VARIANT_PRICE',
+            platformType: 'VariantPrice',
+            relation: 'GREATER_THAN',
+            values: ['20.0'],
+            matchType: 'ANY',
+          },
+          {
+            field: 'VARIANT_INVENTORY',
+            platformType: 'VariantInventory',
+            relation: 'LESS_THAN',
+            values: ['3'],
+            matchType: 'ANY',
+          },
+          {
+            field: null,
+            platformType: 'MetafieldBoolean',
+            relation: null,
+            values: [],
+            matchType: 'ANY',
+          },
+        ],
+        includedProductIds: ['gid://shopify/Product/1'],
+        exclusion: {
+          matchType: 'ANY',
+          conditions: [
+            {
+              field: 'PRODUCT_VENDOR',
+              platformType: 'ProductVendor',
+              relation: 'EQUALS',
+              values: ['Acme'],
+              matchType: 'ANY',
+            },
+          ],
+          collectionIds: ['gid://shopify/Collection/4'],
+          productIds: [],
+        },
+        // More manual selections than were read: the evaluator must not trust the lists.
+        selectionsComplete: false,
+      },
+      {
+        kind: 'SUB_COLLECTIONS',
+        externalId: 'gid://shopify/CollectionSource/2',
+        collectionIds: ['gid://shopify/Collection/5'],
+      },
+      {
+        kind: 'UNKNOWN',
+        externalId: 'gid://shopify/CollectionSource/3',
+        platformType: 'CollectionStorefrontSlotSource',
+      },
+    ]);
+    expect(mapCollectionSources({ id: 'x' })).toBeNull();
   });
 });

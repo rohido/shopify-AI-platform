@@ -200,6 +200,7 @@ export function collection(overrides: Partial<AuditCollection> = {}): AuditColle
     rules: null,
     productExternalIds: [],
     publications: [ONLINE_STORE],
+    sources: null,
     adminUrl: null,
     ...overrides,
   };

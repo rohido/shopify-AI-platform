@@ -866,6 +866,8 @@ model Collection {
   imageHeight     Int?           @map("image_height")
   collectionType  CollectionType @map("collection_type")
   rules           Json?
+  /// CollectionSource[] (@qa/core, P8-02); null until the sources have been read.
+  sources         Json?
   publications    Json
   productCount    Int            @map("product_count")
   sourceUpdatedAt DateTime       @map("source_updated_at") @db.Timestamptz(3)

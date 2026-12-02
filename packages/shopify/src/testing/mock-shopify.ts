@@ -18,9 +18,9 @@ export interface MockCatalogOptions {
   pages?: number;
 }
 
-type Line = Record<string, unknown>;
+export type Line = Record<string, unknown>;
 
-interface MockEntity {
+export interface MockEntity {
   updatedAt: string;
   lines: Line[];
 }
@@ -35,6 +35,11 @@ export interface MockCatalog {
   pages: MockEntity[];
   /** Navigation menus as the Admin API returns them (nested `items`). */
   menus: Line[];
+  /**
+   * Membership sources per collection id, as COLLECTION_SOURCES_QUERY returns them; collections
+   * without an entry get sources derived from their members and legacy rule set.
+   */
+  collectionSources?: Record<string, Line[]>;
 }
 
 const gid = (type: string, id: number) => `gid://shopify/${type}/${id}`;
@@ -367,6 +372,46 @@ export function createMockCatalog(options: MockCatalogOptions = {}): MockCatalog
   };
 }
 
+const selections = (productIds: readonly string[]): Line => ({
+  pageInfo: { hasNextPage: false },
+  nodes: productIds.map((id) => ({ product: { id }, variantIds: null })),
+});
+
+/** The 2026-07 model of a mock collection: tag rules as conditions, manual members as selections. */
+export function mockCollectionSources(entity: MockEntity): Line[] {
+  const [collection, ...children] = entity.lines;
+  const id = String(collection?.id ?? '');
+  const ruleSet = (collection?.ruleSet ?? null) as {
+    appliedDisjunctively: boolean;
+    rules: { column: string; relation: string; condition: string }[];
+  } | null;
+  const members = children.flatMap((child) =>
+    typeof child.id === 'string' && child.id.startsWith('gid://shopify/Product/') ? [child.id] : [],
+  );
+  return [
+    {
+      __typename: 'CollectionConditionsSource',
+      id: id.replace('/Collection/', '/CollectionSource/'),
+      targetType: 'PRODUCTS',
+      inclusion: {
+        matchType: ruleSet ? (ruleSet.appliedDisjunctively ? 'ANY' : 'ALL') : null,
+        conditions: (ruleSet?.rules ?? []).map((rule) =>
+          rule.column === 'TAG'
+            ? {
+                __typename: 'CollectionSourceInclusionConditionProductTag',
+                tagRelation: 'TAGGED_WITH',
+                values: [rule.condition],
+                matchType: 'ANY',
+              }
+            : { __typename: 'CollectionSourceInclusionConditionUnknown' },
+        ),
+        selections: selections(ruleSet ? [] : members),
+      },
+      exclusion: { matchType: null, conditions: [], selections: selections([]) },
+    },
+  ];
+}
+
 const menuItem = (
   id: number,
   title: string,
@@ -632,6 +677,25 @@ export async function startMockShopify(options: MockShopifyOptions): Promise<Moc
               partialDataUrl: null,
             }
           : null,
+      });
+      return;
+    }
+    if (query.includes('query CollectionSources')) {
+      const first = Number(variables.first ?? 10);
+      const offset = Number(variables.cursor ?? 0);
+      const page = catalog.collections.slice(offset, offset + first);
+      const more = offset + first < catalog.collections.length;
+      reply('collection-sources', {
+        collections: {
+          pageInfo: { hasNextPage: more, endCursor: more ? String(offset + first) : null },
+          nodes: page.map((entity) => {
+            const id = String(entity.lines[0]?.id ?? '');
+            return {
+              id,
+              sources: catalog.collectionSources?.[id] ?? mockCollectionSources(entity),
+            };
+          }),
+        },
       });
       return;
     }

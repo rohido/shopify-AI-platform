@@ -215,6 +215,10 @@ export const collectionFactsSchema = z.object({
   missingDescription: count,
   missingSeo: count,
   productsInNoCollection: count,
+  /** Automated collections whose membership was worked out from their conditions (P8-02)… */
+  membershipChecked: count.default(0),
+  /** …and those using conditions or sources the evaluator doesn't model. */
+  membershipNotChecked: count.default(0),
 });
 export type CollectionFacts = z.infer<typeof collectionFactsSchema>;
 

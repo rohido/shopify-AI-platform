@@ -588,3 +588,29 @@ P3-01 re-check of D-005 against Shopify's current docs. What changed and what we
 - **Not used: `/products/<handle>.js`.** It is the platform’s own copy of the admin data, so a
   difference would be sync lag or market pricing rather than a store problem. What the product page
   visibly shows per variant is P9-01.
+
+### D-038 · Automated collections evaluated from their sources (Phase 8) · 2026-12-02
+
+- **The 2026-07 model, not `ruleSet`.** After the collections bulk export, a paginated
+  `collections { sources }` query (validated against 2026-10) reads condition sources — typed
+  inclusion conditions (aliased per type, since their relation enums differ), manual selections and
+  exclusions by tag, type, vendor, category, product or collection — and sub-collection sources.
+  Not part of the bulk export: selections are connections inside a list. Ten collections per page,
+  halved whenever Shopify finds a page too costly; 25 selections per source, more marks the source
+  partial. The collection type now follows the sources (new-model collections expose no rule set).
+- **Evaluated the way the platform defines it:** a product joins a condition source when one of its
+  variants satisfies the conditions (all or any, per source; product attributes are shared by every
+  variant; all or any of a condition’s values), or by manual selection; exclusions then remove it
+  (collection exclusions always apply); sub-collection sources add the other collections’ members.
+  Text ignores case and repeated spaces; prices compare to the cent.
+- **Modelled conditions:** product tag, title, type, vendor and status; variant title, price,
+  compare-at price and inventory. Metafield, category, weight and price-reduced conditions — and any
+  type the API adds later — are kept but not evaluated: such a collection isn’t compared at all and
+  counts as “not checkable”.
+- **Two checks.** _Condition matches no product_: a positive text condition value no product has,
+  with the closest existing value (same letters, or one or two typos away) — the typo finder.
+  _Members differ from conditions_: expected against actual membership for fully modelled
+  collections, at confidence 0.7, because the platform updates membership asynchronously and the
+  evaluator doesn’t see everything (e.g. market-specific data).
+- **Manual collections** keep the Phase 4 checks; expectations merchants define for them (PRD §6.6)
+  are P8-06.

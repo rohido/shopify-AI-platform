@@ -3,6 +3,12 @@ import { z } from 'zod';
 import { shortHash } from '../../rules/helpers.js';
 import type { Finding } from '../../types.js';
 import { defineRule } from '../../types.js';
+import {
+  conditionText,
+  deadConditions,
+  expectedFor,
+  isAutomated,
+} from '../collection-conditions.js';
 import { collectionRule, duplicateRule, summaryRule } from '../factories.js';
 import { isBlank, isLive, isPurchasable, valueKey } from '../helpers.js';
 import type { AuditCollection, AuditProduct, StoreAuditInput } from '../types.js';
@@ -263,4 +269,97 @@ export const productsUncovered = summaryRule({
   },
   summarize: (affected, considered) =>
     `${affected} of ${considered} live products are in no collection`,
+});
+
+// ---------- automated collections, evaluated from their sources (P8-02) ----------
+
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
+export const collectionConditionMatchesNothing = collectionRule({
+  ...collection,
+  id: 'content.collection.condition_matches_nothing',
+  severity: 'MEDIUM',
+  findingType: 'WARNING',
+  title: 'Collection condition matches no product',
+  description:
+    'A condition of this automated collection names a tag, type, vendor or title that no product in the store has — usually a typo, so the products it was meant for never join.',
+  recommendation:
+    'Correct the condition (or the products’ values) so the collection selects the products it was made for.',
+  appliesTo: (item) => isAutomated(item),
+  check: (item, input) => {
+    const dead = deadConditions(item, input);
+    const [first] = dead;
+    if (!first) {
+      return null;
+    }
+    return {
+      detail:
+        dead.length === 1
+          ? `${conditionText(first.condition, first.value)} matches no product${first.suggestion ? ` — did you mean “${first.suggestion.value}”?` : ''}`
+          : `${dead.length} conditions match no product`,
+      evidence: [
+        {
+          kind: 'table',
+          label: 'Conditions',
+          columns: ['Condition', 'Products matching', 'Closest existing value'],
+          rows: dead.map(({ condition, value, suggestion }) => [
+            conditionText(condition, value),
+            '0',
+            suggestion ? `${suggestion.value} (${plural(suggestion.products, 'product')})` : '—',
+          ]),
+        },
+      ],
+    };
+  },
+});
+
+export const collectionMembershipMismatch = collectionRule({
+  ...collection,
+  id: 'content.collection.membership_mismatch',
+  severity: 'MEDIUM',
+  findingType: 'WARNING',
+  confidence: 0.7,
+  title: 'Collection members differ from its conditions',
+  description:
+    'Working out this automated collection’s conditions on the synced catalogue selects different products than the store reports as members. Right after product edits the store may still be updating the collection; otherwise a condition doesn’t do what it seems to.',
+  recommendation:
+    'Check the listed products against the conditions; if products were edited just before the audit, sync again later.',
+  // Only collections whose every source and condition can be worked out here are judged.
+  appliesTo: (item, input) => isAutomated(item) && expectedFor(input, item) !== null,
+  check: (item, input) => {
+    const expected = expectedFor(input, item);
+    if (!expected) {
+      return null;
+    }
+    const actual = new Set(item.productExternalIds);
+    const missing = [...expected].filter((id) => !actual.has(id));
+    const extra = [...actual].filter((id) => !expected.has(id));
+    if (missing.length === 0 && extra.length === 0) {
+      return null;
+    }
+    const titles = new Map(input.products.map((product) => [product.externalId, product.title]));
+    const named = (ids: string[]) => ids.map((id) => titles.get(id) ?? id);
+    const conditions = (item.sources ?? []).flatMap((source) =>
+      source.kind === 'CONDITIONS'
+        ? source.conditions.map((condition) => conditionText(condition))
+        : [],
+    );
+    return {
+      detail: [
+        missing.length > 0 ? `${plural(missing.length, 'matching product')} not in it` : null,
+        extra.length > 0 ? `${plural(extra.length, 'member')} not matching` : null,
+      ]
+        .filter(Boolean)
+        .join(', '),
+      evidence: [
+        ...(missing.length > 0
+          ? [evidenceList('Match the conditions but aren’t members', named(missing))]
+          : []),
+        ...(extra.length > 0
+          ? [evidenceList('Members that don’t match the conditions', named(extra))]
+          : []),
+        ...(conditions.length > 0 ? [evidenceList('Conditions', conditions)] : []),
+      ],
+    };
+  },
 });

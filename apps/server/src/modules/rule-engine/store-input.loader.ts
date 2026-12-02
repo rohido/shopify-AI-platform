@@ -1,5 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import type { ChannelPublication, StoreInventoryLevel, StoreMedia, StoreMetafield } from '@qa/core';
+import type {
+  ChannelPublication,
+  CollectionSource,
+  StoreInventoryLevel,
+  StoreMedia,
+  StoreMetafield,
+} from '@qa/core';
 import { extractFragment } from '@qa/crawler';
 import type {
   AuditArticle,
@@ -310,6 +316,7 @@ export class StoreInputLoader {
         rules: row.rules,
         productExternalIds: row.products.map((member) => member.productExternalId),
         publications: asArray<ChannelPublication>(row.publications),
+        sources: row.sources === null ? null : asArray<CollectionSource>(row.sources),
         adminUrl: link(row.externalId),
       }),
     );

@@ -5,9 +5,12 @@
  * connections, nested at most two levels.
  */
 
+/** Search filter of incremental syncs: records updated after the cursor. */
+export const updatedSinceFilter = (updatedSince: string): string => `updated_at:>'${updatedSince}'`;
+
 /** Connection arguments: `updated_at` filter for incremental syncs. */
 function rootArgs(updatedSince?: string): string {
-  return updatedSince ? `(query: ${JSON.stringify(`updated_at:>'${updatedSince}'`)})` : '';
+  return updatedSince ? `(query: ${JSON.stringify(updatedSinceFilter(updatedSince))})` : '';
 }
 
 const withArgs = (document: string, updatedSince?: string): string =>
@@ -86,6 +89,137 @@ export const MENUS_QUERY = `query Menus($cursor: String) {
             type
             url
             resourceId
+          }
+        }
+      }
+    }
+  }
+}`;
+
+/**
+ * How each collection's membership is defined (P8-02, the 2026-07 collection model): condition
+ * sources (typed inclusion conditions, manual selections, exclusions) and sub-collection sources.
+ * Condition types the evaluator doesn't model come back with their `__typename` only. Paginated
+ * (not bulk): selections are connections inside a list. Needs `read_products`.
+ */
+export const COLLECTION_SOURCES_QUERY = `query CollectionSources($first: Int!, $cursor: String, $query: String) {
+  collections(first: $first, after: $cursor, query: $query) {
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    nodes {
+      id
+      sources {
+        __typename
+        id
+        ... on CollectionConditionsSource {
+          targetType
+          inclusion {
+            matchType
+            conditions {
+              __typename
+              ... on CollectionSourceInclusionConditionProductTag {
+                tagRelation: relation
+                values
+                matchType
+              }
+              ... on CollectionSourceInclusionConditionProductTitle {
+                titleRelation: relation
+                values
+                matchType
+              }
+              ... on CollectionSourceInclusionConditionProductType {
+                typeRelation: relation
+                values
+                matchType
+              }
+              ... on CollectionSourceInclusionConditionProductVendor {
+                vendorRelation: relation
+                values
+                matchType
+              }
+              ... on CollectionSourceInclusionConditionProductStatus {
+                statusRelation: relation
+                statusValues: values
+                matchType
+              }
+              ... on CollectionSourceInclusionConditionVariantTitle {
+                variantTitleRelation: relation
+                values
+                matchType
+              }
+              ... on CollectionSourceInclusionConditionVariantPrice {
+                priceRelation: relation
+                price: value {
+                  amount
+                  currencyCode
+                }
+              }
+              ... on CollectionSourceInclusionConditionVariantCompareAtPrice {
+                compareAtRelation: relation
+                compareAt: value {
+                  amount
+                  currencyCode
+                }
+              }
+              ... on CollectionSourceInclusionConditionVariantInventory {
+                inventoryRelation: relation
+                quantity: value
+              }
+            }
+            selections(first: 25) {
+              pageInfo {
+                hasNextPage
+              }
+              nodes {
+                product {
+                  id
+                }
+                variantIds
+              }
+            }
+          }
+          exclusion {
+            matchType
+            conditions {
+              __typename
+              ... on CollectionSourceExclusionConditionProductTag {
+                tagRelation: relation
+                values
+                matchType
+              }
+              ... on CollectionSourceExclusionConditionProductType {
+                typeRelation: relation
+                values
+                matchType
+              }
+              ... on CollectionSourceExclusionConditionProductVendor {
+                vendorRelation: relation
+                values
+                matchType
+              }
+              ... on CollectionSourceExclusionConditionCollection {
+                collections: values {
+                  id
+                }
+              }
+            }
+            selections(first: 25) {
+              pageInfo {
+                hasNextPage
+              }
+              nodes {
+                product {
+                  id
+                }
+              }
+            }
+          }
+        }
+        ... on CollectionSubCollectionsSource {
+          collections {
+            id
           }
         }
       }

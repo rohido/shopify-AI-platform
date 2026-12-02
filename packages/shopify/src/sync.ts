@@ -1,4 +1,5 @@
 import type {
+  CollectionSource,
   StoreArticle,
   StoreBlog,
   StoreCollection,
@@ -18,11 +19,13 @@ import {
 } from './bulk.js';
 import { ShopifyApiError } from './errors.js';
 import {
+  collectionSourcesPageSchema,
   locationsPageSchema,
   type MappedProduct,
   type MapResult,
   mapBlogGroup,
   mapCollectionGroup,
+  mapCollectionSources,
   mapInventoryGroup,
   mapLocation,
   mapMenu,
@@ -32,12 +35,14 @@ import {
 } from './mappers.js';
 import {
   blogsBulkQuery,
+  COLLECTION_SOURCES_QUERY,
   collectionsBulkQuery,
   inventoryBulkQuery,
   LOCATIONS_QUERY,
   MENUS_QUERY,
   pagesBulkQuery,
   productsBulkQuery,
+  updatedSinceFilter,
 } from './queries.js';
 import type { ShopifyTransport } from './transport.js';
 
@@ -47,6 +52,10 @@ export interface StoreSyncSink {
   products(items: MappedProduct[]): Promise<void>;
   inventoryLevels(items: StoreInventoryLevel[]): Promise<void>;
   collections(items: StoreCollection[]): Promise<void>;
+  /** How each collection's membership is defined; arrives after the collections themselves. */
+  collectionSources(
+    items: { collectionExternalId: string; sources: CollectionSource[] }[],
+  ): Promise<void>;
   blogs(items: { blog: StoreBlog; articles: StoreArticle[] }[]): Promise<void>;
   pages(items: StorePage[]): Promise<void>;
   menus(items: StoreMenu[]): Promise<void>;
@@ -64,6 +73,7 @@ export type StoreSyncStage =
   | 'products'
   | 'inventory'
   | 'collections'
+  | 'collectionSources'
   | 'blogs'
   | 'pages'
   | 'menus';
@@ -91,8 +101,8 @@ export const emptyStoreCounts = (): StoreDataCounts => ({
 /**
  * Pulls a store's catalogue and content through bulk operations (P3-05): locations, products
  * (variants, media, metafields, publications), inventory levels × locations, collections with
- * memberships, blogs with articles, pages, navigation menus. Blogs, pages and menus are always read
- * in full (small); the rest honour `updatedSince` for incremental syncs.
+ * memberships and membership sources, blogs with articles, pages, navigation menus. Blogs, pages
+ * and menus are always read in full (small); the rest honour `updatedSince` for incremental syncs.
  */
 export async function syncStore(
   client: AdminClient,
@@ -167,6 +177,8 @@ export async function syncStore(
     },
     'collections',
   );
+  await syncCollectionSources(client, sink, options);
+  progress('collectionSources');
   await exportGroups(
     blogsBulkQuery(),
     mapBlogGroup,
@@ -193,6 +205,49 @@ export async function syncStore(
   }
   progress('menus');
   return { counts, skipped, warnings };
+}
+
+/** Collections per page; halved when Shopify finds a page too costly to answer. */
+const SOURCES_PAGE_SIZE = 10;
+
+async function syncCollectionSources(
+  client: AdminClient,
+  sink: StoreSyncSink,
+  options: StoreSyncOptions,
+): Promise<void> {
+  let cursor: string | null = null;
+  let first = SOURCES_PAGE_SIZE;
+  for (;;) {
+    let response: unknown;
+    try {
+      response = await client.request(
+        COLLECTION_SOURCES_QUERY,
+        {
+          first,
+          cursor,
+          query: options.updatedSince ? updatedSinceFilter(options.updatedSince) : null,
+        },
+        options.signal ? { signal: options.signal } : {},
+      );
+    } catch (error) {
+      if (error instanceof ShopifyApiError && error.code === 'MAX_COST_EXCEEDED' && first > 1) {
+        first = Math.max(1, Math.floor(first / 2));
+        continue;
+      }
+      throw error;
+    }
+    const page = collectionSourcesPageSchema.parse(response).collections;
+    const items = page.nodes
+      .map(mapCollectionSources)
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+    if (items.length > 0) {
+      await sink.collectionSources(items);
+    }
+    if (!page.pageInfo.hasNextPage || !page.pageInfo.endCursor) {
+      return;
+    }
+    cursor = page.pageInfo.endCursor;
+  }
 }
 
 /** False when the token may not read navigation (older connections): menus are optional data. */

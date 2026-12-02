@@ -1,4 +1,5 @@
 import type {
+  CollectionSource,
   StoreArticle,
   StoreBlog,
   StoreCollection,
@@ -215,6 +216,32 @@ export class StoreDataWriter implements StoreSyncSink {
         }
       },
       { timeout: TRANSACTION_TIMEOUT_MS },
+    );
+  }
+
+  /**
+   * Membership sources of collections written by this sync. They also settle the collection type:
+   * collections using the 2026-07 model need not expose a legacy rule set.
+   */
+  async collectionSources(
+    items: { collectionExternalId: string; sources: CollectionSource[] }[],
+  ): Promise<void> {
+    await this.prisma.$transaction(
+      items.map(({ collectionExternalId, sources }) => {
+        const automated = sources.some(
+          (source) =>
+            source.kind === 'SUB_COLLECTIONS' ||
+            (source.kind === 'CONDITIONS' && source.conditions.length > 0),
+        );
+        const known = sources.every((source) => source.kind !== 'UNKNOWN');
+        return this.prisma.collection.updateMany({
+          where: { projectId: this.projectId, externalId: collectionExternalId },
+          data: {
+            sources: toJsonValue(sources),
+            ...(automated || known ? { collectionType: automated ? 'SMART' : 'MANUAL' } : {}),
+          },
+        });
+      }),
     );
   }
 

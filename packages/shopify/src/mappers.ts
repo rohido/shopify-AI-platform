@@ -1,5 +1,8 @@
 import {
   type ChannelPublication,
+  type CollectionCondition,
+  type CollectionConditionField,
+  type CollectionSource,
   INVENTORY_POLICIES,
   type MenuItemKind,
   PRODUCT_STATUSES,
@@ -361,6 +364,8 @@ export function mapCollectionGroup(group: BulkGroup): MapResult<StoreCollection>
       rules: c.ruleSet ?? null,
       productExternalIds,
       publications,
+      // Read separately (COLLECTION_SOURCES_QUERY): selections are connections inside a list.
+      sources: null,
     },
   };
 }
@@ -466,6 +471,177 @@ export function mapPageGroup(group: BulkGroup): MapResult<StorePage> {
       templateSuffix: p.templateSuffix,
     },
   };
+}
+
+// ---------- collection sources (P8-02, 2026-07 collection model) ----------
+
+const INCLUSION_PREFIX = 'CollectionSourceInclusionCondition';
+const EXCLUSION_PREFIX = 'CollectionSourceExclusionCondition';
+const COLLECTION_EXCLUSION = `${EXCLUSION_PREFIX}Collection`;
+
+/** Condition types the evaluator models, by the platform's type name (minus the prefix). */
+const CONDITION_FIELDS: Readonly<Record<string, CollectionConditionField>> = {
+  ProductTag: 'PRODUCT_TAG',
+  ProductTitle: 'PRODUCT_TITLE',
+  ProductType: 'PRODUCT_TYPE',
+  ProductVendor: 'PRODUCT_VENDOR',
+  ProductStatus: 'PRODUCT_STATUS',
+  VariantTitle: 'VARIANT_TITLE',
+  VariantPrice: 'VARIANT_PRICE',
+  VariantCompareAtPrice: 'VARIANT_COMPARE_AT_PRICE',
+  VariantInventory: 'VARIANT_INVENTORY',
+};
+
+const amountSchema = z
+  .object({ amount: z.union([z.string(), z.number()]) })
+  .nullable()
+  .optional();
+
+/** Fields are aliased per type in the query (relation enums differ between condition types). */
+const sourceConditionSchema = z
+  .object({
+    __typename: z.string(),
+    tagRelation: z.string().optional(),
+    titleRelation: z.string().optional(),
+    typeRelation: z.string().optional(),
+    vendorRelation: z.string().optional(),
+    statusRelation: z.string().optional(),
+    variantTitleRelation: z.string().optional(),
+    priceRelation: z.string().optional(),
+    compareAtRelation: z.string().optional(),
+    inventoryRelation: z.string().optional(),
+    values: z.array(z.string()).optional(),
+    statusValues: z.array(z.string()).optional(),
+    matchType: z.string().nullable().optional(),
+    price: amountSchema,
+    compareAt: amountSchema,
+    quantity: z.number().nullable().optional(),
+    collections: z.array(z.object({ id: z.string() })).optional(),
+  })
+  .loose();
+type RawSourceCondition = z.infer<typeof sourceConditionSchema>;
+
+const selectionsSchema = z
+  .object({
+    pageInfo: z.object({ hasNextPage: z.boolean() }),
+    nodes: z.array(z.object({ product: z.object({ id: z.string() }) }).loose()),
+  })
+  .optional();
+
+const sourceSchema = z
+  .object({
+    __typename: z.string(),
+    id: z.string(),
+    targetType: z.string().optional(),
+    inclusion: z
+      .object({
+        matchType: z.string().nullable().optional(),
+        conditions: z.array(sourceConditionSchema),
+        selections: selectionsSchema,
+      })
+      .nullable()
+      .optional(),
+    exclusion: z
+      .object({
+        matchType: z.string().nullable().optional(),
+        conditions: z.array(sourceConditionSchema),
+        selections: selectionsSchema,
+      })
+      .nullable()
+      .optional(),
+    collections: z.array(z.object({ id: z.string() })).optional(),
+  })
+  .loose();
+
+const collectionSourcesSchema = z.object({ id: z.string(), sources: z.array(sourceSchema) });
+
+export const collectionSourcesPageSchema = z.object({
+  collections: z.object({
+    pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+    nodes: z.array(z.unknown()),
+  }),
+});
+
+function toCondition(raw: RawSourceCondition, prefix: string): CollectionCondition {
+  const platformType = raw.__typename.startsWith(prefix)
+    ? raw.__typename.slice(prefix.length)
+    : raw.__typename;
+  const relation =
+    raw.tagRelation ??
+    raw.titleRelation ??
+    raw.typeRelation ??
+    raw.vendorRelation ??
+    raw.statusRelation ??
+    raw.variantTitleRelation ??
+    raw.priceRelation ??
+    raw.compareAtRelation ??
+    raw.inventoryRelation ??
+    null;
+  const amount = raw.price ?? raw.compareAt;
+  const values =
+    raw.values ??
+    raw.statusValues ??
+    (amount
+      ? [String(amount.amount)]
+      : typeof raw.quantity === 'number'
+        ? [String(raw.quantity)]
+        : []);
+  return {
+    // Unknown types arrive with their `__typename` only: kept, but never evaluated.
+    field: relation ? (CONDITION_FIELDS[platformType] ?? null) : null,
+    platformType,
+    relation,
+    values,
+    matchType: raw.matchType === 'ALL' ? 'ALL' : 'ANY',
+  };
+}
+
+function toSource(raw: z.infer<typeof sourceSchema>): CollectionSource {
+  if (raw.__typename === 'CollectionConditionsSource') {
+    const { inclusion, exclusion } = raw;
+    const excluded = exclusion?.conditions ?? [];
+    return {
+      kind: 'CONDITIONS',
+      externalId: raw.id,
+      targetsVariants: raw.targetType === 'VARIANTS',
+      matchType: inclusion?.matchType === 'ANY' ? 'ANY' : 'ALL',
+      conditions: (inclusion?.conditions ?? []).map((item) => toCondition(item, INCLUSION_PREFIX)),
+      includedProductIds: inclusion?.selections?.nodes.map((node) => node.product.id) ?? [],
+      exclusion: {
+        // Collection exclusions always apply on their own (ANY); the match type covers the rest.
+        matchType: exclusion?.matchType === 'ALL' ? 'ALL' : 'ANY',
+        conditions: excluded
+          .filter((item) => item.__typename !== COLLECTION_EXCLUSION)
+          .map((item) => toCondition(item, EXCLUSION_PREFIX)),
+        collectionIds: excluded.flatMap((item) =>
+          item.__typename === COLLECTION_EXCLUSION
+            ? (item.collections ?? []).map((collection) => collection.id)
+            : [],
+        ),
+        productIds: exclusion?.selections?.nodes.map((node) => node.product.id) ?? [],
+      },
+      selectionsComplete:
+        !inclusion?.selections?.pageInfo.hasNextPage &&
+        !exclusion?.selections?.pageInfo.hasNextPage,
+    };
+  }
+  if (raw.__typename === 'CollectionSubCollectionsSource') {
+    return {
+      kind: 'SUB_COLLECTIONS',
+      externalId: raw.id,
+      collectionIds: (raw.collections ?? []).map((collection) => collection.id),
+    };
+  }
+  return { kind: 'UNKNOWN', externalId: raw.id, platformType: raw.__typename };
+}
+
+export function mapCollectionSources(
+  node: unknown,
+): { collectionExternalId: string; sources: CollectionSource[] } | null {
+  const parsed = collectionSourcesSchema.safeParse(node);
+  return parsed.success
+    ? { collectionExternalId: parsed.data.id, sources: parsed.data.sources.map(toSource) }
+    : null;
 }
 
 interface RawMenuItem {

@@ -1,4 +1,5 @@
 import type {
+  CollectionSource,
   StoreArticle,
   StoreBlog,
   StoreCollection,
@@ -34,6 +35,7 @@ function memorySink() {
     blogs: [] as { blog: StoreBlog; articles: StoreArticle[] }[],
     pages: [] as StorePage[],
     menus: [] as StoreMenu[],
+    collectionSources: [] as { collectionExternalId: string; sources: CollectionSource[] }[],
     batches: 0,
   };
   const push =
@@ -50,6 +52,7 @@ function memorySink() {
     blogs: push(data.blogs),
     pages: push(data.pages),
     menus: push(data.menus),
+    collectionSources: push(data.collectionSources),
   };
   return { sink, data };
 }
@@ -157,6 +160,33 @@ describe('store sync against the mock Shopify', () => {
       data.collections.find((c) => c.handle === 'empty-collection')?.productExternalIds,
     ).toEqual([]);
     expect(data.blogs[0]?.articles.map((a) => a.isPublished)).toEqual([true, true, false]);
+
+    // Membership sources (P8-02): the smart collection's tag rule as a typed condition, the
+    // manual collection's members as selections.
+    const sourcesOf = (id: string) =>
+      data.collectionSources.find((entry) => entry.collectionExternalId === id)?.sources;
+    expect(sourcesOf('gid://shopify/Collection/2')).toEqual([
+      {
+        kind: 'CONDITIONS',
+        externalId: 'gid://shopify/CollectionSource/2',
+        targetsVariants: false,
+        matchType: 'ALL',
+        conditions: [
+          {
+            field: 'PRODUCT_TAG',
+            platformType: 'ProductTag',
+            relation: 'TAGGED_WITH',
+            values: ['sale'],
+            matchType: 'ANY',
+          },
+        ],
+        includedProductIds: [],
+        exclusion: { matchType: 'ANY', conditions: [], collectionIds: [], productIds: [] },
+        selectionsComplete: true,
+      },
+    ]);
+    const manual = sourcesOf('gid://shopify/Collection/1')?.[0];
+    expect(manual?.kind === 'CONDITIONS' && manual.includedProductIds).toHaveLength(7);
 
     // Navigation (P8-01): nested items keep their order; record links keep the record's id.
     expect(data.menus.map((menu) => [menu.handle, menu.isDefault])).toEqual([
