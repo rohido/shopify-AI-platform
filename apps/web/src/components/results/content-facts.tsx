@@ -168,6 +168,9 @@ function Media({ facts }: { facts: MediaFacts }) {
       <Metric label="Failed media" {...flag(facts.failed)} />
       <Metric label="Files measured" value={facts.probedFiles} />
       <Metric label="Heavy files" value={facts.oversizedFiles} />
+      <Metric label="Images analysed" value={facts.analysedImages} />
+      <Metric label="Look blurry" {...flag(facts.blurryImages)} />
+      <Metric label="Same picture, other products" {...flag(facts.duplicatePictures)} />
     </Section>
   );
 }

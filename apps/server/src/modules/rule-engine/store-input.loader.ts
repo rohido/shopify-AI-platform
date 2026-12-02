@@ -378,6 +378,7 @@ export class StoreInputLoader {
       })),
       articles: auditArticles,
       imageBytes: {},
+      imageSignals: {},
       snapshotAt: iso(sync?.completedAt ?? null),
       now: now.toISOString(),
     };

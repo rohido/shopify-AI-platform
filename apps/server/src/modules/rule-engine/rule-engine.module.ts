@@ -9,7 +9,7 @@ import {
   ContentAuditService,
 } from './content-audit.service.js';
 import { CrawlInputLoader } from './crawl-input.loader.js';
-import { ImageProbeService } from './image-probe.service.js';
+import { ImageProbeService, MEDIA_CDN, SHOPIFY_MEDIA_CDN } from './image-probe.service.js';
 import { IssueRecorder } from './issue-recorder.service.js';
 import { PlatformDomainProbe } from './platform-domain.probe.js';
 import { RuleAuditService } from './rule-audit.service.js';
@@ -35,6 +35,7 @@ import { TransportProbeService } from './transport-probe.service.js';
     RuleAuditService,
     SecretScannerService,
     TransportProbeService,
+    { provide: MEDIA_CDN, useValue: SHOPIFY_MEDIA_CDN },
     ImageProbeService,
     ContentAuditService,
     SeoAuditHandler,

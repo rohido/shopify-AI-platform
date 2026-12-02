@@ -117,8 +117,15 @@ c&&c.querySelector('button').addEventListener('click',function(){document.cookie
 </script></body></html>`;
 }
 
+/** Product photos come in three widths, picked by the browser like a theme's `image_url` srcset. */
+const SIZES = [400, 800, 1200] as const;
+const productImage = (handle: string, size: number) =>
+  ROUTES.image(size === 1200 ? `${handle}.png` : `${handle}-${size}.png`);
+const srcset = (handle: string) =>
+  SIZES.map((size) => `${productImage(handle, size)} ${size}w`).join(', ');
+
 const card = (p: (typeof PRODUCTS)[number]) =>
-  `<a class="card" href="${ROUTES.product(p.handle)}"><img src="${ROUTES.image(`${p.handle}.png`)}" width="600" height="600" alt="${p.title}"><h3>${p.title}</h3><p>$${p.price}</p></a>`;
+  `<a class="card" href="${ROUTES.product(p.handle)}"><img src="${productImage(p.handle, 400)}" srcset="${srcset(p.handle)}" sizes="(min-width: 700px) 280px, 100vw" width="600" height="600" alt="${p.title}"><h3>${p.title}</h3><p>$${p.price}</p></a>`;
 
 /**
  * Product JSON-LD the way Shopify themes print it, with absolute URLs on the shop's own origin
@@ -177,7 +184,7 @@ function productPage(p: (typeof PRODUCTS)[number], origin: string): string {
   return layout(
     p.title,
     'product',
-    `<div class="grid"><div class="product-media"><img src="${ROUTES.image(`${p.handle}.png`)}" width="600" height="600" alt="${p.title}"></div>
+    `<div class="grid"><div class="product-media"><img src="${productImage(p.handle, 800)}" srcset="${srcset(p.handle)}" sizes="(min-width: 700px) 600px, 100vw" width="600" height="600" alt="${p.title}"></div>
 <div><p class="price">$${p.price}</p><form action="${ROUTES.cartAddForm}" method="post" class="product-form">
 <label for="variant">Size</label><select id="variant" name="id">${options}</select>
 <input type="hidden" name="quantity" value="1"><p><button class="btn" type="submit" name="add">Add to cart</button></p></form>
@@ -194,14 +201,16 @@ async function images(): Promise<Record<string, Buffer>> {
     sharp({ create: { width, height, channels: 3, background: color } })
       .png()
       .toBuffer();
-  // Product sources are 1200 px: sharp at 600 CSS px on 2× mobile screens, like a theme's srcset.
+  // Every srcset width of each product photo, so no slot downloads far more than it shows.
   const entries = await Promise.all([
-    ...PRODUCTS.map(
-      async (p, i) =>
-        [
-          `${p.handle}.png`,
-          await solid(1200, 1200, ['#c7d2fe', '#bbf7d0', '#fecaca', '#fde68a'][i] ?? '#ddd'),
-        ] as const,
+    ...PRODUCTS.flatMap((p, i) =>
+      SIZES.map(
+        async (size) =>
+          [
+            size === 1200 ? `${p.handle}.png` : `${p.handle}-${size}.png`,
+            await solid(size, size, ['#c7d2fe', '#bbf7d0', '#fecaca', '#fde68a'][i] ?? '#ddd'),
+          ] as const,
+      ),
     ),
     (async () => ['wide.png', await solid(400, 200, '#a5b4fc')] as const)(),
     (async () => ['tiny.png', await solid(100, 100, '#f9a8d4')] as const)(),

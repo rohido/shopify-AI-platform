@@ -640,3 +640,31 @@ P3-01 re-check of D-005 against Shopify's current docs. What changed and what we
   fraction of the UI weight.
 - **Layout fix found on the way:** the app shell’s main area could grow to the widest table and
   scroll the whole page sideways at laptop widths; it now shrinks and tables scroll in place.
+
+### D-040 · Media intelligence on downloaded images (Phase 8) · 2026-12-02
+
+- **Bounded downloads.** The media audit downloads up to 120 images per audit — every live
+  product’s main image first, then further gallery images, then collection and article images —
+  as 512-px CDN copies (Shopify’s image CDN resizes on request and never enlarges), four at a time,
+  through the SSRF-guarded fetcher, only from the platform’s image CDN (a provider tests point at
+  a local CDN), with a size cap and a timeout. A failed download just leaves an image unmeasured.
+- **Measured with sharp, judged in the engine:** sharpness is the variance of the Laplacian of the
+  grey image at 512 px (no score for smaller files: scores wouldn’t compare); contrast flags flat
+  images; a 64-bit difference hash finds near-identical pictures; a 4×4 colour thumbnail tells
+  colour variants of one photo set-up apart (the whole-image average is dominated by the
+  background — measured: re-encoded copy < 24, colour variant > 48 on the largest cell gap).
+- **Blurry is relative.** An image is blurry below a quarter of the store’s median sharpness and
+  below 60 (with at least eight measured images), or below 15 with fewer; flat images aren’t
+  judged. Confidence 0.6: plain studio shots score low too.
+- **Duplicates:** the same picture (≤ 4 of 64 hash bits apart and no colour cell more than 24 apart)
+  on different products — a copy-paste slip or a placeholder — and pictures repeated within one
+  product’s gallery.
+- **Delivery size from the browser checks (UI):** images whose file has at least twice the pixels
+  the slot draws (device pixel ratio included), at least 800 px wide, with no smaller alternative.
+  Responsive images (srcset, `<picture>`) are left alone: the browser picks — and may reuse a
+  cached larger file, which costs nothing. The advice is Shopify-aware: `image_url: width:` with
+  `srcset`/`sizes`; the CDN already serves WebP/AVIF, so no format conversion is suggested.
+- **Fixed on the way:** for srcset images the browser’s `naturalWidth` is density-corrected (an
+  800-px file picked at 2× reports 400), so the layout probe now decodes each image file again
+  from the cache to record its real pixels — the P5 “upscaled” check misread responsive images on
+  real themes. The demo shop now serves srcset images like a theme.

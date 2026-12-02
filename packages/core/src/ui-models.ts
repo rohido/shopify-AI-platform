@@ -24,8 +24,11 @@ export type ElementFact = z.infer<typeof elementFactSchema>;
 
 export const imageFactSchema = elementFactSchema.extend({
   src: z.string(),
+  /** Pixel size of the image file (not the srcset density-corrected value). */
   naturalWidth: z.number(),
   naturalHeight: z.number(),
+  /** Offers the browser several files (srcset or <picture>): it picks, and may reuse a cached one. */
+  responsive: z.boolean().default(false),
   objectFit: z.string(),
   broken: z.boolean(),
   hasDimensions: z.boolean(),

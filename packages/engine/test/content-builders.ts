@@ -263,6 +263,7 @@ export function storeInput(overrides: Partial<StoreAuditInput> = {}): StoreAudit
     blogs: [{ externalId: gid('Blog', 1), title: 'Journal', handle: 'journal' }],
     articles: [],
     imageBytes: {},
+    imageSignals: {},
     snapshotAt: '2026-11-30T10:00:00.000Z',
     now: '2026-11-30T10:00:00.000Z',
     ...overrides,

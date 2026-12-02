@@ -237,5 +237,8 @@ export function mediaFacts(input: StoreAuditInput, result: RuleRunResult): Media
     ),
     probedFiles: Object.keys(input.imageBytes).length,
     oversizedFiles: failedOf(result, 'content.media.file_oversized'),
+    analysedImages: Object.keys(input.imageSignals).length,
+    blurryImages: failedOf(result, 'content.media.blurry'),
+    duplicatePictures: failedOf(result, 'content.media.duplicate_across_products'),
   };
 }

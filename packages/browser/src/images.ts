@@ -74,3 +74,109 @@ export async function compareScreenshots(
     diff,
   };
 }
+
+/** Width the sharpness of an image is measured at, so scores of different images compare. */
+export const ANALYSIS_WIDTH = 512;
+
+/** What P8-04 measures on a downloaded image (pure numbers; rules judge them). */
+export interface ImageSignals {
+  /** Size of the analysed file. */
+  width: number;
+  height: number;
+  format: string | null;
+  /**
+   * Variance of the Laplacian of the grey image at ANALYSIS_WIDTH px wide: few crisp edges give a
+   * low value. Null when the file is narrower than that (scores wouldn't compare).
+   */
+  sharpness: number | null;
+  /** Standard deviation of grey levels (0–255); near 0 is a flat, empty-looking image. */
+  contrast: number;
+  /** 64-bit difference hash (16 hex digits): near-identical pictures differ in few bits. */
+  hash: string;
+  /**
+   * A 4×4 colour thumbnail (48 RGB values, row by row), to tell apart same-shaped pictures in
+   * different colours: the whole-image average is dominated by the background.
+   */
+  colors: number[];
+}
+
+/** Transparent areas show on the page background, assumed white like most storefronts. */
+const BACKGROUND = { r: 255, g: 255, b: 255 };
+
+function laplacianVariance(grey: Buffer, width: number, height: number): number {
+  let sum = 0;
+  let squares = 0;
+  let count = 0;
+  for (let y = 1; y < height - 1; y += 1) {
+    for (let x = 1; x < width - 1; x += 1) {
+      const i = y * width + x;
+      const value =
+        (grey[i - width] ?? 0) +
+        (grey[i + width] ?? 0) +
+        (grey[i - 1] ?? 0) +
+        (grey[i + 1] ?? 0) -
+        4 * (grey[i] ?? 0);
+      sum += value;
+      squares += value * value;
+      count += 1;
+    }
+  }
+  if (count === 0) {
+    return 0;
+  }
+  const mean = sum / count;
+  return squares / count - mean * mean;
+}
+
+function standardDeviation(values: Buffer): number {
+  if (values.length === 0) {
+    return 0;
+  }
+  let sum = 0;
+  for (const value of values) {
+    sum += value;
+  }
+  const mean = sum / values.length;
+  let squares = 0;
+  for (const value of values) {
+    squares += (value - mean) ** 2;
+  }
+  return Math.sqrt(squares / values.length);
+}
+
+/** Sharpness, contrast, a perceptual hash and the average colour of an image file. */
+export async function imageSignals(file: Buffer): Promise<ImageSignals> {
+  const source = sharp(file, { limitInputPixels: 50_000_000 })
+    .rotate()
+    .flatten({ background: BACKGROUND });
+  const [grey, tiny, swatch] = await Promise.all([
+    source
+      .clone()
+      .resize({ width: ANALYSIS_WIDTH, withoutEnlargement: true })
+      .greyscale()
+      .raw()
+      .toBuffer({ resolveWithObject: true }),
+    // Difference hash: 9×8 grey pixels, one bit per horizontal neighbour pair.
+    source.clone().resize(9, 8, { fit: 'fill' }).greyscale().raw().toBuffer(),
+    source.clone().resize(4, 4, { fit: 'fill' }).removeAlpha().raw().toBuffer(),
+  ]);
+  const metadata = await sharp(file).metadata();
+  let bits = 0n;
+  for (let y = 0; y < 8; y += 1) {
+    for (let x = 0; x < 8; x += 1) {
+      const left = tiny[y * 9 + x] ?? 0;
+      const right = tiny[y * 9 + x + 1] ?? 0;
+      bits = (bits << 1n) | (left < right ? 1n : 0n);
+    }
+  }
+  const { width, height } = grey.info;
+  return {
+    width: metadata.autoOrient?.width ?? metadata.width ?? width,
+    height: metadata.autoOrient?.height ?? metadata.height ?? height,
+    format: metadata.format ?? null,
+    sharpness: width >= ANALYSIS_WIDTH ? laplacianVariance(grey.data, width, height) : null,
+    contrast: standardDeviation(grey.data),
+    hash: bits.toString(16).padStart(16, '0'),
+    colors: [...swatch],
+  };
+}

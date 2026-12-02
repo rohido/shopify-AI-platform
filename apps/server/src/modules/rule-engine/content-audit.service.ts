@@ -13,6 +13,7 @@ import {
   CONTENT_RULES_BY_JOB,
   type ContentJobType,
   collectionFacts,
+  imagesToAnalyse,
   inventoryFacts,
   mediaFacts,
   productFacts,
@@ -24,7 +25,7 @@ import { type Job, UnrecoverableError } from 'bullmq';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import type { QueueHandler } from '../../worker/queue-handler.js';
 import { type ModuleJobOutcome, ModuleJobRunner } from '../orchestrator/module-job.runner.js';
-import { ImageProbeService } from './image-probe.service.js';
+import { ImageProbeService, MAX_ANALYSED_IMAGES } from './image-probe.service.js';
 import { RuleAuditService } from './rule-audit.service.js';
 import { StoreInputLoader } from './store-input.loader.js';
 
@@ -116,15 +117,7 @@ export class ContentAuditService {
         },
       };
     }
-    const input =
-      jobType === 'media-audit'
-        ? {
-            ...loaded,
-            imageBytes: await this.images.measure(
-              storeImages(loaded).flatMap((image) => (image.url ? [image.url] : [])),
-            ),
-          }
-        : loaded;
+    const input = jobType === 'media-audit' ? await this.withImages(loaded) : loaded;
     return this.audit.execute({
       context: {
         testRunId,
@@ -139,6 +132,15 @@ export class ContentAuditService {
       complete: true,
       facts: (result) => FACTS[jobType](input, result),
     });
+  }
+
+  /** The media audit also measures images: original file sizes and downloaded copies (P8-04). */
+  private async withImages(loaded: StoreAuditInput): Promise<StoreAuditInput> {
+    const [imageBytes, imageSignals] = await Promise.all([
+      this.images.measure(storeImages(loaded).flatMap((image) => (image.url ? [image.url] : []))),
+      this.images.analyse(imagesToAnalyse(loaded, MAX_ANALYSED_IMAGES)),
+    ]);
+    return { ...loaded, imageBytes, imageSignals };
   }
 }
 

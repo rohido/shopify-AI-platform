@@ -4,7 +4,7 @@ import type { Finding, Rule } from '../../types.js';
 import { defineRule } from '../../types.js';
 import { productRule } from '../factories.js';
 import { isBlank, isImage, liveProducts } from '../helpers.js';
-import type { StoreAuditInput } from '../types.js';
+import type { ImageAnalysis, StoreAuditInput } from '../types.js';
 import { isPublishedCollection } from './collection-rules.js';
 
 const media = { module: 'CONTENT', category: 'MEDIA' } as const;
@@ -95,6 +95,7 @@ function imageRule<Options>(spec: {
   id: string;
   severity: 'MEDIUM' | 'LOW';
   findingType: 'WARNING' | 'RECOMMENDATION';
+  confidence?: number;
   title: string;
   description: string;
   recommendation: string;
@@ -277,5 +278,266 @@ export const imageAspectInconsistent = productRule({
             },
           ],
         };
+  },
+});
+
+// ---------- downloaded-image checks (P8-04) ----------
+
+/**
+ * The images to download and measure, most useful first: every live product's main image, then
+ * further gallery images in position order, then collection and article images.
+ */
+export function imagesToAnalyse(input: StoreAuditInput, limit: number): string[] {
+  const products = [...liveProducts(input)].sort((a, b) => a.title.localeCompare(b.title));
+  const galleries = products.map((product) =>
+    product.media
+      .filter(isImage)
+      .sort((a, b) => a.position - b.position)
+      .flatMap((item) => (item.url ? [item.url] : [])),
+  );
+  const ordered: string[] = [];
+  const longest = Math.max(0, ...galleries.map((gallery) => gallery.length));
+  for (let position = 0; position < longest; position += 1) {
+    for (const gallery of galleries) {
+      const url = gallery[position];
+      if (url) {
+        ordered.push(url);
+      }
+    }
+  }
+  for (const image of imagesOf(input)) {
+    if (image.owner !== 'Product' && image.url) {
+      ordered.push(image.url);
+    }
+  }
+  return [...new Set(ordered)].slice(0, limit);
+}
+
+/** A store needs a few measured images before "far below its typical sharpness" means anything. */
+const BLUR_MIN_IMAGES = 8;
+/** Blurry: below a quarter of the store's median sharpness and soft in absolute terms… */
+const BLUR_SHARE = 0.25;
+const BLUR_CEILING = 60;
+/** …or, with too few images to compare, clearly blurry on its own. */
+const BLUR_FLOOR = 15;
+/** Flat images (placeholders, plain colours) have no edges to judge. */
+const FLAT_CONTRAST = 10;
+/** Near-identical: at most this many of 64 hash bits differ… */
+const HASH_DISTANCE = 4;
+/** …and no 4×4 colour cell differs more (colour variants of one photo setup do). */
+const COLOR_DISTANCE = 24;
+
+const median = (values: readonly number[]): number => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 1
+    ? (sorted[middle] ?? 0)
+    : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
+};
+
+interface Measured {
+  image: ImageRef;
+  signals: ImageAnalysis;
+}
+
+const measured = (input: StoreAuditInput): Measured[] =>
+  imagesOf(input).flatMap((image) => {
+    const signals = image.url ? input.imageSignals[image.url] : undefined;
+    return signals ? [{ image, signals }] : [];
+  });
+
+/** The sharpness under which an image counts as blurry in this store; null when not judged. */
+const blurLimits = new WeakMap<StoreAuditInput, { limit: number; median: number | null }>();
+function blurLimit(input: StoreAuditInput): { limit: number; median: number | null } {
+  const cached = blurLimits.get(input);
+  if (cached) {
+    return cached;
+  }
+  const scores = measured(input).flatMap(({ signals }) =>
+    signals.sharpness !== null && signals.contrast >= FLAT_CONTRAST ? [signals.sharpness] : [],
+  );
+  const typical = scores.length >= BLUR_MIN_IMAGES ? median(scores) : null;
+  const result = {
+    limit: typical === null ? BLUR_FLOOR : Math.min(BLUR_CEILING, typical * BLUR_SHARE),
+    median: typical,
+  };
+  blurLimits.set(input, result);
+  return result;
+}
+
+export const imageBlurry = imageRule({
+  id: 'content.media.blurry',
+  severity: 'LOW',
+  findingType: 'WARNING',
+  confidence: 0.6,
+  title: 'Image looks blurry',
+  description:
+    'A downloaded copy of the image has far fewer crisp edges than the store’s other images — usually an out-of-focus photo or a small file stretched up. Plain studio shots can score low too, so it is a hint to look, not proof.',
+  recommendation: 'Look at the image at full size; replace it with a sharp, high-resolution photo.',
+  options: noOptions,
+  appliesTo: (image, input) => {
+    const signals = image.url ? input.imageSignals[image.url] : undefined;
+    return signals !== undefined && signals.sharpness !== null && signals.contrast >= FLAT_CONTRAST;
+  },
+  check: (image, input) => {
+    const sharpness = image.url ? input.imageSignals[image.url]?.sharpness : null;
+    const { limit, median: typical } = blurLimit(input);
+    return typeof sharpness === 'number' && sharpness < limit
+      ? `Sharpness ${Math.round(sharpness)}${typical === null ? '' : ` (store median ${Math.round(typical)})`}`
+      : null;
+  },
+});
+
+function hashDistance(a: string, b: string): number {
+  let bits = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
+  let count = 0;
+  while (bits > 0n) {
+    count += Number(bits & 1n);
+    bits >>= 1n;
+  }
+  return count;
+}
+
+function colorDistance(a: readonly number[], b: readonly number[]): number {
+  let largest = 0;
+  for (let cell = 0; cell + 2 < Math.min(a.length, b.length); cell += 3) {
+    largest = Math.max(
+      largest,
+      Math.hypot(
+        (a[cell] ?? 0) - (b[cell] ?? 0),
+        (a[cell + 1] ?? 0) - (b[cell + 1] ?? 0),
+        (a[cell + 2] ?? 0) - (b[cell + 2] ?? 0),
+      ),
+    );
+  }
+  return largest;
+}
+
+const sameImage = (a: ImageAnalysis, b: ImageAnalysis): boolean =>
+  /^[0-9a-f]{16}$/.test(a.hash) &&
+  /^[0-9a-f]{16}$/.test(b.hash) &&
+  hashDistance(a.hash, b.hash) <= HASH_DISTANCE &&
+  colorDistance(a.colors, b.colors) <= COLOR_DISTANCE;
+
+/** Groups of near-identical measured product images (each group has at least two). */
+const imageGroups = new WeakMap<StoreAuditInput, Measured[][]>();
+function duplicateGroups(input: StoreAuditInput): Measured[][] {
+  const cached = imageGroups.get(input);
+  if (cached) {
+    return cached;
+  }
+  const items = measured(input).filter(({ image }) => image.owner === 'Product');
+  const parent = items.map((_, index) => index);
+  const root = (index: number): number => {
+    let current = index;
+    while (parent[current] !== current) {
+      current = parent[current] ?? current;
+    }
+    return current;
+  };
+  for (let i = 0; i < items.length; i += 1) {
+    for (let j = i + 1; j < items.length; j += 1) {
+      const a = items[i];
+      const b = items[j];
+      if (a && b && sameImage(a.signals, b.signals)) {
+        parent[root(j)] = root(i);
+      }
+    }
+  }
+  const groups = new Map<number, Measured[]>();
+  items.forEach((item, index) => {
+    const group = groups.get(root(index)) ?? [];
+    group.push(item);
+    groups.set(root(index), group);
+  });
+  const result = [...groups.values()].filter((group) => group.length > 1);
+  imageGroups.set(input, result);
+  return result;
+}
+
+const anchorOf = (group: readonly Measured[]): string =>
+  [...group.map(({ image }) => image.key)].sort()[0] ?? '';
+
+export const imageDuplicateAcrossProducts = defineRule<StoreAuditInput>({
+  ...media,
+  id: 'content.media.duplicate_across_products',
+  severity: 'LOW',
+  findingType: 'WARNING',
+  scope: 'GROUP',
+  confidence: 0.8,
+  title: 'Same picture on different products',
+  description:
+    'Different products show a near-identical picture — often a copy-paste slip, or a placeholder never replaced. Colour variants photographed the same way are told apart by colour.',
+  recommendation: 'Give each product its own photos; replace placeholders.',
+  evaluate(input) {
+    const products = measured(input).filter(({ image }) => image.owner === 'Product');
+    const findings = duplicateGroups(input).flatMap((group): Finding[] => {
+      const owners = new Map(group.map(({ image }) => [image.ownerId, image.ownerTitle]));
+      return owners.size > 1
+        ? [
+            {
+              entityKey: `duplicate-image:${anchorOf(group)}`,
+              detail: `The same picture on ${owners.size} products`,
+              evidence: [
+                evidenceList('Products', [...owners.values()]),
+                ...(group[0]?.image.url
+                  ? [{ kind: 'url' as const, label: 'Picture', url: group[0].image.url }]
+                  : []),
+              ],
+            },
+          ]
+        : [];
+    });
+    return {
+      applicable: products.length,
+      // Any measured image could anchor a group: those no longer in one count as fixed.
+      checked: products.map(({ image }) => `duplicate-image:${image.key}`),
+      findings,
+    };
+  },
+});
+
+export const imageDuplicateInGallery = defineRule<StoreAuditInput>({
+  ...media,
+  id: 'content.media.duplicate_in_gallery',
+  severity: 'LOW',
+  findingType: 'RECOMMENDATION',
+  scope: 'PRODUCT',
+  title: 'Product gallery repeats a picture',
+  description: 'The product’s gallery shows the same picture more than once.',
+  recommendation: 'Remove the repeated image, or replace it with another angle or detail shot.',
+  evaluate(input) {
+    const byProduct = new Map<string, Measured[]>();
+    for (const item of measured(input)) {
+      if (item.image.owner === 'Product') {
+        const list = byProduct.get(item.image.ownerId) ?? [];
+        list.push(item);
+        byProduct.set(item.image.ownerId, list);
+      }
+    }
+    const judged = [...byProduct].filter(([, items]) => items.length > 1);
+    const findings = judged.flatMap(([productId, items]): Finding[] => {
+      const repeats = items.filter((item, index) =>
+        items.some((other, before) => before < index && sameImage(item.signals, other.signals)),
+      );
+      const first = items[0]?.image;
+      return repeats.length > 0 && first
+        ? [
+            {
+              entityKey: productId,
+              pageUrl: first.pageUrl,
+              title: `Product gallery repeats a picture — ${first.ownerTitle}`,
+              detail: `${repeats.length} repeated image${repeats.length === 1 ? '' : 's'} of ${items.length} measured`,
+              evidence: [
+                evidenceList(
+                  'Repeated images',
+                  repeats.flatMap(({ image }) => (image.url ? [image.url] : [])),
+                ),
+              ],
+            },
+          ]
+        : [];
+    });
+    return { applicable: judged.length, checked: judged.map(([id]) => id), findings };
   },
 });

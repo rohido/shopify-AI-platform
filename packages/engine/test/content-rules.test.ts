@@ -3,7 +3,9 @@ import * as B from '../src/content/rules/blog-rules.js';
 import * as C from '../src/content/rules/collection-rules.js';
 import * as I from '../src/content/rules/inventory-rules.js';
 import * as M from '../src/content/rules/media-rules.js';
+import { imagesToAnalyse } from '../src/content/rules/media-rules.js';
 import * as P from '../src/content/rules/product-rules.js';
+import type { ImageAnalysis } from '../src/content/types.js';
 import { CONTENT_RULES, gtinCheck, parseMoney, runRules } from '../src/index.js';
 import {
   article,
@@ -719,5 +721,100 @@ describe('media rules', () => {
     ]);
     const aspect = runContent(M.imageAspectInconsistent, data).findings;
     expect(aspect.map((f) => f.detail)).toEqual(['1 of 3 images differ from 1.00:1']);
+  });
+
+  describe('downloaded images (P8-04)', () => {
+    const signals = (overrides: Partial<ImageAnalysis> = {}): ImageAnalysis => ({
+      width: 512,
+      height: 512,
+      format: 'jpeg',
+      sharpness: 400,
+      contrast: 40,
+      hash: '0f0f0f0f0f0f0f0f',
+      colors: Array.from({ length: 48 }, () => 128),
+      ...overrides,
+    });
+    // Distinct pictures: hashes far apart.
+    const distinct = (n: number) => n.toString(16).padStart(2, '0').repeat(8);
+
+    it('pick each live product’s main image first, then gallery images', () => {
+      const a = product({ title: 'A', media: [image({ position: 1 }), image({ position: 2 })] });
+      const b = product({ title: 'B', media: [image({ position: 1 })] });
+      const hidden = product({ title: 'C', status: 'DRAFT', media: [image()] });
+      const data = storeInput({ products: [b, hidden, a] });
+      expect(imagesToAnalyse(data, 10)).toEqual([
+        a.media[0]?.url,
+        b.media[0]?.url,
+        a.media[1]?.url,
+        ...data.collections.flatMap((item) => (item.imageUrl ? [item.imageUrl] : [])),
+      ]);
+      expect(imagesToAnalyse(data, 2)).toHaveLength(2);
+    });
+
+    it('call an image blurry far below the store’s typical sharpness', () => {
+      const products = Array.from({ length: 10 }, () => product({ media: [image()] }));
+      const scores = [400, 380, 420, 390, 410, 395, 405, 385, 40, 5];
+      const measured = Object.fromEntries(
+        products.map((item, index) => [
+          item.media[0]?.url ?? '',
+          // The last one is a flat placeholder: no edges to judge.
+          signals({
+            sharpness: scores[index] ?? 0,
+            contrast: index === 9 ? 2 : 40,
+            hash: distinct(index),
+          }),
+        ]),
+      );
+      const data = storeInput({ products, imageSignals: measured });
+      const { findings, execution } = runContent(M.imageBlurry, data);
+      expect(findings.map((finding) => finding.detail)).toEqual([
+        'Sharpness 40 (store median 395)',
+      ]);
+      expect(execution?.applicable).toBe(9);
+      // With too few images there is no median: only clearly blurry ones are flagged.
+      const few = storeInput({
+        products: products.slice(7, 9),
+        imageSignals: measured,
+      });
+      expect(runContent(M.imageBlurry, few).findings).toEqual([]);
+    });
+
+    it('find the same picture on different products, but not colour variants', () => {
+      const [tee, sweater, navy, red] = [1, 2, 3, 4].map(() => product({ media: [image()] }));
+      const url = (item: typeof tee) => item?.media[0]?.url ?? '';
+      const navyColors = Array.from({ length: 48 }, (_, i) => (i % 3 === 2 ? 150 : 40));
+      const redColors = Array.from({ length: 48 }, (_, i) => (i % 3 === 0 ? 200 : 50));
+      const data = storeInput({
+        products: [tee, sweater, navy, red].filter((item) => item !== undefined),
+        imageSignals: {
+          [url(tee)]: signals({ hash: 'ffff0000ffff0000' }),
+          // One bit off: a re-encoded copy of the same picture.
+          [url(sweater)]: signals({ hash: 'ffff0000ffff0001' }),
+          [url(navy)]: signals({ hash: '00ff00ff00ff00ff', colors: navyColors }),
+          [url(red)]: signals({ hash: '00ff00ff00ff00ff', colors: redColors }),
+        },
+      });
+      const findings = runContent(M.imageDuplicateAcrossProducts, data).findings;
+      expect(findings.map((finding) => finding.detail)).toEqual(['The same picture on 2 products']);
+      expect(findings[0]?.evidence[0]).toMatchObject({ items: [tee?.title, sweater?.title] });
+    });
+
+    it('find a picture repeated within one gallery', () => {
+      const shirt = product({
+        media: [image({ position: 1 }), image({ position: 2 }), image({ position: 3 })],
+      });
+      const [first, second, third] = shirt.media.map((item) => item.url ?? '');
+      const data = storeInput({
+        products: [shirt],
+        imageSignals: {
+          [first ?? '']: signals({ hash: distinct(1) }),
+          [second ?? '']: signals({ hash: distinct(2) }),
+          [third ?? '']: signals({ hash: distinct(1) }),
+        },
+      });
+      const findings = runContent(M.imageDuplicateInGallery, data).findings;
+      expect(findings.map((finding) => finding.detail)).toEqual(['1 repeated image of 3 measured']);
+      expect(runContent(M.imageDuplicateAcrossProducts, data).findings).toEqual([]);
+    });
   });
 });

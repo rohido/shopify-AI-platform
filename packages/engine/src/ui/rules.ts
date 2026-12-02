@@ -329,6 +329,55 @@ export const upscaledImages = captureRule<{ tolerance: number }>({
   },
 });
 
+/** Files smaller than this aren't worth resizing for (a few kilobytes at most). */
+const MIN_OVERSIZED_WIDTH = 800;
+
+export const imagesOversizedDelivery = captureRule({
+  id: 'ui.image.oversized_delivery',
+  severity: 'LOW',
+  findingType: 'RECOMMENDATION',
+  confidence: 0.8,
+  title: 'Images downloaded much larger than shown',
+  description:
+    'The page offers one image file with several times the pixels its slot draws (device pixel ratio included), and no smaller alternative, so every device downloads it — wasting data and slowing the page, especially on phones (P8-04).',
+  recommendation:
+    'Request the size the slot needs: in Liquid, `image_url: width:` matching the slot plus a `srcset` and `sizes` so phones get small files. Shopify’s CDN already serves WebP/AVIF to browsers that support them, so converting files yourself isn’t needed.',
+  options: z.object({ factor: z.number().min(1.5).max(10).default(2) }),
+  check: (capture, { factor }) => {
+    const dpr = capture.layout?.viewport.dpr ?? 1;
+    const list = (capture.layout?.images ?? []).filter((image) => {
+      // Responsive images offer smaller files: the browser picked (or reused a cached) bigger one.
+      if (
+        image.broken ||
+        image.responsive ||
+        image.naturalWidth < MIN_OVERSIZED_WIDTH ||
+        isVector(image.src) ||
+        image.box.width < 64 ||
+        image.box.height < 1
+      ) {
+        return false;
+      }
+      const sx = image.box.width / image.naturalWidth;
+      const sy = image.box.height / image.naturalHeight;
+      // How much of the file the slot uses, as in ui.image.upscaled.
+      const scale =
+        image.objectFit === 'contain' || image.objectFit === 'scale-down'
+          ? Math.min(sx, sy)
+          : Math.max(sx, sy);
+      return scale * dpr * factor <= 1;
+    });
+    return list.length === 0
+      ? null
+      : {
+          detail: plural(list.length, 'image'),
+          items: list.map((image) => ({
+            label: `${image.src || image.selector} — file ${image.naturalWidth}×${image.naturalHeight}px for a ${Math.ceil(image.box.width * dpr)}×${Math.ceil(image.box.height * dpr)}px slot`,
+            box: image.box,
+          })),
+        };
+  },
+});
+
 export const imagesWithoutDimensions = captureRule({
   id: 'ui.image.missing_dimensions',
   severity: 'LOW',

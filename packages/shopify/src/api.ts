@@ -42,6 +42,16 @@ const ADMIN_PATHS: Readonly<Record<string, string>> = {
   Location: 'settings/locations',
 };
 
+/**
+ * A copy of a CDN image at most `width` px wide (P8-04): Shopify's image CDN resizes on request
+ * and never enlarges, so downloads stay small whatever the original's size.
+ */
+export function cdnImageUrl(url: string, width: number): string {
+  const parsed = new URL(url);
+  parsed.searchParams.set('width', String(width));
+  return parsed.href;
+}
+
 /** The numeric id storefront URLs use for a Shopify GID (`?variant=123`); null for other ids. */
 export function storefrontId(externalId: string): string | null {
   return /^gid:\/\/shopify\/[A-Za-z]+\/(\d+)/.exec(externalId)?.[1] ?? null;

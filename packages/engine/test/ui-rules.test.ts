@@ -37,6 +37,7 @@ function image(overrides: Partial<ImageFact> = {}): ImageFact {
     src: 'https://cdn.shopify.com/hero.jpg',
     naturalWidth: 1200,
     naturalHeight: 1200,
+    responsive: false,
     objectFit: 'fill',
     broken: false,
     hasDimensions: true,
@@ -210,6 +211,63 @@ describe('UI rules', () => {
     expect(run(U.imagesWithoutDimensions, data).findings).toHaveLength(1);
     expect(run(U.imagesOverflowContainer, data).findings).toHaveLength(1);
     expect(run(U.distortedImages, data, { tolerance: 0.5 }).findings).toEqual([]);
+  });
+
+  it('flags images downloaded far larger than their slot (P8-04)', () => {
+    const data = input(
+      capture(
+        layout(
+          {
+            images: [
+              // 300 CSS px at 2× needs 600 px: a 2400 px file is 4× too big.
+              image({
+                selector: 'img.card',
+                naturalWidth: 2400,
+                naturalHeight: 2400,
+                box: box(0, 0, 300, 300),
+              }),
+              // 1000 px for a 600 px slot is within the factor.
+              image({
+                selector: 'img.ok',
+                naturalWidth: 1000,
+                naturalHeight: 1000,
+                box: box(0, 0, 300, 300),
+              }),
+              // A srcset offers smaller files: the browser chose (or reused a cached) big one.
+              image({
+                selector: 'img.srcset',
+                responsive: true,
+                naturalWidth: 2400,
+                naturalHeight: 2400,
+                box: box(0, 0, 300, 300),
+              }),
+              // Small files and vectors aren't worth resizing.
+              image({
+                selector: 'img.thumb',
+                naturalWidth: 640,
+                naturalHeight: 640,
+                box: box(0, 0, 80, 80),
+              }),
+              image({
+                selector: 'img.logo',
+                src: '/logo.svg',
+                naturalWidth: 2000,
+                naturalHeight: 800,
+                box: box(0, 0, 100, 40),
+              }),
+            ],
+          },
+          390,
+        ),
+        MOBILE,
+      ),
+    );
+    const [finding] = run(U.imagesOversizedDelivery, data).findings;
+    expect(finding?.detail).toBe('1 image');
+    expect((finding?.evidence[1] as { items?: string[] } | undefined)?.items).toEqual([
+      expect.stringContaining('file 2400×2400px for a 600×600px slot'),
+    ]);
+    expect(run(U.imagesOversizedDelivery, data, { factor: 5 }).findings).toEqual([]);
   });
 
   it('reports captures that failed as information and skips them elsewhere', () => {

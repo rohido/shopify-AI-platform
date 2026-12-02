@@ -1,6 +1,6 @@
 import type { SafeFetcher } from '@qa/crawler';
 import type { Browser } from 'playwright-core';
-import { collectLayout, type LayoutFacts } from './probe.js';
+import { collectLayout, fileDimensions, type LayoutFacts } from './probe.js';
 import { openSession, type SessionLog, type ViewportSpec } from './session.js';
 import { dismissOverlays, dynamicRegions, stabilize } from './stabilize.js';
 
@@ -59,7 +59,19 @@ export async function capturePage(
     await dismissOverlays(page, options.dismissSelectors);
     await stabilize(page);
     await dismissOverlays(page, options.dismissSelectors);
-    const layout = await page.evaluate(collectLayout);
+    const measured = await page.evaluate(collectLayout);
+    const files = await page.evaluate(
+      fileDimensions,
+      measured.images.flatMap((image) => (image.broken || image.src === '' ? [] : [image.src])),
+    );
+    // Rules compare file pixels with the drawn size; srcset images report CSS-scaled values.
+    const layout = {
+      ...measured,
+      images: measured.images.map((image) => {
+        const file = files[image.src];
+        return file ? { ...image, naturalWidth: file[0], naturalHeight: file[1] } : image;
+      }),
+    };
     const fullHeight = layout.scrollHeight;
     const screenshot = await page.screenshot({
       type: 'png',

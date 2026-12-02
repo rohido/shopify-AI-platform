@@ -252,6 +252,10 @@ export const mediaFactsSchema = z.object({
   failed: count,
   probedFiles: count,
   oversizedFiles: count,
+  /** Downloaded and measured images (P8-04, a sample), blurry ones, duplicate-picture groups. */
+  analysedImages: count.default(0),
+  blurryImages: count.default(0),
+  duplicatePictures: count.default(0),
 });
 export type MediaFacts = z.infer<typeof mediaFactsSchema>;
 

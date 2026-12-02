@@ -52,6 +52,21 @@ export interface AuditLocation extends StoreLocation {
   adminUrl: string | null;
 }
 
+/** What was measured on a downloaded copy of an image (P8-04); see `imageSignals` in @qa/browser. */
+export interface ImageAnalysis {
+  width: number;
+  height: number;
+  format: string | null;
+  /** Laplacian variance at a fixed width; null when the copy was too small to compare. */
+  sharpness: number | null;
+  /** Spread of grey levels (0–255); near 0 is a flat image. */
+  contrast: number;
+  /** 64-bit difference hash, 16 hex digits. */
+  hash: string;
+  /** 4×4 colour thumbnail, 48 RGB values. */
+  colors: number[];
+}
+
 /** Input of the Content & Store Data rules (PRD §6): one synced store snapshot. */
 export interface StoreAuditInput {
   /** Where the records come from, shown on evidence (e.g. "Shopify Admin API"). */
@@ -66,6 +81,8 @@ export interface StoreAuditInput {
   articles: AuditArticle[];
   /** Original file sizes (bytes) of the probed image URLs; empty outside the media audit. */
   imageBytes: Readonly<Record<string, number>>;
+  /** Downloaded and measured images by URL (P8-04, a sample); empty outside the media audit. */
+  imageSignals: Readonly<Record<string, ImageAnalysis>>;
   /** When the store data was synced (ISO), or null if unknown. */
   snapshotAt: string | null;
   /** Evaluation time (ISO); injected so rules stay deterministic. */
