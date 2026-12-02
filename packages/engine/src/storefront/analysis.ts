@@ -108,6 +108,19 @@ export interface Analysis {
   emptyGrids: { record: CatalogRecord; url: string }[];
   gridsChecked: ReadonlySet<string>;
   menu: MenuVerdict[];
+  /** The internal link graph (P8-03). */
+  links: LinkGraph;
+}
+
+export interface LinkGraph {
+  /** Fewest clicks from the home page to one of the record's pages; null when there is no path. */
+  clicks: ReadonlyMap<string, number | null>;
+  /** Distinct crawled pages (other than the record's own) that link to each record. */
+  inbound: ReadonlyMap<string, number>;
+  /** Pages linking to the most other store pages, with how many pages link to them. */
+  hubs: { url: string; outbound: number; inbound: number }[];
+  /** Records menu items lead to. */
+  inNavigation: ReadonlySet<string>;
 }
 
 const isOk = (page: StorefrontPage) => page.status !== null && page.status < 300;
@@ -284,7 +297,167 @@ function compute(input: StorefrontAuditInput): Analysis {
     }
   }
 
-  return { byExternalId, live, served, hiddenSeen, hiddenLinks, emptyGrids, gridsChecked, menu };
+  const links = linkGraph({
+    input,
+    okPages,
+    pathKey,
+    recordOf: (page) => servedBy(page) ?? recordAt(page.finalUrl ?? page.url),
+    recordAt,
+    menu,
+  });
+
+  return {
+    byExternalId,
+    live,
+    served,
+    hiddenSeen,
+    hiddenLinks,
+    emptyGrids,
+    gridsChecked,
+    menu,
+    links,
+  };
+}
+
+const HUBS = 10;
+
+/**
+ * Pages as nodes (keyed by the path they were served from; a redirected URL is an alias of its
+ * target) and internal links as edges, walked breadth-first from the home page.
+ */
+function linkGraph(args: {
+  input: StorefrontAuditInput;
+  okPages: readonly StorefrontPage[];
+  pathKey: (url: string) => string | null;
+  recordOf: (page: StorefrontPage) => CatalogRecord | null;
+  recordAt: (url: string) => CatalogRecord | null;
+  menu: readonly MenuVerdict[];
+}): LinkGraph {
+  const { input, okPages, pathKey, recordOf, recordAt } = args;
+  const alias = new Map<string, string>();
+  const nodeOf = (page: StorefrontPage) => pathKey(page.finalUrl ?? page.url);
+  for (const page of input.pages) {
+    const node = nodeOf(page);
+    const requested = pathKey(page.url);
+    if (node && requested) {
+      alias.set(requested, node);
+      alias.set(node, node);
+    }
+  }
+  const resolve = (url: string): string | null => {
+    const key = pathKey(url);
+    return key ? (alias.get(key) ?? key) : null;
+  };
+
+  // Nodes of each record, and the record of each node.
+  const recordNodes = new Map<string, Set<string>>();
+  const nodeRecord = new Map<string, CatalogRecord>();
+  for (const page of input.pages) {
+    const node = nodeOf(page);
+    const record = recordOf(page);
+    if (node && record) {
+      nodeRecord.set(node, record);
+      const nodes = recordNodes.get(record.externalId) ?? new Set<string>();
+      nodes.add(node);
+      recordNodes.set(record.externalId, nodes);
+    }
+  }
+
+  const edges = new Map<string, Set<string>>();
+  /** Records each page links to (by the linked URL, crawled or not). */
+  const linksTo = new Map<string, Set<string>>();
+  const inboundSources = new Map<string, Set<string>>();
+  const linkedFrom = new Map<string, Set<string>>();
+  for (const page of okPages) {
+    const from = nodeOf(page);
+    if (!from) {
+      continue;
+    }
+    const targets = edges.get(from) ?? new Set<string>();
+    const records = linksTo.get(from) ?? new Set<string>();
+    for (const link of page.links) {
+      const to = resolve(link.url);
+      if (!to || to === from) {
+        continue;
+      }
+      targets.add(to);
+      const sources = linkedFrom.get(to) ?? new Set<string>();
+      sources.add(from);
+      linkedFrom.set(to, sources);
+      const record: CatalogRecord | null = nodeRecord.get(to) ?? recordAt(link.url);
+      if (record && !recordNodes.get(record.externalId)?.has(from)) {
+        records.add(record.externalId);
+        const recordSources = inboundSources.get(record.externalId) ?? new Set<string>();
+        recordSources.add(from);
+        inboundSources.set(record.externalId, recordSources);
+      }
+    }
+    edges.set(from, targets);
+    linksTo.set(from, records);
+  }
+
+  const distance = new Map<string, number>();
+  const home = resolve(new URL('/', input.origin).href);
+  if (home) {
+    distance.set(home, 0);
+    const queue = [home];
+    for (let index = 0; index < queue.length; index += 1) {
+      const node = queue[index] as string;
+      const next = (distance.get(node) ?? 0) + 1;
+      for (const target of edges.get(node) ?? []) {
+        if (!distance.has(target)) {
+          distance.set(target, next);
+          queue.push(target);
+        }
+      }
+    }
+  }
+
+  // A record is as near as its nearest page, or one click past the nearest page linking to any
+  // of its URLs (e.g. a collection-scoped product URL the crawl didn't fetch itself).
+  const clicks = new Map<string, number | null>(
+    input.records.map((record) => {
+      const depths = [...(recordNodes.get(record.externalId) ?? [])].flatMap(
+        (node) => distance.get(node) ?? [],
+      );
+      return [record.externalId, depths.length > 0 ? Math.min(...depths) : null];
+    }),
+  );
+  for (const [from, records] of linksTo) {
+    const near = distance.get(from);
+    if (near === undefined) {
+      continue;
+    }
+    for (const id of records) {
+      const current = clicks.get(id) ?? null;
+      if (current === null || near + 1 < current) {
+        clicks.set(id, near + 1);
+      }
+    }
+  }
+  const shownAt = new Map(okPages.map((page) => [nodeOf(page), page.finalUrl ?? page.url]));
+  const hubs = [...edges]
+    .map(([node, targets]) => ({
+      url: shownAt.get(node) ?? node,
+      outbound: targets.size,
+      inbound: linkedFrom.get(node)?.size ?? 0,
+    }))
+    .sort((a, b) => b.outbound - a.outbound || a.url.localeCompare(b.url))
+    .slice(0, HUBS);
+
+  return {
+    clicks,
+    inbound: new Map(
+      input.records.map((record) => [
+        record.externalId,
+        inboundSources.get(record.externalId)?.size ?? 0,
+      ]),
+    ),
+    hubs,
+    inNavigation: new Set(
+      args.menu.flatMap((verdict) => (verdict.target ? [verdict.target.externalId] : [])),
+    ),
+  };
 }
 
 function recordKindAt(url: string, storeUrl: (url: string) => URL | null): CatalogKind | null {

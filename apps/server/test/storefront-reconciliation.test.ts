@@ -184,6 +184,31 @@ describe('storefront ↔ admin reconciliation (P8-01)', () => {
       `${ORIGIN}/products/demo-product-2`,
     );
 
+    // The link graph (P8-03): records nothing links to, and the collection no menu leads to.
+    const linking = await t.prisma.issue.findMany({
+      where: { projectId: project.id, ruleId: { startsWith: 'content.linking.' } },
+      select: { ruleId: true, entityKey: true, detail: true },
+      orderBy: [{ ruleId: 'asc' }, { entityKey: 'asc' }],
+    });
+    expect(linking.map(({ ruleId, entityKey, detail }) => [ruleId, entityKey, detail])).toEqual([
+      [
+        'content.linking.collection_not_in_menu',
+        'navigation:collections',
+        '1 of 2 live collections are in no menu',
+      ],
+      [
+        'content.linking.orphan',
+        'orphans:article',
+        '2 live articles with no links from other pages',
+      ],
+      ['content.linking.orphan', 'orphans:page', '1 live page with no links from other pages'],
+      [
+        'content.linking.orphan',
+        'orphans:product',
+        '10 live products with no links from other pages',
+      ],
+    ]);
+
     const results = (
       await owner.agent.get(`${API}/test-runs/${run.id}/results/CONTENT`).set(org()).expect(200)
     ).body as ModuleResultsDto;
@@ -200,6 +225,14 @@ describe('storefront ↔ admin reconciliation (P8-01)', () => {
       live: 12,
       hidden: 2,
       liveFailing: 1,
+      orphans: 10,
+    });
+    expect(facts?.kind === 'STOREFRONT' && facts.linking).toMatchObject({
+      clickDepth: [
+        { kind: 'PRODUCT', counts: [2, 0, 0, 0, 0], unreachable: 0 },
+        { kind: 'COLLECTION', counts: [3, 0, 0, 0, 0], unreachable: 0 },
+      ],
+      notInNavigation: 1,
     });
   });
 });

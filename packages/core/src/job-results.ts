@@ -309,8 +309,30 @@ export const storefrontFactsSchema = z.object({
       /** Hidden records the storefront still served, and hidden records pages link to. */
       hiddenOpened: z.number().int(),
       hiddenLinked: z.number().int(),
+      /** Live records no crawled page links to (complete crawls only, P8-03). */
+      orphans: z.number().int().default(0),
     }),
   ),
+  /** The internal link graph (P8-03); absent on audits from before it existed. */
+  linking: z
+    .object({
+      /** Live products and collections by clicks from the home page: 1, 2, 3, 4, 5 or more. */
+      clickDepth: z.array(
+        z.object({
+          kind: z.enum(['PRODUCT', 'COLLECTION']),
+          counts: z.array(z.number().int()),
+          /** Crawled, linked from somewhere, but no click path from the home page. */
+          unreachable: z.number().int(),
+        }),
+      ),
+      /** Pages linking to the most other store pages. */
+      hubs: z.array(
+        z.object({ url: z.string(), outbound: z.number().int(), inbound: z.number().int() }),
+      ),
+      /** Live collections with live products that no menu links to; null without menus. */
+      notInNavigation: z.number().int().nullable(),
+    })
+    .optional(),
   /** Empty when the store's navigation couldn't be read. */
   menus: z.array(
     z.object({

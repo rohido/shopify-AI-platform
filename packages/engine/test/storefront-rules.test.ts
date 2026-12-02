@@ -30,6 +30,7 @@ function record(
     handle,
     blogHandle: null,
     hiddenBecause: null,
+    listed: true,
     adminUrl: null,
     liveProducts: kind === 'COLLECTION' ? 3 : null,
     purchasableProducts: kind === 'COLLECTION' ? 3 : null,
@@ -286,6 +287,7 @@ describe('storefront ↔ admin reconciliation (P8-01)', () => {
         liveFailing: 2,
         hiddenOpened: 1,
         hiddenLinked: 1,
+        orphans: 3,
       },
       {
         kind: 'COLLECTION',
@@ -295,6 +297,7 @@ describe('storefront ↔ admin reconciliation (P8-01)', () => {
         liveFailing: 0,
         hiddenOpened: 0,
         hiddenLinked: 0,
+        orphans: 3,
       },
       {
         kind: 'PAGE',
@@ -304,6 +307,7 @@ describe('storefront ↔ admin reconciliation (P8-01)', () => {
         liveFailing: 0,
         hiddenOpened: 0,
         hiddenLinked: 0,
+        orphans: 0,
       },
       {
         kind: 'ARTICLE',
@@ -313,12 +317,123 @@ describe('storefront ↔ admin reconciliation (P8-01)', () => {
         liveFailing: 0,
         hiddenOpened: 0,
         hiddenLinked: 0,
+        orphans: 1,
       },
     ]);
     expect(facts.menus).toEqual([
       { handle: 'main-menu', title: 'Main menu', items: 5, problems: 3 },
       { handle: 'footer', title: 'Footer menu', items: 4, problems: 2 },
     ]);
-    expect(STOREFRONT_RULES).toHaveLength(6);
+    expect(STOREFRONT_RULES).toHaveLength(9);
+  });
+});
+
+describe('internal link graph (P8-03)', () => {
+  const G = {
+    tee: record('PRODUCT', 'tee'),
+    mug: record('PRODUCT', 'mug'),
+    hidden: record('PRODUCT', 'secret-sku', { listed: false }),
+    deep: record('PRODUCT', 'deep'),
+    giftBox: record('PRODUCT', 'gift-box'),
+    shirts: record('COLLECTION', 'shirts', { liveProducts: 2 }),
+    gifts: record('COLLECTION', 'gifts', { liveProducts: 1 }),
+    archive: record('COLLECTION', 'archive', { liveProducts: 0, purchasableProducts: 0 }),
+    about: record('PAGE', 'about'),
+    promo: record('PAGE', 'promo'),
+    hello: record('ARTICLE', 'hello', { blogHandle: 'news' }),
+  };
+  // home → shirts → tee, gifts → news → deep (4 clicks); promo (linked from nowhere) → gift box.
+  const graph: StorefrontPage[] = [
+    page('/', 200, { links: ['/collections/shirts', '/pages/about'] }),
+    page('/collections/shirts', 200, {
+      served: G.shirts,
+      links: ['/collections/shirts/products/tee', '/collections/gifts'],
+    }),
+    page('/collections/gifts', 200, { served: G.gifts, links: ['/blogs/news'] }),
+    page('/blogs/news', 200, { links: ['/products/deep'] }),
+    page('/products/tee', 200, { served: G.tee }),
+    page('/products/deep', 200, { served: G.deep }),
+    page('/products/mug', 200, { served: G.mug }),
+    page('/products/secret-sku', 200, { served: G.hidden }),
+    page('/pages/about', 200, { served: G.about }),
+    page('/pages/promo', 200, { served: G.promo, links: ['/products/gift-box'] }),
+    page('/products/gift-box', 200, { served: G.giftBox }),
+    page('/blogs/news/hello', 200, { served: G.hello }),
+  ];
+  const menus: StoreMenu[] = [
+    {
+      externalId: 'menu-main',
+      handle: 'main-menu',
+      title: 'Main menu',
+      isDefault: true,
+      items: [
+        item('Shirts', 'COLLECTION', '/collections/shirts', G.shirts),
+        item('About', 'PAGE', '/pages/about', G.about),
+      ],
+    },
+  ];
+  const linking = (overrides: Partial<StorefrontAuditInput> = {}) =>
+    input({ records: Object.values(G), pages: graph, menus, ...overrides });
+
+  it('find live records no page links to, leaving unlisted products alone', () => {
+    const findings = run(S.orphanRecords, linking()).findings;
+    expect(
+      findings.map((finding) => [finding.entityKey, finding.severity, finding.detail]),
+    ).toEqual([
+      ['orphans:product', 'MEDIUM', '1 live product with no links from other pages'],
+      ['orphans:collection', 'MEDIUM', '1 live collection with no links from other pages'],
+      ['orphans:page', 'LOW', '1 live page with no links from other pages'],
+      ['orphans:article', 'LOW', '1 live article with no links from other pages'],
+    ]);
+    expect(findings[0]?.evidence[0]).toMatchObject({ items: ['mug — /products/mug'] });
+    // Without a complete crawl "no page links here" can't be concluded.
+    expect(S.orphanRecords.evaluate(linking({ crawlComplete: false }))).toMatchObject({
+      applicable: 0,
+      findings: [],
+    });
+  });
+
+  it('count clicks from the home page, flagging deep and unreachable products', () => {
+    const [finding] = run(S.deepRecords, linking()).findings;
+    expect(finding).toMatchObject({
+      entityKey: 'deep:product',
+      detail: '2 products more than 3 clicks from the home page',
+    });
+    expect(finding?.evidence[0]).toMatchObject({
+      rows: [
+        ['gift box — /products/gift-box', 'No path'],
+        ['deep — /products/deep', '4'],
+      ],
+    });
+    // The click budget is a project setting.
+    const relaxed = runRules([S.deepRecords], linking(), {
+      [S.deepRecords.id]: { enabled: true, options: { maxClicks: 4 } },
+    });
+    expect(relaxed.findings.map((entry) => entry.finding.detail)).toEqual([
+      '1 product more than 4 clicks from the home page',
+    ]);
+  });
+
+  it('list live collections with products that no menu leads to', () => {
+    expect(keys(S.collectionsOffMenu, linking())).toEqual([
+      ['navigation:collections', '1 of 2 live collections are in no menu'],
+    ]);
+    expect(S.collectionsOffMenu.evaluate(linking({ menus: [] })).applicable).toBe(0);
+  });
+
+  it('summarise click depth, hubs and navigation coverage', () => {
+    const facts = storefrontFacts(linking());
+    expect(facts.linking?.clickDepth).toEqual([
+      { kind: 'PRODUCT', counts: [0, 1, 0, 1, 0], unreachable: 1 },
+      { kind: 'COLLECTION', counts: [1, 1, 0, 0, 0], unreachable: 0 },
+    ]);
+    expect(facts.linking?.hubs[0]).toEqual({ url: url('/'), outbound: 2, inbound: 0 });
+    expect(facts.linking?.notInNavigation).toBe(1);
+    expect(facts.records.map((row) => [row.kind, row.orphans])).toEqual([
+      ['PRODUCT', 1],
+      ['COLLECTION', 1],
+      ['PAGE', 1],
+      ['ARTICLE', 1],
+    ]);
   });
 });

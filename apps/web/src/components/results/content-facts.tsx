@@ -231,7 +231,7 @@ function Storefront({ facts }: { facts: StorefrontFacts }) {
       <CardContent className="space-y-3">
         {/* Eight columns don't fit a phone: the table scrolls inside the card. */}
         <div className="overflow-x-auto rounded-md ring-1 ring-foreground/10">
-          <table className="w-full min-w-[40rem] text-sm">
+          <table className="w-full min-w-[46rem] text-sm">
             <thead className="bg-muted/50 text-xs text-muted-foreground">
               <tr>
                 {[
@@ -242,6 +242,7 @@ function Storefront({ facts }: { facts: StorefrontFacts }) {
                   'Live, don’t open',
                   'Hidden, still open',
                   'Hidden, still linked',
+                  'Live, no links to it',
                 ].map((column, index) => (
                   <th
                     key={column}
@@ -265,6 +266,11 @@ function Storefront({ facts }: { facts: StorefrontFacts }) {
                   <Cell value={row.liveFailing} warn />
                   <Cell value={row.hiddenOpened} warn />
                   <Cell value={row.hiddenLinked} warn />
+                  {facts.crawlComplete ? (
+                    <Cell value={row.orphans} warn />
+                  ) : (
+                    <td className="px-2 py-1.5 text-right text-muted-foreground">—</td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -292,6 +298,98 @@ function Storefront({ facts }: { facts: StorefrontFacts }) {
   );
 }
 
+const DEPTH_COLUMNS = ['1 click', '2', '3', '4', '5+', 'No path'];
+
+/** The internal link graph (P8-03): click depth, hub pages and navigation coverage. */
+function InternalLinking({ facts }: { facts: StorefrontFacts }) {
+  const linking = facts.linking;
+  if (!linking) {
+    return null;
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Internal linking</CardTitle>
+        <CardDescription>
+          Clicks from the home page to each live product and collection, following the links of this
+          audit’s crawl.
+          {facts.crawlComplete
+            ? ''
+            : ' The crawl stopped early: depths are what it reached, and pages nothing links to aren’t judged.'}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="overflow-x-auto rounded-md ring-1 ring-foreground/10">
+          <table className="w-full min-w-[32rem] text-sm">
+            <thead className="bg-muted/50 text-xs text-muted-foreground">
+              <tr>
+                <th scope="col" className="px-2 py-1.5 text-left font-medium">
+                  Live records
+                </th>
+                {DEPTH_COLUMNS.map((column) => (
+                  <th key={column} scope="col" className="px-2 py-1.5 text-right font-medium">
+                    {column}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y tabular-nums">
+              {linking.clickDepth.map((row) => (
+                <tr key={row.kind}>
+                  <th scope="row" className="px-2 py-1.5 text-left font-normal">
+                    {RECORD_LABEL[row.kind]}
+                  </th>
+                  {row.counts.map((count, index) => (
+                    <Cell key={DEPTH_COLUMNS[index]} value={count} warn={index >= 3} />
+                  ))}
+                  <Cell value={row.unreachable} warn />
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="grid gap-3 lg:grid-cols-3">
+          {/* Grid items grow to their content unless allowed to shrink (min-w-0). */}
+          <div className="min-w-0 overflow-x-auto rounded-md ring-1 ring-foreground/10 lg:col-span-2">
+            <table className="w-full text-sm">
+              <caption className="px-2 pt-2 text-left text-xs text-muted-foreground">
+                Hub pages: the pages linking to the most other store pages
+              </caption>
+              <thead className="text-xs text-muted-foreground">
+                <tr>
+                  <th scope="col" className="px-2 py-1.5 text-left font-medium">
+                    Page
+                  </th>
+                  <th scope="col" className="px-2 py-1.5 text-right font-medium">
+                    Links out
+                  </th>
+                  <th scope="col" className="px-2 py-1.5 text-right font-medium">
+                    Linked from
+                  </th>
+                </tr>
+              </thead>
+              <tbody className="divide-y tabular-nums">
+                {linking.hubs.map((hub) => (
+                  <tr key={hub.url}>
+                    <td className="max-w-64 truncate px-2 py-1.5">{new URL(hub.url).pathname}</td>
+                    <Cell value={hub.outbound} />
+                    <Cell value={hub.inbound} />
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Metric
+            label="Collections with products in no menu"
+            value={linking.notInNavigation ?? '—'}
+            warn={(linking.notInNavigation ?? 0) > 0}
+          />
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function ContentFactsView({ facts }: { facts: ModuleFacts[] }) {
   return (
     <div className="space-y-4">
@@ -308,7 +406,12 @@ export function ContentFactsView({ facts }: { facts: ModuleFacts[] }) {
           case 'CONTENT_MEDIA':
             return <Media key={item.kind} facts={item} />;
           case 'STOREFRONT':
-            return <Storefront key={item.kind} facts={item} />;
+            return (
+              <div key={item.kind} className="space-y-4">
+                <Storefront facts={item} />
+                <InternalLinking facts={item} />
+              </div>
+            );
           default:
             return null;
         }

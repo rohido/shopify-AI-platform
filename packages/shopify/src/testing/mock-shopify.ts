@@ -111,6 +111,8 @@ export const MOCK_EXPECTED_CONTENT_FINDINGS: readonly (readonly [string, string]
   // Menus (P8-01): a draft product and the empty collection in the main menu.
   ['content.navigation.hidden_target', gid('MenuItem', 4)],
   ['content.navigation.hidden_target', gid('MenuItem', 5)],
+  // Link graph (P8-03): On Sale has products but no menu leads to it.
+  ['content.linking.collection_not_in_menu', 'navigation:collections'],
   ['content.article.body_short', gid('Article', 1)],
   ['content.article.heading_hierarchy', gid('Article', 1)],
   ['content.article.image_alt_missing', gid('Article', 1)],

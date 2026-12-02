@@ -31,10 +31,10 @@ interface AreaTab {
 const AREA_TABS: AreaTab[] = [
   {
     value: 'storefront',
-    label: 'Storefront',
+    label: 'Storefront & linking',
     category: 'CONTENT',
     facts: 'STOREFRONT',
-    areas: ['storefront', 'navigation'],
+    areas: ['storefront', 'navigation', 'linking'],
     exports: [],
   },
   {

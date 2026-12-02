@@ -644,6 +644,25 @@ describe('blog rules', () => {
       ],
     });
   });
+
+  it('suggest a next step in articles that link to nothing shoppers can buy (P8-03)', () => {
+    const words = (count: number) => Array.from({ length: count }, () => 'cotton').join(' ');
+    const guide = (links: { href: string; text: string }[], length = 200) =>
+      article({ body: html(words(length), { links }) });
+    const data = storeInput({
+      articles: [
+        guide([{ href: 'https://other.com/review', text: 'Review' }]),
+        guide([{ href: 'https://demo-store.com/products/linen-shirt', text: 'Shirt' }]),
+        guide([{ href: '/collections/all', text: 'Shop' }]),
+        guide([], 80), // a short announcement needs no product link
+      ],
+    });
+    const findings = runContent(B.articleNoCommercialLinks, data).findings;
+    expect(findings.map((finding) => finding.detail)).toEqual([
+      '200 words, 1 link, none to a product or collection',
+    ]);
+    expect(findings[0]).toMatchObject({ severity: 'LOW', findingType: 'RECOMMENDATION' });
+  });
 });
 
 describe('media rules', () => {

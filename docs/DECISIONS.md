@@ -614,3 +614,29 @@ P3-01 re-check of D-005 against Shopify's current docs. What changed and what we
   evaluator doesn’t see everything (e.g. market-specific data).
 - **Manual collections** keep the Phase 4 checks; expectations merchants define for them (PRD §6.6)
   are P8-06.
+
+### D-039 · Internal link graph (Phase 8) · 2026-12-02
+
+- **Built from the audit’s own crawl.** Crawled pages are nodes (keyed by the path they were served
+  from; a redirected URL is an alias of its target) and their internal links are edges; a
+  breadth-first walk from the home page gives each page’s click depth. A record is as near as its
+  nearest page, or one click past the nearest page linking to any of its URLs — collection-scoped
+  product links count even when the crawl didn’t fetch that exact URL. It runs in the
+  `content-linking` job with the reconciliation (D-037): same input, one pass.
+- **Orphans need a complete crawl.** “No page links here” is only concluded when discovery finished
+  rather than stopping at a page or time cap. Unlisted products are left out (kept out of
+  navigation on purpose). One finding per record kind: products and collections are warnings,
+  pages and articles recommendations.
+- **Depth:** products and collections more than three clicks away (a project option), or reachable
+  only from pages the home page doesn’t lead to, as one finding per kind; records nothing links to
+  are the orphan finding’s.
+- **Navigation coverage:** live collections with live products that no menu item leads to, as one
+  site-level recommendation (collections that only feed page sections may stay out).
+- **Articles with no commercial link:** published articles of at least 150 words linking to no
+  product or collection (a Content blog rule; it needs no crawl).
+- **Dashboard:** the Storefront tab became “Storefront & linking”, with an orphans column and an
+  internal-linking card (click-depth table, hub pages, collections in no menu). The interactive
+  graph explorer of the original plan was left out: the tables answer the same questions at a
+  fraction of the UI weight.
+- **Layout fix found on the way:** the app shell’s main area could grow to the widest table and
+  scroll the whole page sideways at laptop widths; it now shrinks and tables scroll in place.

@@ -271,3 +271,32 @@ export const articleBrokenStoreLinks = articleRule({
         };
   },
 });
+
+/** Articles shorter than this are announcements more than guides: no next step expected. */
+const COMMERCIAL_MIN_WORDS = 150;
+
+export const articleNoCommercialLinks = articleRule({
+  ...blog,
+  id: 'content.article.no_commercial_links',
+  severity: 'LOW',
+  findingType: 'RECOMMENDATION',
+  title: 'Article links to no product or collection',
+  description:
+    'The article never links to something readers can buy, so interested readers have no next step (P8-03).',
+  recommendation: 'Link the products or collections the article talks about.',
+  check: (article, input) => {
+    if (article.body.wordCount < COMMERCIAL_MIN_WORDS) {
+      return null;
+    }
+    const commercial = article.body.links.some((link) => {
+      const path = storePath(link.href, input.storeHosts);
+      return path !== null && STORE_RESOURCE.test(path);
+    });
+    return commercial
+      ? null
+      : {
+          detail: `${article.body.wordCount} words, ${article.body.links.length} link${article.body.links.length === 1 ? '' : 's'}, none to a product or collection`,
+          evidence: NONE,
+        };
+  },
+});

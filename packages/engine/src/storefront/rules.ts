@@ -1,5 +1,6 @@
-import type { EvidenceItem } from '@qa/core';
+import type { CatalogKind, EvidenceItem, FindingType, Severity } from '@qa/core';
 import { evidenceList } from '@qa/core';
+import { z } from 'zod';
 import { pathOf } from '../rules/helpers.js';
 import type { Finding, Rule } from '../types.js';
 import { defineRule } from '../types.js';
@@ -246,6 +247,188 @@ export const menuBrokenLink = defineRule<StorefrontAuditInput>({
   },
 });
 
+// ---------- internal link graph (P8-03) ----------
+
+const PLURAL: Record<CatalogKind, string> = {
+  PRODUCT: 'products',
+  COLLECTION: 'collections',
+  PAGE: 'pages',
+  ARTICLE: 'articles',
+};
+
+/** Unlinked products and collections cost sales; unlinked pages and articles are a nudge. */
+const ORPHAN_WEIGHT: Record<CatalogKind, { severity: Severity; findingType: FindingType }> = {
+  PRODUCT: { severity: 'MEDIUM', findingType: 'WARNING' },
+  COLLECTION: { severity: 'MEDIUM', findingType: 'WARNING' },
+  PAGE: { severity: 'LOW', findingType: 'RECOMMENDATION' },
+  ARTICLE: { severity: 'LOW', findingType: 'RECOMMENDATION' },
+};
+
+/** Where a record lives on the storefront. */
+export function recordPath(record: CatalogRecord): string {
+  switch (record.kind) {
+    case 'PRODUCT':
+      return `/products/${record.handle}`;
+    case 'COLLECTION':
+      return `/collections/${record.handle}`;
+    case 'PAGE':
+      return `/pages/${record.handle}`;
+    default:
+      return `/blogs/${record.blogHandle ?? ''}/${record.handle}`;
+  }
+}
+
+/** Live records meant to be found by browsing (unlisted products are kept out on purpose). */
+export const browsable = (record: CatalogRecord): boolean =>
+  record.hiddenBecause === null && record.listed;
+
+const KINDS: readonly CatalogKind[] = ['PRODUCT', 'COLLECTION', 'PAGE', 'ARTICLE'];
+const groupKey = (prefix: string, kind: CatalogKind) => `${prefix}:${kind.toLowerCase()}`;
+const named = (record: CatalogRecord) => `${record.title} — ${recordPath(record)}`;
+
+export const orphanRecords = defineRule<StorefrontAuditInput>({
+  ...storefront,
+  id: 'content.linking.orphan',
+  severity: 'MEDIUM',
+  findingType: 'WARNING',
+  scope: 'GROUP',
+  title: 'Live items no page links to',
+  description:
+    'No page of the storefront links to these live records, so shoppers and search engines only reach them through search or the sitemap.',
+  recommendation:
+    'Link them from relevant collections, menus or articles — or unpublish what nobody should find.',
+  evaluate(input) {
+    // Only a complete crawl can tell that no page links somewhere.
+    if (!input.crawlComplete || input.pages.length === 0) {
+      return { applicable: 0, findings: [] };
+    }
+    const { links } = analyse(input);
+    const findings = KINDS.flatMap((kind): Finding[] => {
+      const orphans = input.records.filter(
+        (record) =>
+          record.kind === kind &&
+          browsable(record) &&
+          (links.inbound.get(record.externalId) ?? 0) === 0,
+      );
+      return orphans.length > 0
+        ? [
+            {
+              entityKey: groupKey('orphans', kind),
+              ...ORPHAN_WEIGHT[kind],
+              detail: `${orphans.length} live ${orphans.length === 1 ? KIND_LABEL[kind].toLowerCase() : PLURAL[kind]} with no links from other pages`,
+              evidence: [evidenceList(`Live ${PLURAL[kind]} no page links to`, orphans.map(named))],
+            },
+          ]
+        : [];
+    });
+    return {
+      applicable: KINDS.length,
+      checked: KINDS.map((kind) => groupKey('orphans', kind)),
+      findings,
+    };
+  },
+});
+
+export const deepRecords = defineRule<StorefrontAuditInput, { maxClicks: number }>({
+  ...storefront,
+  id: 'content.linking.deep',
+  severity: 'LOW',
+  findingType: 'RECOMMENDATION',
+  scope: 'GROUP',
+  title: 'Products or collections buried deep in the site',
+  description:
+    'These live products and collections take more clicks from the home page than shoppers usually make, or can’t be reached by clicking at all. Search engines also visit deep pages less often.',
+  recommendation:
+    'Link them from the home page, a menu or a parent collection so they are only a few clicks away.',
+  options: z.object({ maxClicks: z.number().int().min(1).max(10).default(3) }),
+  evaluate(input, { maxClicks }) {
+    if (!input.crawlComplete || input.pages.length === 0) {
+      return { applicable: 0, findings: [] };
+    }
+    const { links } = analyse(input);
+    const kinds: CatalogKind[] = ['PRODUCT', 'COLLECTION'];
+    const findings = kinds.flatMap((kind): Finding[] => {
+      // Records nothing links to are the orphan rule's.
+      const deep = input.records.flatMap((record) => {
+        const clicks = links.clicks.get(record.externalId) ?? null;
+        return record.kind === kind &&
+          browsable(record) &&
+          (links.inbound.get(record.externalId) ?? 0) > 0 &&
+          (clicks === null || clicks > maxClicks)
+          ? [{ record, clicks }]
+          : [];
+      });
+      return deep.length > 0
+        ? [
+            {
+              entityKey: groupKey('deep', kind),
+              detail: `${deep.length} ${deep.length === 1 ? KIND_LABEL[kind].toLowerCase() : PLURAL[kind]} more than ${maxClicks} clicks from the home page`,
+              evidence: [
+                {
+                  kind: 'table',
+                  label: `Deep ${PLURAL[kind]}`,
+                  columns: [KIND_LABEL[kind], 'Clicks from the home page'],
+                  rows: deep
+                    .sort((a, b) => (b.clicks ?? Infinity) - (a.clicks ?? Infinity))
+                    .slice(0, 50)
+                    .map(({ record, clicks }) => [
+                      named(record),
+                      clicks === null ? 'No path' : String(clicks),
+                    ]),
+                  ...(deep.length > 50 ? { total: deep.length } : {}),
+                },
+              ],
+            },
+          ]
+        : [];
+    });
+    return {
+      applicable: kinds.length,
+      checked: kinds.map((kind) => groupKey('deep', kind)),
+      findings,
+    };
+  },
+});
+
+export const collectionsOffMenu = defineRule<StorefrontAuditInput>({
+  ...storefront,
+  id: 'content.linking.collection_not_in_menu',
+  severity: 'LOW',
+  findingType: 'RECOMMENDATION',
+  scope: 'SITE',
+  title: 'Collections that are in no menu',
+  description:
+    'These live collections have products to sell, but no navigation menu leads to them: shoppers only find them through other pages.',
+  recommendation:
+    'Add the important ones to a menu (Online Store › Navigation); collections that only feed page sections can stay out.',
+  evaluate(input) {
+    if (input.menus.length === 0) {
+      return { applicable: 0, findings: [] };
+    }
+    const { links } = analyse(input);
+    const live = input.records.filter(
+      (record) =>
+        record.kind === 'COLLECTION' && browsable(record) && (record.liveProducts ?? 0) > 0,
+    );
+    const missing = live.filter((record) => !links.inNavigation.has(record.externalId));
+    const key = 'navigation:collections';
+    return {
+      applicable: live.length > 0 ? 1 : 0,
+      checked: live.length > 0 ? [key] : [],
+      findings:
+        missing.length > 0
+          ? [
+              {
+                entityKey: key,
+                detail: `${missing.length} of ${live.length} live collections are in no menu`,
+                evidence: [evidenceList('Collections in no menu', missing.map(named))],
+              },
+            ]
+          : [],
+    };
+  },
+});
+
 export const STOREFRONT_RULES: readonly Rule<StorefrontAuditInput>[] = [
   liveUnreachable,
   hiddenReachable,
@@ -253,4 +436,7 @@ export const STOREFRONT_RULES: readonly Rule<StorefrontAuditInput>[] = [
   collectionShowsNothing,
   menuHiddenTarget,
   menuBrokenLink,
+  orphanRecords,
+  deepRecords,
+  collectionsOffMenu,
 ];

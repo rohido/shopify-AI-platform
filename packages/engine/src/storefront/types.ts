@@ -17,6 +17,8 @@ export interface CatalogRecord {
   blogHandle: string | null;
   /** Why shoppers can't open it on the online store ("Draft", "Archived", …); null when live. */
   hiddenBecause: string | null;
+  /** False for live records kept out of navigation on purpose (unlisted products). */
+  listed: boolean;
   adminUrl: string | null;
   /** Collections: member products live on the online store, and how many of them can be bought. */
   liveProducts: number | null;

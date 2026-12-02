@@ -142,6 +142,7 @@ export class StorefrontInputLoader {
       handle: row.handle,
       adminUrl: link(row.externalId),
       blogHandle: null,
+      listed: true,
       liveProducts: null,
       purchasableProducts: null,
     });
@@ -149,6 +150,7 @@ export class StorefrontInputLoader {
       record: {
         ...base(row),
         kind: 'PRODUCT' as const,
+        listed: row.status !== 'UNLISTED',
         hiddenBecause: productHiddenBecause({
           status: row.status,
           onlineStoreUrl: row.onlineStoreUrl,

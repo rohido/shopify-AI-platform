@@ -215,7 +215,11 @@ export function article(overrides: Partial<AuditArticle> = {}): AuditArticle {
     blogExternalId: gid('Blog', 1),
     title: `How to care for organic cotton ${n}`,
     handle: `care-guide-${n}`,
-    body: html(ARTICLE_TEXT, { headings: [{ level: 2, text: 'Washing' }] }),
+    // A healthy article links readers on to something they can buy (P8-03).
+    body: html(ARTICLE_TEXT, {
+      headings: [{ level: 2, text: 'Washing' }],
+      links: [{ href: '/collections/essentials', text: 'Shop the essentials' }],
+    }),
     summary: 'Keep your organic cotton soft for years.',
     author: 'Alex',
     isPublished: true,
