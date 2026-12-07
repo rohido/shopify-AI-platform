@@ -33,13 +33,6 @@ function recordEvidence(input: StorefrontAuditInput, record: CatalogRecord): Evi
 
 const describe = (record: CatalogRecord) => `${KIND_LABEL[record.kind]} “${record.title}”`;
 
-/** Hidden records the audit may call fixed: all of them after a complete crawl, else those seen. */
-function hiddenChecked(input: StorefrontAuditInput, seen: ReadonlySet<string>): string[] {
-  return input.crawlComplete
-    ? input.records.filter((record) => record.hiddenBecause).map((record) => record.externalId)
-    : [...seen];
-}
-
 export const liveUnreachable = defineRule<StorefrontAuditInput>({
   ...storefront,
   id: 'content.storefront.live_unreachable',
@@ -102,7 +95,15 @@ export const hiddenReachable = defineRule<StorefrontAuditInput>({
           evidence: [evidenceList('Opened at', urls), recordEvidence(input, record)],
         }),
       );
-    return { applicable: hiddenSeen.size, checked: hiddenChecked(input, hiddenSeen), findings };
+    // Every record the storefront served was judged: one published since (or whose admin data
+    // was wrong) counts as fixed.
+    return {
+      applicable: hiddenSeen.size,
+      checked: input.crawlComplete
+        ? input.records.map((record) => record.externalId)
+        : [...served.keys()],
+      findings,
+    };
   },
 });
 

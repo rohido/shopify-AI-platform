@@ -185,6 +185,7 @@ export class StoreSyncHandler implements QueueHandler {
       if (!updatedSince && result.skipped === 0) {
         await writer.prune();
       }
+      await writer.nameChannels();
       if (result.warnings.length > 0) {
         this.logger.warn(
           { projectId: integration.projectId, syncRunId, warnings: result.warnings },

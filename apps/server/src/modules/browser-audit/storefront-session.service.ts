@@ -83,13 +83,17 @@ export class StorefrontSessionService {
       },
       select: { url: true, finalUrl: true, pageType: true, depth: true, title: true },
     });
-    const crawled = pages.map((page) => ({ ...page, url: page.finalUrl ?? page.url }));
+    const siteHosts = siteHostsFor(origin);
+    // Links that ended on another site (e.g. the account login at the platform's sign-in
+    // service) aren't store pages: nothing to render or judge there.
+    const crawled = pages
+      .map((page) => ({ ...page, url: page.finalUrl ?? page.url }))
+      .filter((page) => siteHosts.has(new URL(page.url).hostname));
     const sample = sampleTemplates(crawled, {
       origin,
       perPageType: configuration.samplesPerPageType,
       maxPages: configuration.maxSampledPages,
     });
-    const siteHosts = siteHostsFor(origin);
     const fetcher = createSafeFetcher({
       userAgent: this.config.crawlerUserAgent,
       timeoutMs: 20_000,

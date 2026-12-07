@@ -46,6 +46,8 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
     SHOPIFY_INSECURE_HTTP: 'true',
     // Real Lighthouse runs only where a test asks for them (each takes seconds of Chromium).
     LOCAL_LIGHTHOUSE: 'false',
+    // Fixture stores don't throttle: no gap between page loads.
+    BROWSER_PAGE_INTERVAL_MS: '0',
     ...overrides,
   });
 }

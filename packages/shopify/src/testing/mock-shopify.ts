@@ -43,7 +43,15 @@ export interface MockCatalog {
 }
 
 const gid = (type: string, id: number) => `gid://shopify/${type}/${id}`;
-const ONLINE_STORE = { id: gid('Publication', 1), catalog: { title: 'Online Store' } };
+/**
+ * The Online Store publication the way API 2026-10 shows it: products name its catalog after the
+ * channel; collections get no catalog title at all (D-043).
+ */
+const ONLINE_STORE = {
+  id: gid('Publication', 1),
+  catalog: { title: 'Channel Catalog 1 for Online Store' },
+};
+const ONLINE_STORE_UNNAMED = { id: gid('Publication', 1), catalog: null };
 
 /** Unique, complete product copy (≥ 30 words); product 2 states a wrong conversion (P8-05). */
 const describe = (n: number): string =>
@@ -308,7 +316,12 @@ export function createMockCatalog(options: MockCatalogOptions = {}): MockCatalog
             : null,
         },
         ...members.map((member) => ({ id: member.lines[0]?.id, __parentId: id })),
-        { isPublished: true, publishDate: at(i), publication: ONLINE_STORE, __parentId: id },
+        {
+          isPublished: true,
+          publishDate: at(i),
+          publication: ONLINE_STORE_UNNAMED,
+          __parentId: id,
+        },
       ],
     };
   });

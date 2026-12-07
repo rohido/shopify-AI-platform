@@ -119,6 +119,15 @@ async function tokenRequest(
       'TOKEN_REQUEST_FAILED',
     );
   }
+  if (response.status >= 300) {
+    // Redirects aren't followed: a wrong shop domain, or plain HTTP to a real store.
+    const location = response.headers.location;
+    throw new ShopifyApiError(
+      `Shopify redirected the token request (HTTP ${response.status}${location ? ` to ${location}` : ''}). Check the shop domain.`,
+      response.status,
+      'TOKEN_REQUEST_REDIRECTED',
+    );
+  }
   const parsed = tokenResponseSchema.safeParse(response.json);
   if (!parsed.success) {
     throw new ShopifyApiError(

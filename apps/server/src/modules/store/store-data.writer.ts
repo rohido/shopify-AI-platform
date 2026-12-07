@@ -1,4 +1,5 @@
 import type {
+  ChannelPublication,
   CollectionSource,
   StoreArticle,
   StoreBlog,
@@ -14,6 +15,14 @@ import type { PrismaService } from '../../common/prisma/prisma.service.js';
 
 const TRANSACTION_TIMEOUT_MS = 60_000;
 const date = (value: string | null): Date | null => (value ? new Date(value) : null);
+
+const isPublication = (value: unknown): value is ChannelPublication =>
+  typeof value === 'object' &&
+  value !== null &&
+  typeof (value as { channelId?: unknown }).channelId === 'string';
+
+const publicationsOf = (value: unknown): ChannelPublication[] =>
+  Array.isArray(value) ? value.filter(isPublication) : [];
 
 /**
  * Persists one sync's batches into the store tables (PRD §11.5–11.7). Every row records the sync
@@ -336,6 +345,45 @@ export class StoreDataWriter implements StoreSyncSink {
         });
       }),
     );
+  }
+
+  /**
+   * Names channels the platform left unnamed. API 2026-10 returns the catalog title for a
+   * product's publication but not for a collection's, though both point at the same publication
+   * (D-043): the name comes from any record whose copy of that publication carries it.
+   */
+  async nameChannels(): Promise<void> {
+    const where = { projectId: this.projectId };
+    const [products, collections] = await Promise.all([
+      this.prisma.product.findMany({ where, select: { publications: true } }),
+      this.prisma.collection.findMany({ where, select: { id: true, publications: true } }),
+    ]);
+    const names = new Map<string, string>();
+    for (const row of [...products, ...collections]) {
+      for (const publication of publicationsOf(row.publications)) {
+        if (publication.channelName) {
+          names.set(publication.channelId, publication.channelName);
+        }
+      }
+    }
+    const updates = collections.flatMap((row) => {
+      const publications = publicationsOf(row.publications);
+      if (!publications.some((entry) => !entry.channelName && names.has(entry.channelId))) {
+        return [];
+      }
+      const named = publications.map((entry) =>
+        entry.channelName ? entry : { ...entry, channelName: names.get(entry.channelId) ?? null },
+      );
+      return [
+        this.prisma.collection.update({
+          where: { id: row.id },
+          data: { publications: toJsonValue(named) },
+        }),
+      ];
+    });
+    if (updates.length > 0) {
+      await this.prisma.$transaction(updates);
+    }
   }
 
   /**

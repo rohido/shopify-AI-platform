@@ -1,5 +1,8 @@
 import type { SafeFetcher } from '@qa/crawler';
 import type { Browser, Page } from 'playwright-core';
+import type { AssetCache } from './asset-cache.js';
+import { gotoUnblocked, StoreBlockedError } from './blocked.js';
+import type { HostGate } from './host-gate.js';
 import { openSession, type PageSession, type SessionLog, type ViewportSpec } from './session.js';
 import { dismissOverlays, stabilize, waitForQuietNetwork } from './stabilize.js';
 
@@ -48,6 +51,10 @@ export interface UxRunOptions {
   isAllowedHost: (host: string) => boolean;
   userAgent: string;
   cookies?: { name: string; value: string; url: string }[];
+  /** Shared per-host politeness (see `HostGate`). */
+  gate?: HostGate;
+  /** Shared static-file cache (see `AssetCache`). */
+  assetCache?: AssetCache;
 }
 
 const DETAILS = 20;
@@ -103,12 +110,16 @@ async function inSession(
     isForbidden: isForbiddenUx,
     userAgent: ctx.options.userAgent,
     ...(ctx.options.cookies ? { cookies: ctx.options.cookies } : {}),
+    ...(ctx.options.gate ? { gate: ctx.options.gate } : {}),
+    ...(ctx.options.assetCache ? { assetCache: ctx.options.assetCache } : {}),
   });
   session.page.setDefaultTimeout(20_000);
   let outcome: Outcome;
   try {
     outcome = await body(session);
   } catch (error) {
+    // Blocked by the store's rate limiting or bot protection: nothing was judged.
+    const blocked = error instanceof StoreBlockedError;
     outcome = {
       status: 'ERRORED',
       preconditions: '',
@@ -116,7 +127,7 @@ async function inSession(
       target: null,
       action: '',
       expected: '',
-      actual: 'The test could not finish',
+      actual: blocked ? 'Blocked by the store' : 'The test could not finish',
       failureReason:
         error instanceof Error ? (error.message.split('\n')[0] ?? 'Error').slice(0, 300) : 'Error',
       details: [],
@@ -152,8 +163,9 @@ async function inSession(
   };
 }
 
-async function open(page: Page, url: string): Promise<void> {
-  await page.goto(url, { waitUntil: 'load' });
+/** Loads a page like a shopper; throws `StoreBlockedError` when the store blocks it. */
+async function open(ctx: Ctx, page: Page, url: string): Promise<void> {
+  await gotoUnblocked(page, url, ctx.options.gate);
   await dismissOverlays(page);
   await waitForQuietNetwork(page, 300, 3_000);
 }
@@ -181,13 +193,23 @@ async function pageHealth(ctx: Ctx): Promise<UxTestResult[]> {
     'No console errors on key pages',
     async (session) => {
       for (const entry of pages) {
-        await open(session.page, entry.url).catch(() => undefined);
+        await open(ctx, session.page, entry.url).catch((error: unknown) => {
+          // A page that didn't load is the failed-requests test's; a blocked one judges nothing.
+          if (error instanceof StoreBlockedError) {
+            throw error;
+          }
+        });
         await stabilize(session.page, 4_000);
       }
       log = session.log;
+      // Scripts whose calls to hosts we refuse (analytics, apps' telemetry) log “Failed to
+      // fetch”: our sandbox's doing, not the store's.
+      const refused = session.log.blockedRequests.some((entry) => entry.reason === 'NOT_ALLOWED');
       const errors = [
         ...session.log.pageErrors.map((e) => `Uncaught: ${e}`),
-        ...session.log.consoleErrors.map((e) => `${e.text} (${e.url})`),
+        ...session.log.consoleErrors
+          .filter((e) => !(refused && e.text.includes('Failed to fetch')))
+          .map((e) => `${e.text} (${e.url})`),
       ];
       return {
         status: errors.length === 0 ? 'PASSED' : 'FAILED',
@@ -231,7 +253,7 @@ async function linksResolve(ctx: Ctx): Promise<UxTestResult> {
     'nav.links_resolve',
     'Header and footer links work',
     async ({ page }) => {
-      await open(page, `${ctx.plan.origin}/`);
+      await open(ctx, page, `${ctx.plan.origin}/`);
       const hrefs = await page.$$eval('header a[href], footer a[href]', (links) =>
         [...new Set(links.map((a) => (a as HTMLAnchorElement).href))].filter((href) =>
           href.startsWith('http'),
@@ -278,7 +300,7 @@ async function mobileMenu(ctx: Ctx): Promise<UxTestResult> {
     'nav.mobile_menu',
     'Mobile menu opens and lists links',
     async ({ page }) => {
-      await open(page, `${ctx.plan.origin}/`);
+      await open(ctx, page, `${ctx.plan.origin}/`);
       const visibleLinks = () =>
         page.$$eval(
           'a[href]',
@@ -347,7 +369,7 @@ async function searchResults(ctx: Ctx): Promise<UxTestResult> {
     'Search finds a real product',
     async ({ page }) => {
       const url = `${ctx.plan.origin}/search?q=${encodeURIComponent(ctx.plan.searchTerm)}`;
-      const response = await page.goto(url, { waitUntil: 'load' });
+      const response = await gotoUnblocked(page, url, ctx.options.gate);
       await dismissOverlays(page);
       const hits = await page.$$eval(
         'main a[href*="/products/"], [role="main"] a[href*="/products/"]',
@@ -395,7 +417,7 @@ async function cartJourney(ctx: Ctx): Promise<UxTestResult[]> {
     'cart.add_to_cart',
     'Add to cart puts the item in the cart',
     async ({ page }) => {
-      await open(page, product.url);
+      await open(ctx, page, product.url);
       productPath = new URL(page.url()).pathname;
       const form = page.locator(ADD_FORM).first();
       if (!(await form.count())) {
@@ -454,7 +476,7 @@ async function cartJourney(ctx: Ctx): Promise<UxTestResult[]> {
       if (add.status !== 'PASSED' || variantId === null) {
         return skipped('A successful add to cart', 'Add to cart did not pass');
       }
-      await open(page, product.url);
+      await open(ctx, page, product.url);
       await page.evaluate(
         (id) =>
           fetch('/cart/add.js', {
@@ -464,7 +486,7 @@ async function cartJourney(ctx: Ctx): Promise<UxTestResult[]> {
           }).then(() => undefined),
         variantId,
       );
-      await open(page, `${ctx.plan.origin}/cart`);
+      await open(ctx, page, `${ctx.plan.origin}/cart`);
       const lines = await page.locator(CART_LINES).count();
       const linksToProduct = await page.locator(`main a[href*="${productPath}"]`).count();
       const shown = lines > 0 || linksToProduct > 0;
@@ -491,7 +513,7 @@ async function cartJourney(ctx: Ctx): Promise<UxTestResult[]> {
       if (add.status !== 'PASSED' || variantId === null) {
         return skipped('A successful add to cart', 'Add to cart did not pass');
       }
-      await open(page, product.url);
+      await open(ctx, page, product.url);
       await page.evaluate(
         (id) =>
           fetch('/cart/add.js', {
@@ -501,7 +523,7 @@ async function cartJourney(ctx: Ctx): Promise<UxTestResult[]> {
           }).then(() => undefined),
         variantId,
       );
-      await open(page, `${ctx.plan.origin}/cart`);
+      await open(ctx, page, `${ctx.plan.origin}/cart`);
       const button = page.locator(CHECKOUT_BUTTONS).first();
       if (!(await button.isVisible().catch(() => false))) {
         return {
@@ -526,7 +548,7 @@ async function cartJourney(ctx: Ctx): Promise<UxTestResult[]> {
         await page.waitForTimeout(200);
       }
       // Back to the cart for the evidence screenshot (the checkout itself was never loaded).
-      await open(page, `${ctx.plan.origin}/cart`).catch(() => undefined);
+      await open(ctx, page, `${ctx.plan.origin}/cart`).catch(() => undefined);
       return {
         status: reached ? 'PASSED' : 'FAILED',
         preconditions: 'One item in the cart',
@@ -550,7 +572,7 @@ async function emptyCart(ctx: Ctx): Promise<UxTestResult> {
     'cart.empty_state',
     'Empty cart explains itself',
     async ({ page }) => {
-      await open(page, `${ctx.plan.origin}/cart`);
+      await open(ctx, page, `${ctx.plan.origin}/cart`);
       const lines = await page.locator(CART_LINES).count();
       const text = (await page.locator('main, [role="main"], body').first().textContent()) ?? '';
       const explained = lines === 0 && /empty|no items|nothing in your cart/i.test(text);

@@ -38,6 +38,8 @@ const envSchema = z.object({
   SHOPIFY_INSECURE_HTTP: z.stringbool().default(false),
   /** Optional Chromium/Chrome binary for browser checks (default: Playwright's headless shell). */
   BROWSER_EXECUTABLE_PATH: z.string().min(1).optional(),
+  /** Gap between browser page loads on one store host; real stores throttle bursts (D-043). */
+  BROWSER_PAGE_INTERVAL_MS: z.coerce.number().int().min(0).max(30_000).default(2_000),
   /** `file` writes emails to MAIL_DIR (development); `ses` sends through Amazon SES. */
   MAIL_DRIVER: z.enum(['file', 'ses']).default('file'),
   MAIL_FROM: z.string().min(3),
@@ -76,6 +78,7 @@ export interface AppConfig {
   shopifyApp: { clientId: string; clientSecret: string } | null;
   shopifyInsecureHttp: boolean;
   browserExecutablePath: string | null;
+  browserPageIntervalMs: number;
   mail: { driver: 'file' | 'ses'; from: string; dir: string; sesRegion: string | null };
   pagespeedApiKey: string | null;
   localLighthouse: boolean;
@@ -156,6 +159,7 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       env.NODE_ENV === 'production',
     ),
     browserExecutablePath: env.BROWSER_EXECUTABLE_PATH ?? null,
+    browserPageIntervalMs: env.BROWSER_PAGE_INTERVAL_MS,
     mail: {
       driver: env.MAIL_DRIVER,
       from: env.MAIL_FROM,

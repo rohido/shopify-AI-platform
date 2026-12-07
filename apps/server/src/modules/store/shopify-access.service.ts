@@ -69,9 +69,16 @@ export class ShopifyAccessService {
         maxBodyBytes: 20 * 1024 * 1024,
         ...this.network,
       }),
-      insecureHttp: this.config.shopifyInsecureHttp,
+      insecureHttp: this.insecureHttp,
     };
   }
+
+  /**
+   * Dev only: plain HTTP just for shops mapped to a local mock (host overrides). A real store
+   * connected from the same machine keeps HTTPS — Shopify answers plain HTTP with a redirect.
+   */
+  readonly insecureHttp = (shop: string): boolean =>
+    this.config.shopifyInsecureHttp && this.network.connectOverrides?.[shop] !== undefined;
 
   get platformAppAvailable(): boolean {
     return this.config.shopifyApp !== null;

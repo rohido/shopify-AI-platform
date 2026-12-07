@@ -6,6 +6,8 @@ import {
   type Page,
   type Route,
 } from 'playwright-core';
+import { type AssetCache, isCacheableAsset } from './asset-cache.js';
+import { type HostGate, retryAfterMs } from './host-gate.js';
 
 export interface LaunchOptions {
   /** A custom Chromium/Chrome binary; defaults to Playwright's headless shell. */
@@ -38,6 +40,15 @@ export interface SessionOptions {
   userAgent: string;
   /** Cookies to start with (e.g. the storefront-password unlock cookie). */
   cookies?: { name: string; value: string; url: string }[];
+  /** Shared politeness across sessions: requests in flight per host, pauses after a 429. */
+  gate?: HostGate;
+  /** Shared copy of the platform CDN's static files (routing turns Chromium's cache off). */
+  assetCache?: AssetCache;
+  /**
+   * Short-lived copy of pages (documents) shared by sessions that render the same URL — the
+   * viewports of one page. Only for read-only rendering; never for journeys that change state.
+   */
+  documentCache?: AssetCache;
 }
 
 /** What happened on the wire and in the console while a session was open (UX evidence). */
@@ -114,7 +125,8 @@ export async function openSession(browser: Browser, options: SessionOptions): Pr
   await context.route('**/*', (route) => serve(route, options, log));
   const page = await context.newPage();
   page.on('console', (message) => {
-    if (message.type() === 'error') {
+    // Requests our own guard refused show up as ERR_BLOCKED_BY_CLIENT: not the store's errors.
+    if (message.type() === 'error' && !message.text().includes('ERR_BLOCKED_BY_CLIENT')) {
       push(log.consoleErrors, { text: message.text().slice(0, 500), url: page.url() });
     }
   });
@@ -161,6 +173,23 @@ function withCookies(
     : [...jar].map(([name, value]) => `${name}=${value}`).join('; ');
 }
 
+type FetchInit = Parameters<SafeFetcher['fetch']>[1];
+
+/** One request through the guarded fetcher, within the gate; a 429 pauses the whole host. */
+async function gatedFetch(options: SessionOptions, url: URL, init: FetchInit) {
+  const request = () => options.fetcher.fetch(url.href, init);
+  const response = options.gate ? await options.gate.run(url.hostname, request) : await request();
+  if (response.status === 429) {
+    options.gate?.pause(url.hostname, retryAfterMs(response.headers['retry-after']));
+  }
+  return response;
+}
+
+const responseHeadersOf = (headers: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(headers).filter(([name]) => !DROPPED_RESPONSE_HEADERS.has(name)),
+  );
+
 /**
  * Serves one browser request through the guarded fetcher. Redirects are followed here, hop by hop
  * with the allow-list and safety checks applied to every hop — Chromium never sees a 3xx, because
@@ -190,6 +219,44 @@ async function serve(route: Route, options: SessionOptions, log: SessionLog): Pr
   delete headers.cookie;
   let body = method === 'POST' ? (request.postData() ?? undefined) : undefined;
   const setCookies: string[] = [];
+  const navigation = request.isNavigationRequest() && request.resourceType() === 'document';
+  const shared = navigation ? options.documentCache : options.assetCache;
+  if (
+    shared &&
+    method === 'GET' &&
+    (navigation || isCacheableAsset(url, method)) &&
+    options.isAllowedHost(url.hostname) &&
+    !options.isForbidden?.(url, method)
+  ) {
+    const target = url;
+    const cached = await shared
+      .get(target.href, async () => {
+        if (navigation) {
+          await options.gate?.navigation(target.hostname);
+        }
+        const response = await gatedFetch(options, target, {
+          method: 'GET',
+          headers: { ...headers, ...(cookie ? { cookie } : {}) },
+          followRedirects: false,
+        });
+        // Only plain successes are shared: no redirects or cut-off bodies. Assets that set
+        // cookies aren't static; a page's cookies (tracking, locale) aren't passed on.
+        return response.status === 200 &&
+          !response.bodyTruncated &&
+          (navigation || response.setCookies.length === 0) &&
+          response.body
+          ? { status: 200, headers: responseHeadersOf(response.headers), body: response.body }
+          : null;
+      })
+      .catch(() => null);
+    if (cached) {
+      await route.fulfill({ status: cached.status, headers: cached.headers, body: cached.body });
+      return;
+    }
+  }
+  if (navigation) {
+    await options.gate?.navigation(url.hostname);
+  }
   try {
     for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
       if (
@@ -205,7 +272,7 @@ async function serve(route: Route, options: SessionOptions, log: SessionLog): Pr
         await route.abort('blockedbyclient');
         return;
       }
-      const response = await options.fetcher.fetch(url.href, {
+      const response = await gatedFetch(options, url, {
         method: method as 'GET' | 'HEAD' | 'POST',
         headers: { ...headers, ...(cookie ? { cookie } : {}) },
         ...(body !== undefined && method === 'POST' ? { body } : {}),
@@ -232,9 +299,7 @@ async function serve(route: Route, options: SessionOptions, log: SessionLog): Pr
         await route.abort('failed');
         return;
       }
-      const responseHeaders = Object.fromEntries(
-        Object.entries(response.headers).filter(([name]) => !DROPPED_RESPONSE_HEADERS.has(name)),
-      );
+      const responseHeaders = responseHeadersOf(response.headers);
       if (setCookies.length > 0) {
         // Playwright splits a newline-joined value into separate Set-Cookie headers.
         responseHeaders['set-cookie'] = setCookies.join('\n');

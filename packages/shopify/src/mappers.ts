@@ -133,6 +133,18 @@ export interface MapResult<T> {
   skipped: number;
 }
 
+/**
+ * The sales channel a publication belongs to. Catalogs of app channels are titled “Channel Catalog
+ * 191107629210 for Online Store” (API 2026-10); the channel is the part after “for”.
+ */
+export function channelNameOf(catalogTitle: string | null | undefined): string | null {
+  const title = catalogTitle?.trim() ?? '';
+  if (title === '') {
+    return null;
+  }
+  return /^Channel Catalog \d+ for (.+)$/i.exec(title)?.[1]?.trim() ?? title;
+}
+
 function toPublication(line: unknown): ChannelPublication | null {
   const parsed = publicationLineSchema.safeParse(line);
   if (!parsed.success || !parsed.data.publication) {
@@ -140,7 +152,7 @@ function toPublication(line: unknown): ChannelPublication | null {
   }
   return {
     channelId: parsed.data.publication.id,
-    channelName: parsed.data.publication.catalog?.title ?? null,
+    channelName: channelNameOf(parsed.data.publication.catalog?.title),
     isPublished: parsed.data.isPublished,
     publishDate: parsed.data.publishDate,
   };

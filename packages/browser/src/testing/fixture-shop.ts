@@ -10,6 +10,10 @@ export interface FixtureShop {
   address: string;
   port: number;
   carts: Map<string, { variantId: number; quantity: number }[]>;
+  /** How often the theme asset was downloaded (browser cache checks). */
+  themeScriptRequests(): number;
+  /** How often a path was requested, any method (page cache checks). */
+  requestCount(path: string): number;
   setTheme(theme: 'default' | 'sale'): void;
   setFaults(faults: Partial<FixtureFaults>): void;
   close(): Promise<void>;
@@ -44,6 +48,8 @@ const ROUTES = {
   checkouts: '/checkouts/',
   checkout: (token: string) => `/checkouts/cn/${token}`,
   robots: '/robots.txt',
+  /** A theme asset where Shopify serves them (`/cdn/shop/…`), cached by the browser guard. */
+  themeScript: '/cdn/shop/t/1/assets/theme.js',
   images: '/images/',
   image: (file: string) => `/images/${file}`,
   product: (handle: string) => `/products/${handle}`,
@@ -88,8 +94,20 @@ export interface FixtureFaults {
   cart: boolean;
   mobileMenu: boolean;
   search: boolean;
+  /** Every page answers 429 with a bot-challenge page, like a storefront throttling a client. */
+  rateLimit: boolean;
 }
-const NO_FAULTS: FixtureFaults = { cart: false, mobileMenu: false, search: false };
+const NO_FAULTS: FixtureFaults = {
+  cart: false,
+  mobileMenu: false,
+  search: false,
+  rateLimit: false,
+};
+
+/** What a throttled storefront serves instead of the page (Cloudflare-style challenge). */
+const CHALLENGE_PAGE =
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Just a moment...</title></head>' +
+  '<body><h1>Your connection needs to be verified before you can proceed</h1></body></html>';
 let faults: FixtureFaults = { ...NO_FAULTS };
 
 function layout(title: string, template: string, body: string): string {
@@ -100,7 +118,7 @@ function layout(title: string, template: string, body: string): string {
   const nav = `<a href="${ROUTES.all}">Shop all</a><a href="${ROUTES.product('linen-shirt')}">Linen shirt</a><a href="${ROUTES.about}">About</a><a href="${ROUTES.cart}">Cart</a>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} — Fixture Shop</title>
-<style>${CSS}</style></head><body class="template-${template}">${banner}
+<style>${CSS}</style><script src="${ROUTES.themeScript}" defer></script></head><body class="template-${template}">${banner}
 <header><a class="logo" href="${ROUTES.home}">Fixture Shop</a>
 <nav class="desktop-nav" aria-label="Main">${nav}</nav>
 <button class="menu-toggle" aria-label="Open menu" aria-controls="drawer" aria-expanded="false">☰</button></header>
@@ -222,12 +240,15 @@ async function images(): Promise<Record<string, Buffer>> {
 export async function startFixtureShop(options: FixtureShopOptions = {}): Promise<FixtureShop> {
   const files = await images();
   const carts = new Map<string, { variantId: number; quantity: number }[]>();
+  let themeScriptRequests = 0;
+  const requestCounts = new Map<string, number>();
   // Set once the server is bound, before the first request can arrive.
   let origin = '';
 
   const handler = async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? ROUTES.home, origin);
     const path = url.pathname;
+    requestCounts.set(path, (requestCounts.get(path) ?? 0) + 1);
     const cookieHeader = req.headers.cookie ?? '';
     let token = /(?:^|;\s*)cart=([a-f0-9]+)/.exec(cookieHeader)?.[1];
     const setCookie: string[] = [];
@@ -277,6 +298,15 @@ export async function startFixtureShop(options: FixtureShopOptions = {}): Promis
     if (path.startsWith(ROUTES.images)) {
       const file = files[path.slice(ROUTES.images.length)];
       return file ? send(200, file, 'image/png') : send(404, 'Not found', 'text/plain');
+    }
+    if (path === ROUTES.themeScript) {
+      themeScriptRequests += 1;
+      return send(200, 'window.fixtureTheme = true;', 'text/javascript', {
+        'cache-control': 'public, max-age=31536000, immutable',
+      });
+    }
+    if (faults.rateLimit) {
+      return send(429, CHALLENGE_PAGE, 'text/html; charset=utf-8', { 'retry-after': '1' });
     }
     // Redirect fixtures: one stays on the store, one tries to leave it.
     if (path === ROUTES.goAbout) {
@@ -408,6 +438,8 @@ ${q ? `<p class="results-count">${found.length} results</p><div class="grid sear
     address: LOOPBACK,
     port,
     carts,
+    themeScriptRequests: () => themeScriptRequests,
+    requestCount: (path) => requestCounts.get(path) ?? 0,
     setTheme: (theme) => {
       activeTheme = theme;
     },

@@ -114,6 +114,10 @@ docs/           PLAN.md (status), DECISIONS.md (why)
 - Browser requests are served by `@qa/browser`'s route guard; never let Chromium see a 3xx (it
   follows redirects itself, outside the guard) and never use `context.request`/`route.fetch` (they
   bypass the SSRF-guarded fetcher).
+- Real stores throttle browser bursts (D-043): every browser check gets the worker's
+  `BrowserPool.gate` and `assetCache` (a `documentCache` only for read-only rendering, never for
+  journeys) and navigates with `gotoUnblocked`, so a 429/challenge page is reported as blocked,
+  never judged. Fixtures don't throttle: test the blocked path with the fixture's `rateLimit` fault.
 - Local Lighthouse (P7-06) can't use the route guard: its Chromium's only network path is the
   per-run egress proxy (`startEgressProxy`). Never add proxy-bypass entries or drop the
   `--host-resolver-rules` NOTFOUND rule in `runLighthouse`. `LOCAL_LIGHTHOUSE` is off in
@@ -136,6 +140,8 @@ docs/           PLAN.md (status), DECISIONS.md (why)
 - Store syncs of one project are serialized by a Valkey lock (`qa:store-sync:<projectId>`); never
   run a sync outside `StoreSyncHandler`, or overlapping full syncs corrupt the snapshot.
 - Biome formats Markdown in `docs/` (tables must stay aligned): run `pnpm format` after editing docs.
+- `SHOPIFY_INSECURE_HTTP` (dev/test) only switches shops mapped by the network host overrides to
+  plain HTTP; real shops always use HTTPS, even from a dev machine.
 - Shopify GraphQL documents must pass Shopify's schema validator (shopify plugin, API `2026-10`) before
   they land in `packages/shopify/src/queries.ts`; run it with `OPT_OUT_INSTRUMENTATION=true`.
 - Prisma 7 `migrate dev` does not regenerate the client: run `pnpm --filter @qa/server db:generate`

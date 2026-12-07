@@ -185,13 +185,14 @@ describe('storefront ↔ admin reconciliation (P8-01)', () => {
 
   it('flag hidden records the storefront still served, matched by the id the page prints', () => {
     expect(keys(S.hiddenReachable)).toEqual([['PRODUCT-vintage', 'Product “vintage”: Archived']]);
-    // A complete crawl may call every hidden record fixed; a capped one only those it came across.
+    // A complete crawl judged every record; a capped one every record the storefront served —
+    // hidden or live, so a record published since (or with corrected admin data) counts as fixed.
     expect(S.hiddenReachable.evaluate(input()).checked).toEqual(
       expect.arrayContaining(['PRODUCT-old-tee', 'PAGE-faq', 'COLLECTION-secret']),
     );
-    expect(S.hiddenReachable.evaluate(input({ crawlComplete: false })).checked).toEqual([
-      'PRODUCT-vintage',
-    ]);
+    const capped = S.hiddenReachable.evaluate(input({ crawlComplete: false })).checked ?? [];
+    expect(capped).toEqual(expect.arrayContaining(['PRODUCT-vintage', 'PRODUCT-shirt']));
+    expect(capped).not.toContain('PRODUCT-old-tee');
   });
 
   it('list pages linking to hidden records, leaving menu targets to the menu rule', () => {

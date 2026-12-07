@@ -185,7 +185,7 @@ export class StoreConnectionService {
     );
     return {
       authorizeUrl: buildAuthorizeUrl(
-        { insecureHttp: this.config.shopifyInsecureHttp },
+        { insecureHttp: this.access.insecureHttp },
         {
           shop: input.shopDomain,
           clientId: app.clientId,

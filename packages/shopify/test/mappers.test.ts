@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  channelNameOf,
   gidType,
   groupBulkLines,
   mapCollectionGroup,
@@ -225,5 +226,16 @@ describe('bulk grouping and mapping', () => {
       },
     ]);
     expect(mapCollectionSources({ id: 'x' })).toBeNull();
+  });
+});
+
+describe('publication channels', () => {
+  it('names the channel of app catalogs the way merchants know it', () => {
+    // As API 2026-10 titles the Online Store catalog on a real store.
+    expect(channelNameOf('Channel Catalog 191107629210 for Online Store')).toBe('Online Store');
+    expect(channelNameOf('Channel Catalog 42 for Point of Sale')).toBe('Point of Sale');
+    expect(channelNameOf('Online Store')).toBe('Online Store');
+    expect(channelNameOf('  ')).toBeNull();
+    expect(channelNameOf(null)).toBeNull();
   });
 });

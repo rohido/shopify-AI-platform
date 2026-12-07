@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
+  AssetCache,
   type CaptureResult,
   capturePage,
   compareScreenshots,
@@ -68,6 +69,8 @@ export class UiAuditHandler implements QueueHandler {
         })),
       );
       const captures: UiCapture[] = [];
+      // The viewports of one page render the same document: fetch it once (2 min copy).
+      const documentCache = new AssetCache(64 * 1024 * 1024, 120_000);
       let next = 0;
       const worker = async () => {
         while (next < tasks.length) {
@@ -83,6 +86,9 @@ export class UiAuditHandler implements QueueHandler {
             isAllowedHost: session.isAllowedHost,
             userAgent: session.userAgent,
             cookies: session.cookies,
+            gate: this.browsers.gate,
+            assetCache: this.browsers.assetCache,
+            documentCache,
           });
           captures.push(
             await this.persist(testRunId, session.projectId, task.page.pageType, result),

@@ -1,5 +1,8 @@
 import type { SafeFetcher } from '@qa/crawler';
 import type { Browser } from 'playwright-core';
+import type { AssetCache } from './asset-cache.js';
+import { gotoUnblocked, StoreBlockedError } from './blocked.js';
+import type { HostGate } from './host-gate.js';
 import { collectLayout, fileDimensions, type LayoutFacts } from './probe.js';
 import { openSession, type SessionLog, type ViewportSpec } from './session.js';
 import { dismissOverlays, dynamicRegions, stabilize } from './stabilize.js';
@@ -18,6 +21,12 @@ export interface CaptureOptions {
   /** Screenshots stop at this height (CSS px): storage stays bounded and 2× captures stay under WebP's 16,383 px limit. */
   maxHeight?: number;
   timeoutMs?: number;
+  /** Shared per-host politeness (see `HostGate`). */
+  gate?: HostGate;
+  /** Shared static-file cache (see `AssetCache`). */
+  assetCache?: AssetCache;
+  /** Pages shared between the viewports of one URL (see `SessionOptions.documentCache`). */
+  documentCache?: AssetCache;
 }
 
 export interface CaptureResult {
@@ -50,12 +59,15 @@ export async function capturePage(
     isAllowedHost: options.isAllowedHost,
     userAgent: options.userAgent,
     ...(options.cookies ? { cookies: options.cookies } : {}),
+    ...(options.gate ? { gate: options.gate } : {}),
+    ...(options.assetCache ? { assetCache: options.assetCache } : {}),
+    ...(options.documentCache ? { documentCache: options.documentCache } : {}),
   });
   const base = { url: options.url, viewport: options.viewport, log: session.log };
   try {
     const { page } = session;
     page.setDefaultTimeout(options.timeoutMs ?? 30_000);
-    const response = await page.goto(options.url, { waitUntil: 'load' });
+    const response = await gotoUnblocked(page, options.url, options.gate);
     await dismissOverlays(page, options.dismissSelectors);
     await stabilize(page);
     await dismissOverlays(page, options.dismissSelectors);
@@ -98,17 +110,20 @@ export async function capturePage(
       durationMs: Math.round(performance.now() - started),
     };
   } catch (error) {
+    // A blocked page is never measured: its layout is the challenge page's, not the store's.
     return {
       ...base,
       finalUrl: null,
-      status: null,
+      status: error instanceof StoreBlockedError && error.reason.includes('429') ? 429 : null,
       layout: null,
       screenshot: null,
       fullHeight: null,
       error:
-        error instanceof Error
-          ? (error.message.split('\n')[0]?.slice(0, 300) ?? 'Capture failed')
-          : 'Capture failed',
+        error instanceof StoreBlockedError
+          ? `${error.message}; UI checks skipped`
+          : error instanceof Error
+            ? (error.message.split('\n')[0]?.slice(0, 300) ?? 'Capture failed')
+            : 'Capture failed',
       durationMs: Math.round(performance.now() - started),
     };
   } finally {

@@ -1,7 +1,10 @@
 import { Inject, Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
-import { launchBrowser } from '@qa/browser';
+import { AssetCache, HostGate, launchBrowser } from '@qa/browser';
 import type { Browser } from 'playwright-core';
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
+
+/** Requests in flight per store host across all of this worker's browser sessions. */
+const REQUESTS_PER_HOST = 4;
 
 /**
  * One headless Chromium per worker process, started on first use and restarted if it crashed.
@@ -11,8 +14,18 @@ import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 export class BrowserPool implements OnModuleDestroy {
   private readonly logger = new Logger(BrowserPool.name);
   private browser: Promise<Browser> | null = null;
+  /**
+   * Shared by the UI and UX jobs of this worker, so their sessions together stay polite to a
+   * store and all back off when it answers 429.
+   */
+  readonly gate: HostGate;
+  /** One copy of a store's CDN files for all sessions (a shopper's browser cache, in effect). */
+  readonly assetCache = new AssetCache();
 
-  constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {}
+  constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {
+    // Page loads on one host are spaced out (BROWSER_PAGE_INTERVAL_MS; tests use 0).
+    this.gate = new HostGate(REQUESTS_PER_HOST, config.browserPageIntervalMs);
+  }
 
   async get(): Promise<Browser> {
     if (this.browser !== null) {

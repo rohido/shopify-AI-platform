@@ -739,3 +739,40 @@ P3-01 re-check of D-005 against Shopify's current docs. What changed and what we
   field).
 - **Evidence names products unambiguously:** a product whose title another product shares is listed
   as “title (handle)”, in this rule and in the automated-collection mismatch.
+
+### D-043 · Real stores: browser politeness, blocked pages and platform quirks · 2026-12-07
+
+The first audits of a real store (Rohido Media's demo store: Shopify, Horizon theme, password
+protected) found problems no fixture showed:
+
+- **Browser bursts get throttled.** Routing every request through the guard turns Chromium's HTTP
+  cache off, so each viewport downloaded the theme's 100+ files again, and three contexts at once
+  looked like a flood: the store's Cloudflare answered 429 with a bot challenge for the rest of the
+  audit (the HTTP crawler, one request at a time, was never throttled). Now every browser session
+  of a worker shares:
+  - a `HostGate`: at most 4 requests in flight per host, 2 s between page loads, and a pause for
+    the whole host after a 429 (its Retry-After, 1–60 s);
+  - an asset cache of the platform CDN's versioned files (`/cdn/…`, `cdn.shopify.com`; 150 MB,
+    15 min), as a shopper's browser would keep them;
+  - for UI captures only, a 2-minute page cache, so the viewports of one URL render one document.
+    Journeys never share pages: their state (cart, cookies) must be real.
+- **Blocked pages are never judged.** A 429 or a challenge page (Cloudflare markers) is retried
+  once after the pause; if it is still blocked, the capture records “blocked by the store’s rate
+  limiting or bot protection” without layout or screenshot (UI rules skip it, `ui.capture.failed`
+  reports it as INFO), and UX tests end ERRORED (INFO), not FAILED. Before, the challenge page's
+  small text and missing menu became UI and UX defects. All checks navigate with `gotoUnblocked`.
+- **Our own blocks aren't the store's errors.** Requests the guard refuses log
+  `net::ERR_BLOCKED_BY_CLIENT`; they no longer count as console errors.
+- **Shopify quirks:**
+  - API 2026-10 titles the Online Store catalog “Channel Catalog 191107629210 for Online Store”.
+    The adapter names the channel after “for”; before, every product looked unpublished.
+  - `onlineStoreUrl` is null on password-protected stores, so visibility relies on publications.
+  - New customer accounts link `/customer_authentication/redirect`, which leaves the store for the
+    platform's sign-in. The crawler skips sign-in paths; browser samples skip pages that ended on
+    another host.
+- **Dev transport:** `SHOPIFY_INSECURE_HTTP` (the local mock over plain HTTP) applies only to shops
+  mapped by the network host overrides. A real store connected from a dev machine keeps HTTPS; it
+  had answered the plain-HTTP token request with a redirect, shown as a bare 502. A redirected
+  token request now says so.
+- **Limit:** a store's bot protection can still stop browser checks after a while. The audit then
+  reports that it was blocked instead of reporting defects; the next audit retries.

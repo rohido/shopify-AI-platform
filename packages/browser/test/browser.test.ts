@@ -2,9 +2,11 @@ import { createSafeFetcher, type SafeFetcher } from '@qa/crawler';
 import type { Browser } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  AssetCache,
   type CaptureResult,
   capturePage,
   compareScreenshots,
+  HostGate,
   launchBrowser,
   openSession,
   runUxTests,
@@ -149,6 +151,68 @@ describe('browser engine', () => {
     }
   });
 
+  it('downloads the theme’s CDN files once for all captures sharing a cache', async () => {
+    const assetCache = new AssetCache();
+    const before = shop.themeScriptRequests();
+    for (const viewport of [DESKTOP, MOBILE]) {
+      const result = await capturePage(browser, {
+        url: `http://${HOST}/`,
+        viewport,
+        fetcher,
+        isAllowedHost: (host) => host === HOST,
+        userAgent: 'QA-Test/1.0',
+        assetCache,
+      });
+      expect(result.error).toBeNull();
+    }
+    expect(shop.themeScriptRequests() - before).toBe(1);
+  });
+
+  it('renders the viewports of one page from a single page request when sharing a page cache', async () => {
+    const documentCache = new AssetCache(1024 * 1024, 60_000);
+    const path = '/collections/all';
+    const before = shop.requestCount(path);
+    const results = await Promise.all(
+      [DESKTOP, MOBILE].map((viewport) =>
+        capturePage(browser, {
+          url: `http://${HOST}${path}`,
+          viewport,
+          fetcher,
+          isAllowedHost: (host) => host === HOST,
+          userAgent: 'QA-Test/1.0',
+          documentCache,
+        }),
+      ),
+    );
+    expect(results.map((result) => result.status)).toEqual([200, 200]);
+    expect(shop.requestCount(path) - before).toBe(1);
+  });
+
+  it('never measures a page the store blocked, and waits out its 429 once', async () => {
+    shop.setFaults({ rateLimit: true });
+    try {
+      const started = Date.now();
+      const result = await capturePage(browser, {
+        url: `http://${HOST}/products/linen-shirt`,
+        viewport: DESKTOP,
+        fetcher,
+        isAllowedHost: (host) => host === HOST,
+        userAgent: 'QA-Test/1.0',
+        gate: new HostGate(4),
+      });
+      expect(result.layout).toBeNull();
+      expect(result.screenshot).toBeNull();
+      expect(result.status).toBe(429);
+      expect(result.error).toBe(
+        'The store’s rate limiting or bot protection blocked the page (rate limited, HTTP 429); UI checks skipped',
+      );
+      // The second try came after the store's Retry-After (1 s).
+      expect(Date.now() - started).toBeGreaterThanOrEqual(1_000);
+    } finally {
+      shop.setFaults({ rateLimit: false });
+    }
+  });
+
   it('stores WebP screenshots and diffs them', async () => {
     const clean = await capture('/products/canvas-tote', DESKTOP);
     const again = await capture('/products/canvas-tote', DESKTOP);
@@ -226,6 +290,37 @@ describe('UX Basic tests', () => {
     expect(results.every((result) => result.screenshot !== null)).toBe(true);
     // Every cart the tests created was emptied again.
     expect([...shop.carts.values()].every((items) => items.length === 0)).toBe(true);
+  });
+
+  it('reports tests the store blocked as unfinished, not as defects', async () => {
+    shop.setFaults({ rateLimit: true });
+    try {
+      const results = await runUxTests(browser, plan, {
+        fetcher,
+        isAllowedHost: (host) => host === HOST,
+        userAgent: 'QA-Test/1.0',
+        gate: new HostGate(4),
+      });
+      const status = Object.fromEntries(results.map((result) => [result.testId, result.status]));
+      expect(status).toEqual({
+        'page.console_errors': 'ERRORED',
+        'page.failed_requests': 'ERRORED',
+        'nav.links_resolve': 'ERRORED',
+        'nav.mobile_menu': 'ERRORED',
+        'search.results': 'ERRORED',
+        'cart.add_to_cart': 'ERRORED',
+        'cart.page_line': 'SKIPPED',
+        'checkout.reachable': 'SKIPPED',
+        'cart.empty_state': 'ERRORED',
+      });
+      expect(results.find((result) => result.testId === 'nav.mobile_menu')).toMatchObject({
+        actual: 'Blocked by the store',
+        failureReason:
+          'The store’s rate limiting or bot protection blocked the page (rate limited, HTTP 429)',
+      });
+    } finally {
+      shop.setFaults({ rateLimit: false });
+    }
   });
 
   it('fails tests whose business outcome is wrong even when clicks succeed', async () => {

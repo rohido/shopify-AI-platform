@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { classifyPage } from '../src/html/classify.js';
 import { extractPage } from '../src/html/extract.js';
 import { extractFragment } from '../src/html/fragment.js';
-import { crawlKey, isInternalUrl, normalizeUrl, siteHostsFor } from '../src/url/normalize.js';
+import {
+  crawlKey,
+  isInternalUrl,
+  isSignInUrl,
+  normalizeUrl,
+  siteHostsFor,
+} from '../src/url/normalize.js';
 
 describe('normalizeUrl', () => {
   it.each([
@@ -58,6 +64,17 @@ const HTML = `<!doctype html><html lang="en-US"><head>
 <a href="/collections/tees" rel="nofollow">Tees</a><a href="https://ig.example/acme"><img src="/i.png" alt="Instagram"></a>
 <img src="//cdn.shopify.com/a.jpg" width="800" height="800" loading="lazy"><img src="/b.jpg" alt="">
 </main></body></html>`;
+
+describe('isSignInUrl', () => {
+  const origin = 'https://demo-store.com';
+  it('spots the platform sign-in flow, nothing else', () => {
+    expect(isSignInUrl(`${origin}/customer_authentication/redirect?locale=en`)).toBe(true);
+    expect(isSignInUrl(`${origin}/customer_identity/login`)).toBe(true);
+    expect(isSignInUrl(`${origin}/pages/customer_authentication`)).toBe(false);
+    expect(isSignInUrl(`${origin}/products/authentication-kit`)).toBe(false);
+    expect(isSignInUrl('not a url')).toBe(false);
+  });
+});
 
 describe('extractPage', () => {
   const hosts = siteHostsFor('https://acme.com/');

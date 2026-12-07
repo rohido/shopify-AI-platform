@@ -1,4 +1,6 @@
 import { createHmac } from 'node:crypto';
+import { createServer } from 'node:http';
+import { createSafeFetcher } from '@qa/crawler';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   buildAuthorizeUrl,
@@ -7,7 +9,9 @@ import {
   missingScopes,
   normalizeShopDomain,
   refreshAccessToken,
+  ShopifyApiError,
   ShopifyAuthError,
+  shopOrigin,
   verifyOAuthCallback,
   verifyWebhookHmac,
 } from '../src/index.js';
@@ -146,6 +150,44 @@ describe('token endpoint', () => {
       clientSecret: 'nope-0000',
     }).catch((e: unknown) => e);
     expect((bad as ShopifyAuthError).reason).toBe('INVALID_CREDENTIALS');
+  });
+
+  it('reports a redirect instead of an unreadable token response', async () => {
+    // A real store reached over plain HTTP answers with a redirect to HTTPS.
+    const server = createServer((request, response) => {
+      response.writeHead(301, { location: `https://${SHOP}${request.url ?? '/'}` }).end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    const address = server.address();
+    const port = typeof address === 'object' && address ? address.port : 0;
+    const fetcher = createSafeFetcher({
+      userAgent: 'QAIntelligenceBot/test',
+      retries: 0,
+      connectOverrides: { [SHOP]: { host: '127.0.0.1', port } },
+    });
+    close = async () => {
+      await fetcher.close();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    };
+    const error = await clientCredentialsToken({ fetcher, insecureHttp: true }, SHOP, {
+      clientId: 'id-0000',
+      clientSecret: 'secret-0000',
+    }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ShopifyApiError);
+    expect((error as ShopifyApiError).code).toBe('TOKEN_REQUEST_REDIRECTED');
+    expect((error as ShopifyApiError).message).toBe(
+      `Shopify redirected the token request (HTTP 301 to https://${SHOP}/admin/oauth/access_token). Check the shop domain.`,
+    );
+  });
+
+  it('uses plain HTTP only for the shops the transport picks', () => {
+    const local = (shop: string) => shop === SHOP;
+    expect(shopOrigin({ insecureHttp: local }, SHOP)).toBe(`http://${SHOP}`);
+    expect(shopOrigin({ insecureHttp: local }, 'real-store.myshopify.com')).toBe(
+      'https://real-store.myshopify.com',
+    );
+    expect(shopOrigin({ insecureHttp: true }, SHOP)).toBe(`http://${SHOP}`);
+    expect(shopOrigin({}, SHOP)).toBe(`https://${SHOP}`);
   });
 
   it('rejects an unknown authorization code', async () => {

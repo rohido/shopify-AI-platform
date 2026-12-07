@@ -72,6 +72,8 @@ export class UxAuditHandler implements QueueHandler {
           isAllowedHost: session.isAllowedHost,
           userAgent: session.userAgent,
           cookies: session.cookies,
+          gate: this.browsers.gate,
+          assetCache: this.browsers.assetCache,
         },
       );
       const persisted: UxResult[] = [];

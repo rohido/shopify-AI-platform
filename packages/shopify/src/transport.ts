@@ -4,14 +4,21 @@ import { ShopifyApiError } from './errors.js';
 /** How the platform reaches Shopify: always the SSRF-guarded fetcher; HTTPS except in tests/dev. */
 export interface ShopifyTransport {
   fetcher: SafeFetcher;
-  /** Dev/test only (a local mock store over plain HTTP); never set in production. */
-  insecureHttp?: boolean;
+  /**
+   * Dev/test only: plain HTTP for a local mock store — for every shop, or for the shops the
+   * predicate picks (real shops on the same machine still need HTTPS). Never set in production.
+   */
+  insecureHttp?: boolean | ((shop: string) => boolean);
 }
 
 export const shopOrigin = (
   transport: Pick<ShopifyTransport, 'insecureHttp'>,
   shop: string,
-): string => `${transport.insecureHttp ? 'http' : 'https'}://${shop}`;
+): string => {
+  const { insecureHttp } = transport;
+  const insecure = typeof insecureHttp === 'function' ? insecureHttp(shop) : insecureHttp === true;
+  return `${insecure ? 'http' : 'https'}://${shop}`;
+};
 
 export interface JsonResponse {
   status: number;

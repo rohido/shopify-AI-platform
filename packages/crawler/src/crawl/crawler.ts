@@ -10,7 +10,13 @@ import {
 } from '../net/safe-fetch.js';
 import { loadRobots, type RobotsInfo } from '../robots.js';
 import { loadSitemaps, type SitemapResult } from '../sitemaps.js';
-import { crawlKey, isInternalUrl, normalizeUrl, siteHostsFor } from '../url/normalize.js';
+import {
+  crawlKey,
+  isInternalUrl,
+  isSignInUrl,
+  normalizeUrl,
+  siteHostsFor,
+} from '../url/normalize.js';
 
 export interface CrawlOptions {
   startUrl: string;
@@ -168,6 +174,9 @@ export async function crawlSite(
   }
 
   function enqueue(url: string, depth: number, via: DiscoverySource): void {
+    if (isSignInUrl(url)) {
+      return;
+    }
     const key = crawlKey(url);
     if (!seen.has(key)) {
       seen.add(key);

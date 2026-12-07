@@ -75,3 +75,17 @@ export function isInternalUrl(url: string, siteHosts: ReadonlySet<string>): bool
     return false;
   }
 }
+
+/**
+ * The platform's sign-in flow (Shopify's new customer accounts): these links redirect off the
+ * store to the platform's login service and start a sign-in on every request. Nothing to audit.
+ */
+const SIGN_IN_PATHS = /^\/(?:customer_authentication|customer_identity)(?:\/|$)/i;
+
+export function isSignInUrl(url: string): boolean {
+  try {
+    return SIGN_IN_PATHS.test(new URL(url).pathname);
+  } catch {
+    return false;
+  }
+}
