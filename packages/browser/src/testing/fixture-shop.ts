@@ -26,6 +26,8 @@ export interface FixtureShopOptions {
   port?: number;
   /** Where `/go-away` redirects — an off-site URL the request guard must refuse (else a 404). */
   offsiteUrl?: string;
+  /** A storefront password, like a store that isn't open yet: pages redirect to `/password`. */
+  password?: string;
 }
 
 /** The fixture only ever listens on IPv4 loopback. */
@@ -48,6 +50,7 @@ const ROUTES = {
   checkouts: '/checkouts/',
   checkout: (token: string) => `/checkouts/cn/${token}`,
   robots: '/robots.txt',
+  password: '/password',
   /** Where every page reports a page view, like Shopify's analytics (the guard drops it). */
   analytics: '/api/collect',
   /** A theme asset where Shopify serves them (`/cdn/shop/…`), cached by the browser guard. */
@@ -133,7 +136,10 @@ export interface FixtureFaults {
   variantUrl: boolean;
   /** The photo stays the same whatever variant is selected. */
   variantImage: boolean;
+  /** `/cart/add.js` answers only after `SLOW_CART_MS`, like a busy real store. */
+  slowCart: boolean;
 }
+const SLOW_CART_MS = 1_500;
 const NO_FAULTS: FixtureFaults = {
   cart: false,
   mobileMenu: false,
@@ -143,6 +149,7 @@ const NO_FAULTS: FixtureFaults = {
   variantStock: false,
   variantUrl: false,
   variantImage: false,
+  slowCart: false,
 };
 
 /** What a throttled storefront serves instead of the page (Cloudflare-style challenge). */
@@ -150,6 +157,11 @@ const CHALLENGE_PAGE =
   '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Just a moment...</title></head>' +
   '<body><h1>Your connection needs to be verified before you can proceed</h1></body></html>';
 let faults: FixtureFaults = { ...NO_FAULTS };
+/**
+ * A footer link that leaves the store, like account pages on the platform's sign-in service;
+ * only when the shop has somewhere off-site to send it (`offsiteUrl`).
+ */
+let accountLink = '';
 
 function layout(title: string, template: string, body: string): string {
   const banner =
@@ -167,7 +179,7 @@ function layout(title: string, template: string, body: string): string {
 <main><h1>${title}</h1>${body}</main>
 <footer><h2 class="visually-hidden">Footer navigation</h2><a href="${ROUTES.about}">About us</a><a href="${ROUTES.search}">Search</a><a href="${ROUTES.refunds}">Refunds</a>
 <div class="accordion"><button class="accordion-toggle" type="button" aria-expanded="false">Help</button><div class="accordion-panel"><a href="${ROUTES.about}">Shipping</a><a href="${ROUTES.refunds}">Returns</a></div></div>
-<details><summary>More</summary><a href="${ROUTES.about}">Careers</a></details></footer>
+<details><summary>More</summary><a href="${ROUTES.about}">Careers</a></details>${accountLink}</footer>
 <div class="cookie" role="dialog" aria-label="Cookie consent"><span>We use cookies.</span><button type="button">Accept</button></div>
 <script>
 ${faults.mobileMenu ? '' : "document.querySelector('.menu-toggle').addEventListener('click',function(){var d=document.getElementById('drawer');var o=d.classList.toggle('open');this.setAttribute('aria-expanded',String(o));});"}
@@ -402,6 +414,7 @@ async function images(): Promise<Record<string, Buffer>> {
 }
 
 export async function startFixtureShop(options: FixtureShopOptions = {}): Promise<FixtureShop> {
+  accountLink = options.offsiteUrl ? `<a href="${ROUTES.goAway}">Account</a>` : '';
   const files = await images();
   const carts = new Map<string, { variantId: number; quantity: number }[]>();
   let themeScriptRequests = 0;
@@ -459,6 +472,30 @@ export async function startFixtureShop(options: FixtureShopOptions = {}): Promis
       });
     };
 
+    if (options.password) {
+      const unlocked = cookieHeader.includes('storefront_digest=ok');
+      if (path === ROUTES.password && req.method === 'POST') {
+        const ok = new URLSearchParams(await readBody()).get('password') === options.password;
+        return send(302, '', 'text/plain', {
+          location: ok ? ROUTES.home : ROUTES.password,
+          ...(ok ? { 'set-cookie': 'storefront_digest=ok; Path=/; HttpOnly' } : {}),
+        });
+      }
+      if (path === ROUTES.password) {
+        return send(
+          200,
+          // Like Dawn and Horizon: the form waits in a closed dialog ("Enter using password").
+          '<!doctype html><html lang="en"><head><title>Opening soon</title></head><body class="template-password">' +
+            `<details><summary>Enter using password</summary><form method="post" action="${ROUTES.password}">` +
+            '<input type="hidden" name="form_type" value="storefront_password">' +
+            '<input type="password" name="password" aria-label="Password" required><button type="submit">Enter</button>' +
+            '</form></details></body></html>',
+        );
+      }
+      if (!unlocked) {
+        return send(302, '', 'text/plain', { location: ROUTES.password });
+      }
+    }
     if (path.startsWith(ROUTES.images)) {
       const file = files[path.slice(ROUTES.images.length)];
       return file ? send(200, file, 'image/png') : send(404, 'Not found', 'text/plain');
@@ -490,6 +527,9 @@ export async function startFixtureShop(options: FixtureShopOptions = {}): Promis
       return send(200, cartJson(), 'application/json');
     }
     if (path === ROUTES.cartAdd && req.method === 'POST') {
+      if (faults.slowCart) {
+        await new Promise((resolve) => setTimeout(resolve, SLOW_CART_MS));
+      }
       const raw = await readBody();
       let id = 0;
       let quantity = 1;

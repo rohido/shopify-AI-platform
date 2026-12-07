@@ -1,4 +1,3 @@
-import { createSafeFetcher, type SafeFetcher } from '@qa/crawler';
 import type { Browser } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -6,13 +5,16 @@ import {
   type CaptureResult,
   capturePage,
   compareScreenshots,
+  type EgressProxy,
   HostGate,
   launchBrowser,
   openSession,
   runUxTests,
+  startEgressProxy,
   thumbnail,
   toWebp,
   type UxPlan,
+  unlockStorefrontInBrowser,
 } from '../src/index.js';
 import { type FixtureShop, startFixtureShop } from '../src/testing/fixture-shop.js';
 
@@ -24,23 +26,22 @@ const MOBILE = { name: 'mobile', width: 390, height: 844 };
 
 describe('browser engine', () => {
   let shop: FixtureShop;
-  let fetcher: SafeFetcher;
+  let proxy: EgressProxy;
   let browser: Browser;
   const capture = (path: string, viewport = DESKTOP): Promise<CaptureResult> =>
     capturePage(browser, {
       url: `http://${HOST}${path}`,
       viewport,
-      fetcher,
+      proxyUrl: proxy.url,
       isAllowedHost: (host) => host === HOST,
       userAgent: 'QA-Test/1.0',
     });
 
   beforeAll(async () => {
     shop = await startFixtureShop({ publicHost: HOST, offsiteUrl: `${OFFSITE}/landing` });
-    fetcher = createSafeFetcher({
-      userAgent: 'QA-Test/1.0',
-      retries: 0,
-      maxBodyBytes: 15 * 1024 * 1024,
+    // Chromium's only way out: the fixture host, nothing else.
+    proxy = await startEgressProxy({
+      isAllowedHost: (host) => host === HOST,
       connectOverrides: { [HOST]: { host: shop.address, port: shop.port } },
     });
     browser = await launchBrowser().catch((error: unknown) => {
@@ -51,7 +52,7 @@ describe('browser engine', () => {
   });
   afterAll(async () => {
     await browser?.close();
-    await fetcher?.close();
+    await proxy?.close();
     await shop?.close();
   });
 
@@ -120,7 +121,7 @@ describe('browser engine', () => {
     const blocked = await capturePage(browser, {
       url: `${OFFSITE}/`,
       viewport: DESKTOP,
-      fetcher,
+      proxyUrl: proxy.url,
       isAllowedHost: (host) => host === HOST,
       userAgent: 'QA-Test/1.0',
     });
@@ -138,7 +139,7 @@ describe('browser engine', () => {
 
     const session = await openSession(browser, {
       viewport: DESKTOP,
-      fetcher,
+      proxyUrl: proxy.url,
       isAllowedHost: (host) => host === HOST,
       userAgent: 'QA-Test/1.0',
     });
@@ -152,6 +153,17 @@ describe('browser engine', () => {
     } finally {
       await session.close();
     }
+  });
+
+  it('says an open store needs no unlock', async () => {
+    const result = await unlockStorefrontInBrowser(browser, {
+      origin: `http://${HOST}`,
+      password: 'unused',
+      proxyUrl: proxy.url,
+      isAllowedHost: (host) => host === HOST,
+      userAgent: 'QA-Test/1.0',
+    });
+    expect(result).toEqual({ status: 'NOT_PROTECTED' });
   });
 
   it('keeps audits out of the store’s analytics', async () => {
@@ -172,7 +184,7 @@ describe('browser engine', () => {
       const result = await capturePage(browser, {
         url: `http://${HOST}/`,
         viewport,
-        fetcher,
+        proxyUrl: proxy.url,
         isAllowedHost: (host) => host === HOST,
         userAgent: 'QA-Test/1.0',
         assetCache,
@@ -191,7 +203,7 @@ describe('browser engine', () => {
         capturePage(browser, {
           url: `http://${HOST}${path}`,
           viewport,
-          fetcher,
+          proxyUrl: proxy.url,
           isAllowedHost: (host) => host === HOST,
           userAgent: 'QA-Test/1.0',
           documentCache,
@@ -202,6 +214,33 @@ describe('browser engine', () => {
     expect(shop.requestCount(path) - before).toBe(1);
   });
 
+  it('serves shared copies whose headers repeat (HTTP/2 joins them with newlines)', async () => {
+    const documentCache = new AssetCache(1024 * 1024, 60_000);
+    const url = `http://${HOST}/pages/about`;
+    documentCache.put(url, {
+      status: 200,
+      headers: {
+        'content-type': 'text/html; charset=utf-8',
+        vary: 'Accept\naccept-encoding',
+        'server-timing': 'processing;dur=14\ncfRequestDuration;dur=40',
+      },
+      body: Buffer.from(
+        '<!doctype html><html lang="en"><title>About</title><h1>About us</h1></html>',
+      ),
+    });
+    const result = await capturePage(browser, {
+      url,
+      viewport: DESKTOP,
+      proxyUrl: proxy.url,
+      isAllowedHost: (host) => host === HOST,
+      userAgent: 'QA-Test/1.0',
+      documentCache,
+      timeoutMs: 10_000,
+    });
+    expect(result.error).toBeNull();
+    expect(result.status).toBe(200);
+  });
+
   it('never measures a page the store blocked, and waits out its 429 once', async () => {
     shop.setFaults({ rateLimit: true });
     try {
@@ -209,7 +248,7 @@ describe('browser engine', () => {
       const result = await capturePage(browser, {
         url: `http://${HOST}/products/linen-shirt`,
         viewport: DESKTOP,
-        fetcher,
+        proxyUrl: proxy.url,
         isAllowedHost: (host) => host === HOST,
         userAgent: 'QA-Test/1.0',
         gate: new HostGate(4),
@@ -245,9 +284,71 @@ describe('browser engine', () => {
   });
 });
 
+describe('storefront password', () => {
+  const PASSWORD = 'open-sesame';
+  let shop: FixtureShop;
+  let proxy: EgressProxy;
+  let browser: Browser;
+  const origin = `http://${HOST}`;
+  const isAllowedHost = (host: string) => host === HOST;
+  const unlock = (password: string) =>
+    unlockStorefrontInBrowser(browser, {
+      origin,
+      password,
+      proxyUrl: proxy.url,
+      isAllowedHost,
+      userAgent: 'QA-Test/1.0',
+    });
+  const capture = (cookies: { name: string; value: string; url: string }[] = []) =>
+    capturePage(browser, {
+      url: `${origin}/products/linen-shirt`,
+      viewport: DESKTOP,
+      proxyUrl: proxy.url,
+      isAllowedHost,
+      userAgent: 'QA-Test/1.0',
+      cookies,
+    });
+
+  beforeAll(async () => {
+    shop = await startFixtureShop({ publicHost: HOST, password: PASSWORD });
+    proxy = await startEgressProxy({
+      isAllowedHost,
+      connectOverrides: { [HOST]: { host: shop.address, port: shop.port } },
+    });
+    browser = await launchBrowser();
+  });
+  afterAll(async () => {
+    await browser?.close();
+    await proxy?.close();
+    await shop?.close();
+  });
+
+  it('reports the password page as a locked store, never as the page', async () => {
+    const started = Date.now();
+    const locked = await capture();
+    expect(locked.layout).toBeNull();
+    expect(locked.error).toBe(
+      'The storefront password page was shown instead of the page; UI checks skipped',
+    );
+    // No pointless wait-and-retry for a locked store.
+    expect(Date.now() - started).toBeLessThan(2_000);
+  });
+
+  it('unlocks with the right password through a form hidden in a dialog', async () => {
+    expect(await unlock('wrong')).toEqual({ status: 'INVALID_PASSWORD' });
+    const result = await unlock(PASSWORD);
+    expect(result.status).toBe('OK');
+    const cookies = result.status === 'OK' ? result.cookies : [];
+    expect(cookies).toContainEqual({ name: 'storefront_digest', value: 'ok', url: origin });
+    const page = await capture(cookies);
+    expect(page.error).toBeNull();
+    expect(page.status).toBe(200);
+  });
+});
+
 describe('UX Basic tests', () => {
   let shop: FixtureShop;
-  let fetcher: SafeFetcher;
+  let proxy: EgressProxy;
   let browser: Browser;
   const plan: UxPlan = {
     origin: `http://${HOST}`,
@@ -266,23 +367,22 @@ describe('UX Basic tests', () => {
   };
   const run = () =>
     runUxTests(browser, plan, {
-      fetcher,
+      proxyUrl: proxy.url,
       isAllowedHost: (host) => host === HOST,
       userAgent: 'QA-Test/1.0',
     });
 
   beforeAll(async () => {
     shop = await startFixtureShop({ publicHost: HOST, offsiteUrl: `${OFFSITE}/landing` });
-    fetcher = createSafeFetcher({
-      userAgent: 'QA-Test/1.0',
-      retries: 0,
+    proxy = await startEgressProxy({
+      isAllowedHost: (host) => host === HOST,
       connectOverrides: { [HOST]: { host: shop.address, port: shop.port } },
     });
     browser = await launchBrowser();
   });
   afterAll(async () => {
     await browser?.close();
-    await fetcher?.close();
+    await proxy?.close();
     await shop?.close();
   });
 
@@ -307,6 +407,10 @@ describe('UX Basic tests', () => {
     });
     const add = results.find((result) => result.testId === 'cart.add_to_cart');
     expect(add?.actual).toBe('item count 0 → 1; variants in cart: 41');
+    // A link that redirects off the store (sign-in on the platform) isn't a broken link.
+    const links = results.find((result) => result.testId === 'nav.links_resolve');
+    expect(links?.actual).toMatch(/ links resolve; 1 lead off the store \(not followed\)$/);
+    expect(links?.details).toEqual([`leads off the store: http://${HOST}/go-away`]);
     expect(results.find((result) => result.testId === 'checkout.reachable')?.actual).toMatch(
       /^Stopped at .*\/checkouts\//,
     );
@@ -320,11 +424,24 @@ describe('UX Basic tests', () => {
     expect([...shop.carts.values()].every((items) => items.length === 0)).toBe(true);
   });
 
+  it('waits for a slow add-to-cart answer before judging the cart', async () => {
+    shop.setFaults({ slowCart: true });
+    try {
+      const results = await run();
+      expect(results.find((result) => result.testId === 'cart.add_to_cart')).toMatchObject({
+        status: 'PASSED',
+        actual: 'item count 0 → 1; variants in cart: 41',
+      });
+    } finally {
+      shop.setFaults({ slowCart: false });
+    }
+  });
+
   it('reports tests the store blocked as unfinished, not as defects', async () => {
     shop.setFaults({ rateLimit: true });
     try {
       const results = await runUxTests(browser, plan, {
-        fetcher,
+        proxyUrl: proxy.url,
         isAllowedHost: (host) => host === HOST,
         userAgent: 'QA-Test/1.0',
         gate: new HostGate(4),
@@ -354,6 +471,27 @@ describe('UX Basic tests', () => {
     } finally {
       shop.setFaults({ rateLimit: false });
     }
+  });
+
+  it('adds the first sampled product that is in stock', async () => {
+    const results = await runUxTests(
+      browser,
+      {
+        ...plan,
+        // The first product page opens on a sold-out variant: its button is disabled.
+        pages: [
+          { url: `http://${HOST}/products/trail-sneaker?variant=82`, pageType: 'PRODUCT' },
+          { url: `http://${HOST}/products/linen-shirt`, pageType: 'PRODUCT' },
+        ],
+        variantProducts: [],
+      },
+      { proxyUrl: proxy.url, isAllowedHost: (host) => host === HOST, userAgent: 'QA' },
+    );
+    expect(results.find((result) => result.testId === 'cart.add_to_cart')).toMatchObject({
+      status: 'PASSED',
+      pageUrl: `http://${HOST}/products/linen-shirt`,
+      actual: 'item count 0 → 1; variants in cart: 41',
+    });
   });
 
   it('fails tests whose business outcome is wrong even when clicks succeed', async () => {

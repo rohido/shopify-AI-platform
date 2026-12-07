@@ -111,17 +111,29 @@ docs/           PLAN.md (status), DECISIONS.md (why)
 
 ## Gotchas (learned the hard way)
 
-- Browser requests are served by `@qa/browser`'s route guard; never let Chromium see a 3xx (it
-  follows redirects itself, outside the guard) and never use `context.request`/`route.fetch` (they
-  bypass the SSRF-guarded fetcher).
+- Chromium's only network path is an egress proxy (D-046): every `openSession`/`capturePage` needs
+  the storefront session's `proxyUrl`, tests start one with `startEgressProxy` and connect
+  overrides for their fixture hosts. The route guard only refuses, serves cached copies or
+  continues. Every store request comes from Chromium: Shopify's bot protection refuses Node's
+  fingerprint (cart POSTs got 429). In UX sessions form submissions go through `submitFromPage`
+  (helper page, redirect read from CDP), because Chromium would follow a checkout redirect itself.
+  A page can't evaluate anything while its own navigation waits in a route handler. Never add
+  proxy-bypass entries, drop the `--host-resolver-rules` NOTFOUND rule or use
+  `context.request`/`route.fetch` (Node-side requests).
 - Real stores throttle browser bursts (D-043): every browser check gets the worker's
   `BrowserPool.gate` and `assetCache` (a `documentCache` only for read-only rendering, never for
-  journeys) and navigates with `gotoUnblocked`, so a 429/challenge page is reported as blocked,
-  never judged. Fixtures don't throttle: test the blocked path with the fixture's `rateLimit` fault.
-- Local Lighthouse (P7-06) can't use the route guard: its Chromium's only network path is the
-  per-run egress proxy (`startEgressProxy`). Never add proxy-bypass entries or drop the
-  `--host-resolver-rules` NOTFOUND rule in `runLighthouse`. `LOCAL_LIGHTHOUSE` is off in
-  `testConfig()`; a test that needs real runs turns it on (each run costs seconds of Chromium).
+  journeys) and navigates with `gotoUnblocked`, so a 429/challenge page is reported as blocked
+  and a password page as locked, never judged. Fixtures don't throttle: test the blocked path
+  with the fixture's `rateLimit` fault, the locked one with its `password` option.
+- Never `route.fulfill` with headers straight from `response.headers()`: over HTTP/2 Chromium
+  joins repeated headers with newlines, Chromium refuses such a fulfill and Playwright swallows
+  the error, so the request hangs until the page times out. Use `fulfillableHeaders` (session.ts).
+  HTTP/1.1 fixtures never show this.
+- Storefront cookies come from `session.storefrontCookies()` (unlocked in the browser on first
+  call, D-046). Call it only in modules that open the store.
+- Local Lighthouse (P7-06) runs its own Chromium behind its own per-run egress proxy, with the
+  same isolation flags as `launchBrowser`. `LOCAL_LIGHTHOUSE` is off in `testConfig()`; a test that
+  needs real runs turns it on (each run costs seconds of Chromium).
 - UX tests judge outcomes (`/cart.js`, checkout redirect), not clicks; only cart endpoints may get
   POSTs (`isForbiddenUx`).
 - Browser screenshots are stored at device resolution (2× on mobile) but every box and stored

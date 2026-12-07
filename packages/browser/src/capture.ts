@@ -1,4 +1,3 @@
-import type { SafeFetcher } from '@qa/crawler';
 import type { Browser } from 'playwright-core';
 import type { AssetCache } from './asset-cache.js';
 import { gotoUnblocked, StoreBlockedError } from './blocked.js';
@@ -10,7 +9,8 @@ import { dismissOverlays, dynamicRegions, stabilize } from './stabilize.js';
 export interface CaptureOptions {
   url: string;
   viewport: ViewportSpec;
-  fetcher: SafeFetcher;
+  /** The session's egress proxy (see `SessionOptions.proxyUrl`). */
+  proxyUrl: string;
   isAllowedHost: (host: string) => boolean;
   userAgent: string;
   cookies?: { name: string; value: string; url: string }[];
@@ -55,7 +55,7 @@ export async function capturePage(
   const maxHeight = options.maxHeight ?? 8_000;
   const session = await openSession(browser, {
     viewport: options.viewport,
-    fetcher: options.fetcher,
+    proxyUrl: options.proxyUrl,
     isAllowedHost: options.isAllowedHost,
     userAgent: options.userAgent,
     ...(options.cookies ? { cookies: options.cookies } : {}),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HostGate, isTelemetry, retryAfterMs } from '../src/index.js';
+import { HostGate, isForbiddenUx, isTelemetry, retryAfterMs } from '../src/index.js';
 
 const HOST = 'shop.test';
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -68,6 +68,7 @@ describe('telemetry', () => {
   it('recognises the platform’s analytics calls and nothing else', () => {
     const on = (path: string) => isTelemetry(new URL(path, 'https://shop.test'));
     expect(on('/.well-known/shopify/monorail/unstable/produce_batch')).toBe(true);
+    expect(on('/.well-known/shopify/fec/produce')).toBe(true);
     expect(on('/api/collect')).toBe(true);
     expect(on('/api/event/collect')).toBe(true);
     expect(on('/web-pixels@d4a53066/custom/sandbox/')).toBe(true);
@@ -78,5 +79,29 @@ describe('telemetry', () => {
     expect(on('/api/2026-01/graphql.json')).toBe(false);
     expect(on('/?section_id=header')).toBe(false);
     expect(on('/products/collect-cup')).toBe(false);
+  });
+});
+
+describe('journey safety', () => {
+  const forbidden = (path: string, method = 'POST') =>
+    isForbiddenUx(new URL(path, 'https://shop.test'), method);
+
+  it('lets journeys post to the cart and the Storefront API only', () => {
+    expect(forbidden('/cart/add.js')).toBe(false);
+    expect(forbidden('/cart/change')).toBe(false);
+    expect(forbidden('/cart')).toBe(false);
+    // Menus and recommendations themes and the platform's components read on every page.
+    expect(forbidden('/api/2026-01/graphql.json')).toBe(false);
+    expect(forbidden('/api/unstable/graphql.json')).toBe(false);
+    expect(forbidden('/contact')).toBe(true);
+    expect(forbidden('/account/login')).toBe(true);
+    expect(forbidden('/api/2026-01/other.json')).toBe(true);
+  });
+
+  it('never goes to checkout or payment', () => {
+    expect(forbidden('/checkouts/cn/abc', 'GET')).toBe(true);
+    expect(forbidden('/checkout', 'GET')).toBe(true);
+    expect(isForbiddenUx(new URL('https://shop.app/pay'), 'GET')).toBe(true);
+    expect(forbidden('/products/checkout-bag', 'GET')).toBe(false);
   });
 });

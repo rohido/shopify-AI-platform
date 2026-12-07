@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import type { StorefrontCookie } from '@qa/browser';
 import {
   type FieldMetrics,
   type PerformancePage,
@@ -93,7 +94,7 @@ export class PerformanceAuditHandler implements QueueHandler {
     const measured =
       source === 'PAGESPEED'
         ? await this.withPagespeed(sample, session.origin)
-        : await this.withLocalLighthouse(sample, session.cookies);
+        : await this.withLocalLighthouse(sample, await session.storefrontCookies());
     if (measured.quotaHit && measured.pages.every((page) => page.lab === null)) {
       return skipped(
         'QUOTA',
@@ -193,7 +194,7 @@ export class PerformanceAuditHandler implements QueueHandler {
   /** One page after another: the service runs a single Lighthouse at a time anyway. */
   private async withLocalLighthouse(
     sample: readonly CrawledPage[],
-    cookies: StorefrontSession['cookies'],
+    cookies: StorefrontCookie[],
   ): Promise<Measurements> {
     const pages: PerformancePage[] = [];
     for (const target of sample) {

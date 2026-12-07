@@ -78,10 +78,10 @@ export class UxAuditHandler implements QueueHandler {
           variantProducts,
         },
         {
-          fetcher: session.fetcher,
+          proxyUrl: session.proxyUrl,
           isAllowedHost: session.isAllowedHost,
           userAgent: session.userAgent,
-          cookies: session.cookies,
+          cookies: await session.storefrontCookies(),
           gate: this.browsers.gate,
           assetCache: this.browsers.assetCache,
         },

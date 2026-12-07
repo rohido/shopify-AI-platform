@@ -58,6 +58,7 @@ export class UiAuditHandler implements QueueHandler {
     const session = await this.storefront.open(testRunId);
     try {
       const browser = await this.browsers.get();
+      const cookies = await session.storefrontCookies();
       const tasks = session.sample.flatMap((page) =>
         session.configuration.viewports.map((viewport, index) => ({
           page,
@@ -82,10 +83,10 @@ export class UiAuditHandler implements QueueHandler {
           const result = await capturePage(browser, {
             url: task.page.url,
             viewport: task.viewport,
-            fetcher: session.fetcher,
+            proxyUrl: session.proxyUrl,
             isAllowedHost: session.isAllowedHost,
             userAgent: session.userAgent,
-            cookies: session.cookies,
+            cookies,
             gate: this.browsers.gate,
             assetCache: this.browsers.assetCache,
             documentCache,

@@ -1,36 +1,50 @@
-import type { Locator, Page } from 'playwright-core';
+import type { Locator, Page, Request } from 'playwright-core';
 
 const FREEZE_CSS = `*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;
 animation-iteration-count:1!important;transition-duration:0s!important;transition-delay:0s!important;
 caret-color:transparent!important;scroll-behavior:auto!important}`;
 
+interface Traffic {
+  inFlight: Set<Request>;
+  lastActivity: number;
+}
+
+const traffic = new WeakMap<Page, Traffic>();
+
+/**
+ * Starts following a page's requests, so a later wait also sees those already under way (an
+ * add-to-cart call the click started can take seconds on a real store). Sessions call it as soon
+ * as the page exists.
+ */
+export function trackRequests(page: Page): Traffic {
+  const known = traffic.get(page);
+  if (known) {
+    return known;
+  }
+  const state: Traffic = { inFlight: new Set(), lastActivity: Date.now() };
+  const done = (request: Request): void => {
+    state.inFlight.delete(request);
+    state.lastActivity = Date.now();
+  };
+  page.on('request', (request) => {
+    state.inFlight.add(request);
+    state.lastActivity = Date.now();
+  });
+  page.on('requestfinished', done);
+  page.on('requestfailed', done);
+  traffic.set(page, state);
+  return state;
+}
+
 /** Waits until no request has been in flight for `quietMs` (bounded by `maxMs`). */
 export async function waitForQuietNetwork(page: Page, quietMs = 500, maxMs = 5_000): Promise<void> {
-  let inflight = 0;
-  let lastActivity = Date.now();
-  const started = (): void => {
-    inflight += 1;
-    lastActivity = Date.now();
-  };
-  const finished = (): void => {
-    inflight = Math.max(0, inflight - 1);
-    lastActivity = Date.now();
-  };
-  page.on('request', started);
-  page.on('requestfinished', finished);
-  page.on('requestfailed', finished);
+  const state = trackRequests(page);
   const deadline = Date.now() + maxMs;
-  try {
-    while (Date.now() < deadline) {
-      if (inflight === 0 && Date.now() - lastActivity >= quietMs) {
-        return;
-      }
-      await page.waitForTimeout(100);
+  while (Date.now() < deadline) {
+    if (state.inFlight.size === 0 && Date.now() - state.lastActivity >= quietMs) {
+      return;
     }
-  } finally {
-    page.off('request', started);
-    page.off('requestfinished', finished);
-    page.off('requestfailed', finished);
+    await page.waitForTimeout(100);
   }
 }
 

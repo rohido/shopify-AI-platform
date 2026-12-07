@@ -3,7 +3,7 @@ import { type CrawledPage, crawlSite } from '../src/crawl/crawler.js';
 import { checkLinks } from '../src/links/link-checker.js';
 import { CookieJar } from '../src/net/cookie-jar.js';
 import { createSafeFetcher, type SafeFetcher } from '../src/net/safe-fetch.js';
-import { unlockStorefront } from '../src/shopify/password.js';
+import { StorefrontUnavailableError, unlockStorefront } from '../src/shopify/password.js';
 import { type FixtureStore, startFixtureStore } from '../src/testing/fixture-store.js';
 
 const UA = 'QAIntelligenceBot/test';
@@ -151,6 +151,17 @@ describe('password-protected storefronts', () => {
     const { byPath } = await crawl(fetcher, store.origin, { cookieJar: jar });
     expect(byPath.get('/')?.classification.type).toBe('HOME');
     expect(byPath.get('/products/alpha')?.response?.status).toBe(200);
+  });
+
+  it('reports a throttled store instead of calling it unprotected', async () => {
+    const throttled = await startFixtureStore({ password: 'letmein', rateLimited: true });
+    try {
+      await expect(
+        unlockStorefront(fetcher, throttled.origin, 'letmein', new CookieJar()),
+      ).rejects.toBeInstanceOf(StorefrontUnavailableError);
+    } finally {
+      await throttled.close();
+    }
   });
 });
 

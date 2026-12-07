@@ -1,4 +1,3 @@
-import type { SafeFetcher } from '@qa/crawler';
 import type { Browser, Page } from 'playwright-core';
 import type { AssetCache } from './asset-cache.js';
 import { gotoUnblocked, StoreBlockedError } from './blocked.js';
@@ -64,7 +63,8 @@ export interface UxPlan {
 }
 
 export interface UxRunOptions {
-  fetcher: SafeFetcher;
+  /** The sessions' egress proxy (see `SessionOptions.proxyUrl`). */
+  proxyUrl: string;
   isAllowedHost: (host: string) => boolean;
   userAgent: string;
   cookies?: { name: string; value: string; url: string }[];
@@ -76,8 +76,13 @@ export interface UxRunOptions {
 
 const DETAILS = 20;
 const CHECKOUT = /\/checkouts?(\/|$|\?)|checkout\.shopify\.com|\/cart\/checkout/i;
-/** Cart endpoints the tests may POST to; every other POST (contact, account, newsletter) is refused. */
-const ALLOWED_POSTS = /^\/(cart\/(add|change|clear|update)(\.js)?|cart)$/i;
+/**
+ * What journeys may POST to: cart endpoints, and the Storefront API that themes and the platform's
+ * own components read from on every page (menus, recommendations). Every other POST (contact,
+ * account, newsletter forms) is refused.
+ */
+const ALLOWED_POSTS =
+  /^\/(?:cart\/(?:add|change|clear|update)(?:\.js)?|cart|api\/(?:unstable|\d{4}-\d{2})\/graphql\.json)$/i;
 const PAYMENT_HOSTS = /(^|\.)(shop\.app|pay\.shopify\.com|checkout\.shopify\.com)$/i;
 
 /**
@@ -122,7 +127,7 @@ async function inSession(
   const started = performance.now();
   const session = await openSession(ctx.browser, {
     viewport,
-    fetcher: ctx.options.fetcher,
+    proxyUrl: ctx.options.proxyUrl,
     isAllowedHost: ctx.options.isAllowedHost,
     isForbidden: isForbiddenUx,
     userAgent: ctx.options.userAgent,
@@ -153,21 +158,7 @@ async function inSession(
   const screenshot = await session.page
     .screenshot({ type: 'png', animations: 'disabled', caret: 'hide' })
     .catch(() => null);
-  // Leave nothing behind on the store: empty this context's cart — through the guarded fetcher,
-  // with the context's cookies, whatever page the browser ended on.
-  const cookie = (await session.context.cookies(ctx.plan.origin).catch(() => []))
-    .map((item) => `${item.name}=${item.value}`)
-    .join('; ');
-  if (cookie) {
-    await ctx.options.fetcher
-      .fetch(`${ctx.plan.origin}/cart/clear.js`, {
-        method: 'POST',
-        headers: { cookie, 'content-type': 'application/json' },
-        body: '{}',
-        readBody: false,
-      })
-      .catch(() => undefined);
-  }
+  await clearCart(session, ctx.plan.origin).catch(() => undefined);
   await session.close().catch(() => undefined);
   return {
     testId,
@@ -178,6 +169,23 @@ async function inSession(
     ...outcome,
     details: outcome.details.slice(0, DETAILS),
   };
+}
+
+/**
+ * Leaves nothing behind on the store: a context that got a cart empties it, from the page (like
+ * the theme would), whatever page the journey ended on.
+ */
+async function clearCart(session: PageSession, origin: string): Promise<void> {
+  const cookies = await session.context.cookies(origin);
+  if (!cookies.some((cookie) => cookie.name === 'cart')) {
+    return;
+  }
+  if (new URL(session.page.url()).origin !== origin) {
+    await session.page.goto(`${origin}/cart.js`, { waitUntil: 'commit' });
+  }
+  await session.page.evaluate(async () => {
+    await fetch('/cart/clear.js', { method: 'POST' });
+  });
 }
 
 /** Loads a page like a shopper; throws `StoreBlockedError` when the store blocks it. */
@@ -265,6 +273,9 @@ async function pageHealth(ctx: Ctx): Promise<UxTestResult[]> {
   return [visit, requests];
 }
 
+/** A link check's answer for links that redirect off the hosts this audit may load. */
+const LEAVES_STORE = -1;
+
 async function linksResolve(ctx: Ctx): Promise<UxTestResult> {
   return inSession(
     ctx,
@@ -285,18 +296,48 @@ async function linksResolve(ctx: Ctx): Promise<UxTestResult> {
         return skipped('Header/footer links on the home page', 'No header or footer links found');
       }
       const broken: string[] = [];
-      const { gate } = ctx.options;
+      const leaving: string[] = [];
+      let throttled = 0;
       for (const href of internal) {
-        // Each link is a page request to the store: paced like the browser's page loads.
-        const host = new URL(href).hostname;
-        await gate?.navigation(host);
-        const request = () => ctx.options.fetcher.fetch(href, { readBody: false });
-        const status = await (gate ? gate.run(host, request) : request())
-          .then((r) => r.status)
-          .catch(() => 0);
-        if (status === 0 || status >= 400) {
+        // Asked from the page, like a shopper's browser (D-046), and paced like page loads.
+        await ctx.options.gate?.navigation(new URL(href).hostname);
+        const status = await page.evaluate(
+          async ({ url, leavesStore }) => {
+            const ask = (method: string, redirect: RequestRedirect) =>
+              fetch(url, { method, redirect, credentials: 'include' });
+            try {
+              let response = await ask('HEAD', 'manual');
+              if (response.type === 'opaqueredirect') {
+                try {
+                  response = await ask('HEAD', 'follow');
+                } catch {
+                  // The redirect leaves the hosts this audit may load (e.g. the platform's sign-in).
+                  return leavesStore;
+                }
+              }
+              // Some servers don't answer HEAD: ask for the page then.
+              return response.status === 405
+                ? (await ask('GET', 'follow')).status
+                : response.status;
+            } catch {
+              return 0;
+            }
+          },
+          { url: href, leavesStore: LEAVES_STORE },
+        );
+        if (status === LEAVES_STORE) {
+          leaving.push(href);
+        } else if (status === 429) {
+          throttled += 1;
+        } else if (status === 0 || status >= 400) {
           broken.push(`${status || 'network error'} ${href}`);
         }
+      }
+      // Links the store refused to answer weren't checked: say so rather than call them broken.
+      if (throttled > 0 && broken.length === 0) {
+        throw new StoreBlockedError(
+          `rate limited, HTTP 429 for ${throttled} of ${internal.length} links`,
+        );
       }
       return {
         status: broken.length === 0 ? 'PASSED' : 'FAILED',
@@ -306,11 +347,12 @@ async function linksResolve(ctx: Ctx): Promise<UxTestResult> {
         action: `Follow ${internal.length} internal navigation links`,
         expected: 'Every link resolves (status below 400)',
         actual:
-          broken.length === 0
-            ? `${internal.length} links resolve`
-            : `${broken.length} of ${internal.length} broken`,
+          (broken.length === 0
+            ? `${internal.length - leaving.length} links resolve`
+            : `${broken.length} of ${internal.length} broken`) +
+          (leaving.length > 0 ? `; ${leaving.length} lead off the store (not followed)` : ''),
         failureReason: broken.length === 0 ? null : 'Navigation links lead to errors',
-        details: broken,
+        details: [...broken, ...leaving.map((href) => `leads off the store: ${href}`)],
       };
     },
   );
@@ -417,9 +459,29 @@ async function searchResults(ctx: Ctx): Promise<UxTestResult> {
 }
 
 /** Add to cart, cart page line, checkout — one shopping journey; then the empty-cart state. */
+/** How many product pages the cart journey tries before giving up on finding one in stock. */
+const MAX_CART_CANDIDATES = 4;
+
+/** The add button is there and usable (sold-out pages disable it or say so). */
+async function canAdd(page: Page): Promise<boolean> {
+  const button = page.locator(ADD_BUTTON).first();
+  if (!(await button.count()) || !(await button.isEnabled().catch(() => false))) {
+    return false;
+  }
+  const text = (await button.textContent().catch(() => '')) ?? '';
+  return !/sold out|unavailable|out of stock/i.test(text);
+}
+
 async function cartJourney(ctx: Ctx): Promise<UxTestResult[]> {
-  const product = ctx.plan.pages.find((page) => page.pageType === 'PRODUCT');
-  if (!product) {
+  // Sampled product pages first, then the variant products (picked for having several variants).
+  const candidates = [
+    ...new Set([
+      ...ctx.plan.pages.filter((page) => page.pageType === 'PRODUCT').map((page) => page.url),
+      ...(ctx.plan.variantProducts ?? []).map((plan) => plan.url),
+    ]),
+  ].slice(0, MAX_CART_CANDIDATES);
+  const firstCandidate = candidates[0];
+  if (!firstCandidate) {
     const reason = skipped('A product page', 'No product page was sampled');
     return (['cart.add_to_cart', 'cart.page_line', 'checkout.reachable'] as const).map(
       (testId) => ({
@@ -434,22 +496,32 @@ async function cartJourney(ctx: Ctx): Promise<UxTestResult[]> {
   }
   let variantId: number | null = null;
   let productPath = '';
+  const product = { url: firstCandidate };
   const add = await inSession(
     ctx,
     ctx.plan.desktop,
     'cart.add_to_cart',
     'Add to cart puts the item in the cart',
     async ({ page }) => {
-      await open(ctx, page, product.url);
+      // A sold-out product can't be added: try the next sampled one.
+      let found = false;
+      for (const url of candidates) {
+        await open(ctx, page, url);
+        if ((await page.locator(ADD_FORM).count()) > 0 && (await canAdd(page))) {
+          product.url = url;
+          found = true;
+          break;
+        }
+      }
       productPath = new URL(page.url()).pathname;
       const form = page.locator(ADD_FORM).first();
-      if (!(await form.count())) {
+      if (!found) {
         return {
           ...skipped(
-            'A product page with an add-to-cart form',
-            'No add-to-cart form on the product page',
+            'A product page with an add-to-cart button for a variant in stock',
+            `None of ${candidates.length} sampled product pages could be added to the cart (sold out or no add-to-cart form)`,
           ),
-          pageUrl: product.url,
+          pageUrl: firstCandidate,
         };
       }
       variantId =
@@ -465,8 +537,9 @@ async function cartJourney(ctx: Ctx): Promise<UxTestResult[]> {
       );
       await page.locator(ADD_BUTTON).first().click();
       // The theme may navigate (cart page) or update a drawer; either way the cart is the truth.
+      // Real stores can take seconds to answer the add request the click started.
       await page.waitForLoadState('load').catch(() => undefined);
-      await waitForQuietNetwork(page, 400, 5_000);
+      await waitForQuietNetwork(page, 400, 10_000);
       const cart = await page.evaluate(
         async () =>
           (await (await fetch('/cart.js')).json()) as {

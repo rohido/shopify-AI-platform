@@ -378,7 +378,7 @@ P3-01 re-check of D-005 against Shopify's current docs. What changed and what we
   bulk-connection level (`ProductVariant.image` is deprecated); evaluating smart-collection
   conditions is P8-02.
 
-### D-029 · Browser engine (Phase 5) · 2026-11-30
+### D-029 · Browser engine (Phase 5) · 2026-11-30 · _network path superseded by D-046_
 
 - **Chromium never touches the network.** Every request of a page (documents, scripts, images,
   XHR) is intercepted and served through the same SSRF-guarded fetcher as the crawler; only the
@@ -815,3 +815,68 @@ add-to-cart events in the merchant's analytics, and they were most of the reques
 host. What themes and apps need (section rendering, `cart.js`, the Storefront API, app proxies)
 still loads. Script errors caused by refused calls (“Failed to fetch”) aren't counted as the
 store's console errors.
+
+### D-046 · Browser checks use Chromium's own networking, through the egress proxy · 2026-12-07 · _supersedes D-029's request interception_
+
+D-029 served every browser request through the Node fetcher. A real store's bot management then
+saw a strange client: a browser running the theme's scripts whose requests carried Node's TLS and
+HTTP fingerprint, and no HTTP cache (D-043 added politeness and a shared cache, which helped but
+didn't stop the challenges). Lighthouse (D-036) — Chromium on its own network stack behind the
+egress proxy — loaded the same store without trouble. Aditya chose the same model for all browser
+checks.
+
+- **One network path: the session's egress proxy.** Chromium starts with a placeholder proxy and
+  D-036's isolation flags (no loopback bypass, no name resolution outside the proxy, WebRTC only
+  over proxied TCP); every context gets the proxy of its storefront session (`startEgressProxy`:
+  the store's hosts, the platform CDN and the bot-check host; public addresses; ports 80 and 443;
+  5,000 connections and 750 MB per session). Chromium does its own TLS, HTTP/2, redirects and
+  cookies, as for shoppers. The SSRF boundary is the proxy, as for Lighthouse.
+- **The request guard only decides:** refuse (other hosts, the platform's analytics, forbidden
+  requests), serve a shared copy (CDN files, the UI page cache) or let Chromium fetch it. Redirect
+  hops Chromium follows itself pass the proxy, which refuses other hosts (logged as NOT_ALLOWED).
+- **Journey POSTs come from Chromium too.** The first version sent them through the guarded Node
+  fetcher, hop by hop, so a cart form that redirects to checkout would stop at the redirect. On the
+  real store those were exactly the requests Shopify's bot protection refused (`/cart/add.js` and
+  `/cart/clear.js` answered 429 “Verifying your connection…”), so the cart journey could never
+  pass. Now `fetch`/XHR POSTs go out natively. In UX sessions (`isForbidden` set) a form
+  submission waits in the guard while a helper page of the same context and origin sends it with
+  `redirect: 'manual'`. Its blank page is made up locally, so the store sees only the POST. The
+  page itself can't run scripts while its navigation waits, and Playwright doesn't report an
+  unfollowed redirect, so the redirect's status and `Location` are read from Chromium's network
+  log (CDP `Network.responseReceivedExtraInfo`). An allowed redirect is handed to the page as its
+  next hop. A refused one (checkout, another host) cancels the navigation and is logged as
+  FORBIDDEN, which is what the checkout test looks for. CDP `Network.setBlockedURLs` was tried
+  first and didn't stop redirect hops. The cart is emptied from the page afterwards.
+- **Journeys may also POST to the Storefront API** (`/api/<version>/graphql.json`): themes and the
+  platform's own components read menus and recommendations through it on every page. Refusing it
+  made Shopify's account component log “Menu … not found” on every page of the real store — a
+  console error we caused. `/.well-known/shopify/fec/` (another analytics collector) joins the
+  telemetry list.
+- **The storefront password is unlocked in the browser**, on first use by a module that needs it
+  (`storefrontCookies()`): Chromium opens the store, fills and submits the form in the page (themes
+  keep it in a closed “Enter using password” dialog) and keeps the store's cookies. The HTTP unlock
+  is the fallback. It no longer reads a 429 or 5xx home page as “not protected” — that silently
+  dropped the unlock on the real store, and every check saw the password page. It now raises
+  `StorefrontUnavailableError` (discovery retries the job).
+- **A locked page is reported as locked.** When the password page answers instead of the page,
+  checks stop with “The storefront password page was shown instead of the page”, without the
+  wait-and-retry used for throttling.
+- **Link checks run in the page** (`fetch` HEAD, GET on 405) through the same path and the host
+  gate. When links answer 429 and none is broken, the test is blocked, not failed. A link whose
+  redirect leaves the hosts the audit may load (new customer accounts send `/account/…` to the
+  platform's sign-in) is reported as leading off the store, not as broken.
+- **The cart journey adds the first product that can be added.** It tries the sampled product
+  pages, then the variant-matrix products, up to 4. Before, a sold-out first sample failed the
+  journey.
+- **Waits see requests already under way.** The real store answered `/cart/add.js` about 3 s
+  after the click, and the “network is quiet” wait only counted requests that started after it
+  was called, so the cart was read too early (“0 → 0”). Sessions now follow every request of
+  their page from the start (`trackRequests`), and the add step waits up to 10 s. The fixture's
+  `slowCart` fault keeps this covered.
+- **Shared copies are served with headers Chromium accepts.** Over HTTP/2 Chromium reports a
+  repeated header (Shopify sends `vary` and `server-timing` twice) as one value joined with a
+  newline. A fulfilled response carrying such a value is refused, Playwright swallows the refusal
+  and the request never finishes: every tablet and mobile capture of the real store timed out on
+  the shared page copy. Cached copies are now fulfilled with repeated values joined by commas (the
+  same meaning in HTTP list syntax). Fixtures speak HTTP/1.1, where Chromium joins with commas
+  itself, so the test puts such a copy in the cache directly.

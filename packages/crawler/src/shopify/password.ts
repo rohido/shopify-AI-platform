@@ -16,6 +16,24 @@ export function isPasswordPage(result: FetchResult): boolean {
 export type StorefrontLoginResult = 'OK' | 'INVALID_PASSWORD' | 'NOT_PROTECTED';
 
 /**
+ * The store answered with a throttle or server error instead of a page, so whether it is
+ * protected (or unlocked) can't be told — not the same as "not protected".
+ */
+export class StorefrontUnavailableError extends Error {
+  constructor(readonly status: number) {
+    super(`The store answered HTTP ${status} while checking its storefront password`);
+    this.name = 'StorefrontUnavailableError';
+  }
+}
+
+function assertAnswered(result: FetchResult): FetchResult {
+  if (result.status === 429 || result.status >= 500) {
+    throw new StorefrontUnavailableError(result.status);
+  }
+  return result;
+}
+
+/**
  * Unlocks a password-protected storefront. Shopify accepts the password form and sets the
  * `storefront_digest` cookie, which the jar then sends with every crawl request.
  */
@@ -25,7 +43,7 @@ export async function unlockStorefront(
   password: string,
   cookieJar: CookieJar,
 ): Promise<StorefrontLoginResult> {
-  const home = await fetcher.fetch(new URL('/', origin).href, { cookieJar });
+  const home = assertAnswered(await fetcher.fetch(new URL('/', origin).href, { cookieJar }));
   if (!isPasswordPage(home)) {
     return 'NOT_PROTECTED';
   }
@@ -42,6 +60,6 @@ export async function unlockStorefront(
     followRedirects: false,
     readBody: false,
   });
-  const check = await fetcher.fetch(new URL('/', origin).href, { cookieJar });
+  const check = assertAnswered(await fetcher.fetch(new URL('/', origin).href, { cookieJar }));
   return isPasswordPage(check) ? 'INVALID_PASSWORD' : 'OK';
 }

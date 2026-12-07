@@ -94,5 +94,13 @@ describe('local Lighthouse fallback (P7-06)', () => {
       expect.arrayContaining(['/', '/products/alpha', '/collections/all', '/blogs/news/hello']),
     );
     expect(fromLighthouse.some((request) => request.path === '/password')).toBe(false);
+    // The worker's browser sent the password form itself, like a shopper (D-046).
+    expect(site.store.requests).toContainEqual(
+      expect.objectContaining({
+        method: 'POST',
+        path: '/password',
+        origin: new URL(site.websiteUrl).origin,
+      }),
+    );
   }, 180_000);
 });

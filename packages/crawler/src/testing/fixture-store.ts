@@ -9,12 +9,20 @@ import { gzipSync } from 'node:zlib';
 export interface FixtureStore {
   origin: string;
   port: number;
-  requests: { method: string; path: string; userAgent: string | undefined }[];
+  requests: {
+    method: string;
+    path: string;
+    userAgent: string | undefined;
+    /** `Origin`: browsers send it with every form POST, our crawler doesn't. */
+    origin: string | undefined;
+  }[];
   close(): Promise<void>;
 }
 
 interface FixtureOptions {
   password?: string;
+  /** Every request is answered 429 (a store throttling us). */
+  rateLimited?: boolean;
   /** Hostname used inside generated absolute URLs (defaults to 127.0.0.1:port). */
   publicHost?: string;
   /** Port to listen on (default: random free port). */
@@ -45,7 +53,12 @@ export async function startFixtureStore(options: FixtureOptions = {}): Promise<F
 
   const handler = (req: IncomingMessage, res: ServerResponse) => {
     const path = (req.url ?? '/').split('?')[0] ?? '/';
-    requests.push({ method: req.method ?? 'GET', path, userAgent: req.headers['user-agent'] });
+    requests.push({
+      method: req.method ?? 'GET',
+      path,
+      userAgent: req.headers['user-agent'],
+      origin: req.headers.origin,
+    });
     const send = (
       status: number,
       body: string | Buffer,
@@ -60,6 +73,10 @@ export async function startFixtureStore(options: FixtureOptions = {}): Promise<F
       res.end();
     };
 
+    if (options.rateLimited) {
+      send(429, 'Too Many Requests', 'text/plain', { 'retry-after': '1' });
+      return;
+    }
     if (options.password) {
       const unlocked = (req.headers.cookie ?? '').includes('storefront_digest=ok');
       if (path === '/password' && req.method === 'POST') {

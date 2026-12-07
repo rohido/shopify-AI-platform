@@ -1,25 +1,46 @@
-import { FetchBlockedError, type SafeFetcher } from '@qa/crawler';
 import {
   type Browser,
   type BrowserContext,
+  type CDPSession,
   chromium,
   type Page,
+  type Request,
+  type Response,
   type Route,
 } from 'playwright-core';
 import { type AssetCache, isCacheableAsset } from './asset-cache.js';
 import { type HostGate, retryAfterMs } from './host-gate.js';
+import { trackRequests } from './stabilize.js';
 
 export interface LaunchOptions {
   /** A custom Chromium/Chrome binary; defaults to Playwright's headless shell. */
   executablePath?: string;
 }
 
+/**
+ * Chromium may only talk to each session's egress proxy (D-046, as Lighthouse does since P7-06):
+ * no loopback bypass, no name resolution of its own, no direct UDP.
+ */
+const ISOLATION_ARGS = [
+  // Chromium bypasses proxies for loopback unless told otherwise.
+  '--proxy-bypass-list=<-loopback>',
+  // Nothing resolves outside the proxy (it resolves and checks names itself)…
+  '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
+  // …and WebRTC may not open UDP sockets of its own.
+  '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+  '--disable-background-networking',
+  '--disable-dev-shm-usage',
+  '--no-first-run',
+];
+
 /** One headless Chromium per worker; pages get fresh, isolated contexts (`openSession`). */
 export function launchBrowser(options: LaunchOptions = {}): Promise<Browser> {
   return chromium.launch({
     headless: true,
     ...(options.executablePath ? { executablePath: options.executablePath } : {}),
-    args: ['--disable-dev-shm-usage', '--disable-background-networking', '--no-first-run'],
+    // Every context brings its own proxy; a context without one fails closed on this placeholder.
+    proxy: { server: 'http://per-context' },
+    args: ISOLATION_ARGS,
   });
 }
 
@@ -31,16 +52,22 @@ export interface ViewportSpec {
 
 export interface SessionOptions {
   viewport: ViewportSpec;
-  /** Every request is fetched by this guarded client (SSRF-safe, DNS-pinned) — never by Chromium. */
-  fetcher: SafeFetcher;
-  /** Hosts the page may load from (store + platform CDN); everything else is blocked. */
+  /**
+   * The session's only way out (`startEgressProxy`): allowed hosts, public addresses, ports 80
+   * and 443. Chromium connects through it itself — its own TLS and HTTP, as for shoppers (D-046).
+   */
+  proxyUrl: string;
+  /** Hosts the page may load from (store + platform CDN); everything else is refused here too. */
   isAllowedHost: (host: string) => boolean;
-  /** Requests to refuse even on allowed hosts (payment, checkout completion…). */
+  /**
+   * Requests to refuse even on allowed hosts (payment, checkout completion…). With it, form
+   * submissions are sent from the page and their redirect is checked before it is followed.
+   */
   isForbidden?: (url: URL, method: string) => boolean;
   userAgent: string;
   /** Cookies to start with (e.g. the storefront-password unlock cookie). */
   cookies?: { name: string; value: string; url: string }[];
-  /** Shared politeness across sessions: requests in flight per host, pauses after a 429. */
+  /** Shared politeness across sessions: page-load spacing, pauses after a 429. */
   gate?: HostGate;
   /** Shared copy of the platform CDN's static files (routing turns Chromium's cache off). */
   assetCache?: AssetCache;
@@ -58,7 +85,7 @@ export interface SessionLog {
   failedRequests: { url: string; status: number | null; reason: string }[];
   blockedRequests: {
     url: string;
-    reason: 'NOT_ALLOWED' | 'FORBIDDEN' | 'PRIVATE_ADDRESS' | 'TELEMETRY';
+    reason: 'NOT_ALLOWED' | 'FORBIDDEN' | 'TELEMETRY';
   }[];
 }
 
@@ -71,15 +98,7 @@ export interface PageSession {
 
 const MOBILE_WIDTH = 600;
 const MAX_LOG = 200;
-const DROPPED_REQUEST_HEADERS = new Set([
-  'host',
-  'connection',
-  'content-length',
-  'accept-encoding',
-  'keep-alive',
-  'transfer-encoding',
-]);
-/** Bodies arrive decompressed and whole, so framing headers from the origin no longer apply. */
+/** Cached bodies arrive decompressed and whole; cookies are never replayed from a cache. */
 const DROPPED_RESPONSE_HEADERS = new Set([
   'content-encoding',
   'content-length',
@@ -95,11 +114,52 @@ const push = <T>(list: T[], item: T) => {
   }
 };
 
+const responseHeadersOf = (headers: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(headers).filter(([name]) => !DROPPED_RESPONSE_HEADERS.has(name)),
+  );
+
+/** Control characters other than tab are never valid in a header value. */
+const hasControlCharacter = (value: string): boolean =>
+  [...value].some((char) => {
+    const code = char.charCodeAt(0);
+    return (code < 0x20 && code !== 0x09) || code === 0x7f;
+  });
+
+/**
+ * Headers Chromium accepts in a fulfilled response. Over HTTP/2 it reports a repeated header
+ * (Shopify's `vary`, `server-timing`) as one value joined with newlines; a fulfilled response
+ * carrying one is refused, Playwright swallows the refusal and the request never finishes. Joined
+ * with commas the value means the same (RFC 9110 list syntax); anything else with control
+ * characters is left out.
+ */
+function fulfillableHeaders(headers: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(headers)
+      .map(([name, value]) => [name, value.split(/\r?\n/).join(', ')] as const)
+      .filter(([, value]) => !hasControlCharacter(value)),
+  );
+}
+
+/**
+ * The platform's own analytics — page-view, cart and pixel events every page sends, the pixel
+ * sandboxes and the “Sign in with Shop” prompt. An audit must not count as store visits (it would
+ * skew the merchant's analytics), and these calls are most of a page's requests to the store
+ * itself, which throttles bursts (D-045).
+ */
+const TELEMETRY =
+  /^\/(?:\.well-known\/shopify\/(?:monorail|fec)\/|api\/(?:event\/)?collect(?:\/|$)|web-pixels[@/]|wpm@|services\/login_with_shop\/|checkouts\/internal\/preloads\.js)/;
+
+export const isTelemetry = (url: URL): boolean => TELEMETRY.test(url.pathname);
+
+const isDocument = (request: Request) =>
+  request.isNavigationRequest() && request.resourceType() === 'document';
+
 /**
  * A fresh browser context for one page or test: own cookies and storage, reduced motion, no
- * service workers or websockets, and a request guard that serves every allowed request through
- * the guarded fetcher (so the browser itself never dials out — DNS rebinding and private-network
- * access are impossible) and refuses the rest.
+ * service workers or websockets. Chromium fetches through the session's egress proxy (the only
+ * network path it has); a request guard decides first — refusing other hosts, the platform's
+ * analytics and forbidden requests, and serving shared cached copies.
  */
 export async function openSession(browser: Browser, options: SessionOptions): Promise<PageSession> {
   const mobile = options.viewport.width < MOBILE_WIDTH;
@@ -114,6 +174,7 @@ export async function openSession(browser: Browser, options: SessionOptions): Pr
     reducedMotion: 'reduce',
     serviceWorkers: 'block',
     acceptDownloads: false,
+    proxy: { server: options.proxyUrl, bypass: '<-loopback>' },
   });
   const log: SessionLog = {
     consoleErrors: [],
@@ -125,8 +186,12 @@ export async function openSession(browser: Browser, options: SessionOptions): Pr
     await context.addCookies(options.cookies);
   }
   await context.routeWebSocket(/.*/, (socket) => socket.close());
-  await context.route('**/*', (route) => serve(route, options, log));
+  await context.route('**/*', (route) => decide(route, options, log));
+  context.on('response', (response) => {
+    remember(response, options).catch(() => undefined);
+  });
   const page = await context.newPage();
+  trackRequests(page);
   page.on('console', (message) => {
     // Requests our own guard refused show up as ERR_BLOCKED_BY_CLIENT: not the store's errors.
     if (message.type() === 'error' && !message.text().includes('ERR_BLOCKED_BY_CLIENT')) {
@@ -134,13 +199,37 @@ export async function openSession(browser: Browser, options: SessionOptions): Pr
     }
   });
   page.on('pageerror', (error) => push(log.pageErrors, error.message.slice(0, 500)));
+  /** A redirect hop to another host (the guard never saw it) was refused by the egress proxy. */
+  const refusedByProxy = (url: string) => {
+    const host = new URL(url).hostname;
+    if (options.isAllowedHost(host)) {
+      return false;
+    }
+    push(log.blockedRequests, { url, reason: 'NOT_ALLOWED' });
+    return true;
+  };
   page.on('response', (response) => {
-    if (response.status() >= 400) {
+    if (response.status() >= 400 && !refusedByProxy(response.url())) {
       push(log.failedRequests, {
         url: response.url(),
         status: response.status(),
         reason: response.statusText() || `HTTP ${response.status()}`,
       });
+    }
+  });
+  page.on('requestfailed', (request) => {
+    options.documentCache?.release(request.url());
+    options.assetCache?.release(request.url());
+    const reason = request.failure()?.errorText ?? 'Request failed';
+    // ERR_BLOCKED_BY_CLIENT: the guard refused it and logged why. ERR_ABORTED: the page moved on
+    // (a navigation cancels its pending loads) — not the store's failure.
+    if (
+      !reason.includes('ERR_BLOCKED_BY_CLIENT') &&
+      !reason.includes('ERR_ABORTED') &&
+      !isTelemetry(new URL(request.url())) &&
+      !refusedByProxy(request.url())
+    ) {
+      push(log.failedRequests, { url: request.url(), status: null, reason });
     }
   });
   return {
@@ -151,65 +240,8 @@ export async function openSession(browser: Browser, options: SessionOptions): Pr
   };
 }
 
-const REDIRECTS = new Set([301, 302, 303, 307, 308]);
-const MAX_REDIRECTS = 10;
-
-/** Adds the cookies a redirect hop set to the Cookie header of the next hop. */
-function withCookies(
-  header: string | undefined,
-  setCookies: readonly string[],
-): string | undefined {
-  const jar = new Map<string, string>();
-  for (const pair of (header ?? '').split(/;\s*/).filter(Boolean)) {
-    const index = pair.indexOf('=');
-    jar.set(pair.slice(0, index), pair.slice(index + 1));
-  }
-  for (const cookie of setCookies) {
-    const [pair = ''] = cookie.split(';');
-    const index = pair.indexOf('=');
-    if (index > 0) {
-      jar.set(pair.slice(0, index).trim(), pair.slice(index + 1).trim());
-    }
-  }
-  return jar.size === 0
-    ? undefined
-    : [...jar].map(([name, value]) => `${name}=${value}`).join('; ');
-}
-
-type FetchInit = Parameters<SafeFetcher['fetch']>[1];
-
-/** One request through the guarded fetcher, within the gate; a 429 pauses the whole host. */
-async function gatedFetch(options: SessionOptions, url: URL, init: FetchInit) {
-  const request = () => options.fetcher.fetch(url.href, init);
-  const response = options.gate ? await options.gate.run(url.hostname, request) : await request();
-  if (response.status === 429) {
-    options.gate?.pause(url.hostname, retryAfterMs(response.headers['retry-after']));
-  }
-  return response;
-}
-
-const responseHeadersOf = (headers: Record<string, string>): Record<string, string> =>
-  Object.fromEntries(
-    Object.entries(headers).filter(([name]) => !DROPPED_RESPONSE_HEADERS.has(name)),
-  );
-
-/**
- * The platform's own analytics — page-view, cart and pixel events every page sends, the pixel
- * sandboxes and the “Sign in with Shop” prompt. An audit must not count as store visits (it would
- * skew the merchant's analytics), and these calls are most of a page's requests to the store
- * itself, which throttles bursts (D-045).
- */
-const TELEMETRY =
-  /^\/(?:\.well-known\/shopify\/monorail\/|api\/(?:event\/)?collect(?:\/|$)|web-pixels[@/]|wpm@|services\/login_with_shop\/|checkouts\/internal\/preloads\.js)/;
-
-export const isTelemetry = (url: URL): boolean => TELEMETRY.test(url.pathname);
-
-/**
- * Serves one browser request through the guarded fetcher. Redirects are followed here, hop by hop
- * with the allow-list and safety checks applied to every hop — Chromium never sees a 3xx, because
- * it would follow it itself, outside the guard.
- */
-async function serve(route: Route, options: SessionOptions, log: SessionLog): Promise<void> {
+/** The guard: refuse, serve a shared copy, or let Chromium fetch it through the proxy. */
+async function decide(route: Route, options: SessionOptions, log: SessionLog): Promise<void> {
   const request = route.request();
   let url: URL;
   try {
@@ -218,131 +250,248 @@ async function serve(route: Route, options: SessionOptions, log: SessionLog): Pr
     await route.abort('blockedbyclient');
     return;
   }
-  let method = request.method().toUpperCase();
-  if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
-    push(log.blockedRequests, { url: url.href, reason: 'FORBIDDEN' });
+  const method = request.method().toUpperCase();
+  const refuse = async (reason: SessionLog['blockedRequests'][number]['reason']) => {
+    push(log.blockedRequests, { url: url.href, reason });
     await route.abort('blockedbyclient');
-    return;
+  };
+  if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
+    return refuse('FORBIDDEN');
   }
   if (isTelemetry(url)) {
-    push(log.blockedRequests, { url: url.href, reason: 'TELEMETRY' });
-    await route.abort('blockedbyclient');
-    return;
+    return refuse('TELEMETRY');
   }
-  const headers = Object.fromEntries(
-    Object.entries(await request.allHeaders()).filter(
-      ([name]) => !DROPPED_REQUEST_HEADERS.has(name.toLowerCase()) && !name.startsWith(':'),
-    ),
-  );
-  let cookie = headers.cookie;
-  delete headers.cookie;
-  let body = method === 'POST' ? (request.postData() ?? undefined) : undefined;
-  const setCookies: string[] = [];
-  const navigation = request.isNavigationRequest() && request.resourceType() === 'document';
-  const shared = navigation ? options.documentCache : options.assetCache;
   if (
-    shared &&
-    method === 'GET' &&
-    (navigation || isCacheableAsset(url, method)) &&
-    options.isAllowedHost(url.hostname) &&
-    !options.isForbidden?.(url, method)
+    (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+    !options.isAllowedHost(url.hostname)
   ) {
-    const target = url;
-    const cached = await shared
-      .get(target.href, async () => {
-        if (navigation) {
-          await options.gate?.navigation(target.hostname);
-        }
-        const response = await gatedFetch(options, target, {
-          method: 'GET',
-          headers: { ...headers, ...(cookie ? { cookie } : {}) },
-          followRedirects: false,
-        });
-        // Only plain successes are shared: no redirects or cut-off bodies. Assets that set
-        // cookies aren't static; a page's cookies (tracking, locale) aren't passed on.
-        return response.status === 200 &&
-          !response.bodyTruncated &&
-          (navigation || response.setCookies.length === 0) &&
-          response.body
-          ? { status: 200, headers: responseHeadersOf(response.headers), body: response.body }
-          : null;
-      })
-      .catch(() => null);
+    return refuse('NOT_ALLOWED');
+  }
+  if (options.isForbidden?.(url, method)) {
+    return refuse('FORBIDDEN');
+  }
+  const navigation = isDocument(request);
+  if (method === 'POST' && navigation && options.isForbidden) {
+    await options.gate?.navigation(url.hostname);
+    return submitFromPage(route, options, log);
+  }
+  const shared = cacheFor(request, url, options);
+  if (shared) {
+    let cached = shared.peek(url.href);
+    if (!cached && !shared.claim(url.href)) {
+      // Another session is downloading it right now (the viewports of one page start together).
+      await shared.settled(url.href, SHARED_WAIT_MS);
+      cached = shared.peek(url.href);
+    }
     if (cached) {
-      await route.fulfill({ status: cached.status, headers: cached.headers, body: cached.body });
+      await route.fulfill({
+        status: cached.status,
+        headers: fulfillableHeaders(cached.headers),
+        body: cached.body,
+      });
       return;
     }
   }
   if (navigation) {
     await options.gate?.navigation(url.hostname);
   }
-  try {
-    for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
-      if (
-        (url.protocol !== 'http:' && url.protocol !== 'https:') ||
-        !options.isAllowedHost(url.hostname)
-      ) {
-        push(log.blockedRequests, { url: url.href, reason: 'NOT_ALLOWED' });
-        await route.abort('blockedbyclient');
-        return;
-      }
-      if (options.isForbidden?.(url, method)) {
-        push(log.blockedRequests, { url: url.href, reason: 'FORBIDDEN' });
-        await route.abort('blockedbyclient');
-        return;
-      }
-      const response = await gatedFetch(options, url, {
-        method: method as 'GET' | 'HEAD' | 'POST',
-        headers: { ...headers, ...(cookie ? { cookie } : {}) },
-        ...(body !== undefined && method === 'POST' ? { body } : {}),
-        followRedirects: false,
-        readBody: method !== 'HEAD',
-      });
-      setCookies.push(...response.setCookies);
-      const location = response.headers.location;
-      if (REDIRECTS.has(response.status) && location) {
-        cookie = withCookies(cookie, response.setCookies);
-        url = new URL(location, url);
-        if (response.status !== 307 && response.status !== 308) {
-          method = method === 'HEAD' ? 'HEAD' : 'GET';
-          body = undefined;
-        }
-        continue;
-      }
-      if (response.bodyTruncated) {
-        push(log.failedRequests, {
-          url: url.href,
-          status: response.status,
-          reason: 'Response too large',
-        });
-        await route.abort('failed');
-        return;
-      }
-      const responseHeaders = responseHeadersOf(response.headers);
-      if (setCookies.length > 0) {
-        // Playwright splits a newline-joined value into separate Set-Cookie headers.
-        responseHeaders['set-cookie'] = setCookies.join('\n');
-      }
-      await route.fulfill({
-        status: response.status,
-        headers: responseHeaders,
-        body: response.body ?? Buffer.alloc(0),
-      });
-      return;
-    }
-    push(log.failedRequests, { url: url.href, status: null, reason: 'Too many redirects' });
-    await route.abort('failed');
-  } catch (error) {
-    if (error instanceof FetchBlockedError) {
-      push(log.blockedRequests, { url: url.href, reason: 'PRIVATE_ADDRESS' });
-      await route.abort('blockedbyclient');
-      return;
-    }
-    push(log.failedRequests, {
-      url: url.href,
-      status: null,
-      reason: error instanceof Error ? error.message.slice(0, 200) : 'Request failed',
-    });
-    await route.abort('connectionfailed').catch(() => undefined);
+  await route.continue();
+}
+
+/** How long a session waits for another one's download of the same file or page. */
+const SHARED_WAIT_MS = 15_000;
+
+/** The shared cache a GET belongs in: pages for documents, the CDN cache for static files. */
+function cacheFor(request: Request, url: URL, options: SessionOptions): AssetCache | undefined {
+  if (request.method().toUpperCase() !== 'GET') {
+    return undefined;
   }
+  if (isDocument(request)) {
+    return options.documentCache;
+  }
+  return isCacheableAsset(url, 'GET') ? options.assetCache : undefined;
+}
+
+/** After Chromium fetched something: honour a 429, keep shareable copies, end claims. */
+async function remember(response: Response, options: SessionOptions): Promise<void> {
+  const url = new URL(response.url());
+  const request = response.request();
+  const cache = cacheFor(request, url, options);
+  try {
+    if (response.status() === 429) {
+      options.gate?.pause(url.hostname, retryAfterMs(response.headers()['retry-after']));
+      return;
+    }
+    const headers = response.headers();
+    // Only plain successes; already shared (it may be the copy we served); never a static file
+    // that sets cookies.
+    if (
+      !cache ||
+      response.status() !== 200 ||
+      cache.peek(url.href) ||
+      (!isDocument(request) && headers['set-cookie'])
+    ) {
+      return;
+    }
+    const body = await response.body().catch(() => null);
+    if (body) {
+      cache.put(url.href, { status: 200, headers: responseHeadersOf(headers), body });
+    }
+  } finally {
+    cache?.release(url.href);
+  }
+}
+
+const REDIRECTS = new Set([301, 302, 303, 307, 308]);
+/** How long a form submission sent from the page may take, and its redirect may take to show. */
+const SUBMIT_TIMEOUT_MS = 20_000;
+const REDIRECT_WAIT_MS = 5_000;
+/** A blank page of the store's origin for submissions: made up here, never asked of the store. */
+const BLANK_PATH = '/__qa-intelligence-blank';
+
+type Submitted =
+  | { redirected: true }
+  | { redirected: false; status: number; contentType: string | null; body: string };
+
+/**
+ * A form submission in a journey, sent by the browser itself (same network path and cookies as the
+ * rest of the journey, D-046) with its redirect held back: Chromium would follow a redirect
+ * (cart → checkout, say) by itself, beyond the guard. The submitting page can't run anything
+ * while its navigation waits here, so a helper page of the same origin and context sends the
+ * form with redirects stopped. The redirect is read from Chromium's network log and checked: an
+ * allowed one becomes the page's next hop, a refused one ends the submission and is logged.
+ */
+async function submitFromPage(
+  route: Route,
+  options: SessionOptions,
+  log: SessionLog,
+): Promise<void> {
+  const request = route.request();
+  const url = request.url();
+  const origin = new URL(url).origin;
+  const context = request.frame().page().context();
+  const helper = await context.newPage();
+  try {
+    await helper.route(`${origin}${BLANK_PATH}`, (blank) =>
+      blank.fulfill({ contentType: 'text/html', body: '<!doctype html><title></title>' }),
+    );
+    await helper.goto(`${origin}${BLANK_PATH}`);
+    const cdp = await context.newCDPSession(helper);
+    const redirect = redirectOf(cdp, url);
+    await cdp.send('Network.enable');
+    const submitted: Submitted = await helper.evaluate(
+      async ({ target, body, contentType, timeoutMs }) => {
+        const response = await fetch(target, {
+          method: 'POST',
+          body: Uint8Array.from(atob(body), (char) => char.charCodeAt(0)),
+          headers: contentType ? { 'content-type': contentType } : {},
+          redirect: 'manual',
+          credentials: 'same-origin',
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        if (response.type === 'opaqueredirect') {
+          return { redirected: true as const };
+        }
+        let binary = '';
+        for (const byte of new Uint8Array(await response.arrayBuffer())) {
+          binary += String.fromCharCode(byte);
+        }
+        return {
+          redirected: false as const,
+          status: response.status,
+          contentType: response.headers.get('content-type'),
+          body: btoa(binary),
+        };
+      },
+      {
+        target: url,
+        body: (request.postDataBuffer() ?? Buffer.alloc(0)).toString('base64'),
+        contentType: request.headers()['content-type'] ?? null,
+        timeoutMs: SUBMIT_TIMEOUT_MS,
+      },
+    );
+    if (!submitted.redirected) {
+      await route.fulfill({
+        status: submitted.status,
+        headers: submitted.contentType ? { 'content-type': submitted.contentType } : {},
+        body: Buffer.from(submitted.body, 'base64'),
+      });
+      return;
+    }
+    const hop = await redirect;
+    if (!hop) {
+      push(log.failedRequests, { url, status: null, reason: 'Redirect without a location' });
+      await route.abort('failed');
+      return;
+    }
+    const next = new URL(hop.location, url);
+    const refused =
+      (next.protocol !== 'http:' && next.protocol !== 'https:') ||
+      !options.isAllowedHost(next.hostname)
+        ? 'NOT_ALLOWED'
+        : options.isForbidden?.(next, 'GET')
+          ? 'FORBIDDEN'
+          : null;
+    if (refused) {
+      // The page stays where it was, like a cancelled navigation.
+      push(log.blockedRequests, { url: next.href, reason: refused });
+      await route.abort('aborted');
+      return;
+    }
+    // 307/308 repeat the POST; the others continue with a GET, as browsers do.
+    await route.fulfill({
+      status: hop.status === 307 || hop.status === 308 ? hop.status : 303,
+      headers: { location: next.href },
+    });
+  } catch (error) {
+    push(log.failedRequests, {
+      url,
+      status: null,
+      reason:
+        error instanceof Error ? (error.message.split('\n')[0] ?? '').slice(0, 200) : 'Failed',
+    });
+    await route.abort('failed').catch(() => undefined);
+  } finally {
+    await helper.close().catch(() => undefined);
+  }
+}
+
+/**
+ * The redirect a POST to `url` received, from Chromium's own network log (the page only sees an
+ * opaque redirect): status and location, or null if none shows up in time.
+ */
+function redirectOf(
+  cdp: CDPSession,
+  url: string,
+): Promise<{ status: number; location: string } | null> {
+  return new Promise((resolve) => {
+    let requestId: string | null = null;
+    const responses = new Map<string, { status: number; location: string | undefined }>();
+    const timer = setTimeout(() => resolve(null), SUBMIT_TIMEOUT_MS + REDIRECT_WAIT_MS);
+    const settle = () => {
+      const response = requestId === null ? undefined : responses.get(requestId);
+      if (response) {
+        clearTimeout(timer);
+        resolve(
+          REDIRECTS.has(response.status) && response.location
+            ? { status: response.status, location: response.location }
+            : null,
+        );
+      }
+    };
+    cdp.on('Network.requestWillBeSent', (event) => {
+      if (requestId === null && event.request.method === 'POST' && event.request.url === url) {
+        requestId = event.requestId;
+        settle();
+      }
+    });
+    // Raw response headers come from the network service, unfollowed redirects included.
+    cdp.on('Network.responseReceivedExtraInfo', (event) => {
+      const location = Object.entries(event.headers).find(
+        ([name]) => name.toLowerCase() === 'location',
+      )?.[1];
+      responses.set(event.requestId, { status: event.statusCode, location });
+      settle();
+    });
+  });
 }

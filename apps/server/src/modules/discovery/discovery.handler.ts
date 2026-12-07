@@ -15,6 +15,7 @@ import {
   FetchNetworkError,
   isPasswordPage,
   type SafeFetcher,
+  StorefrontUnavailableError,
   unlockStorefront,
 } from '@qa/crawler';
 import { type Job, UnrecoverableError } from 'bullmq';
@@ -209,6 +210,12 @@ export class DiscoveryHandler implements QueueHandler {
     if (error instanceof FetchNetworkError) {
       return new Error(
         `Could not reach ${host} (${error.code}). Check the store URL and try again.`,
+      );
+    }
+    if (error instanceof StorefrontUnavailableError) {
+      // Retried by the queue: a throttle or outage usually passes.
+      return new Error(
+        `${host} answered HTTP ${error.status} instead of its storefront; the audit will try again.`,
       );
     }
     return error;

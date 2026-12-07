@@ -3,7 +3,8 @@
  * requests are routed, so every context downloads every stylesheet, script and font again — a
  * theme's 100+ files per page load, per viewport. Real stores answer that flood with 429s and bot
  * challenges. Shared across sessions, this cache keeps one copy of the platform CDN's versioned
- * files (`/cdn/…`), like a shopper's browser would.
+ * files (`/cdn/…`), like a shopper's browser would: filled from what Chromium downloaded, served
+ * to the next session that asks.
  */
 
 export interface CachedResponse {
@@ -24,9 +25,12 @@ export function isCacheableAsset(url: URL, method: string): boolean {
   return method === 'GET' && (url.pathname.startsWith('/cdn/') || CDN_HOSTS.has(url.hostname));
 }
 
+/** A claim ends by itself if its download never reports back. */
+const CLAIM_TIMEOUT_MS = 30_000;
+
 export class AssetCache {
   private readonly entries = new Map<string, Entry>();
-  private readonly pending = new Map<string, Promise<CachedResponse | null>>();
+  private readonly loading = new Map<string, { done: Promise<void>; release: () => void }>();
   private bytes = 0;
 
   constructor(
@@ -34,38 +38,63 @@ export class AssetCache {
     private readonly ttlMs = 15 * 60_000,
   ) {}
 
-  /**
-   * The cached response, or `load()`'s (stored when it returns one). Concurrent requests for the
-   * same URL share one load — viewports of one page start together.
-   */
-  async get(
-    url: string,
-    load: () => Promise<CachedResponse | null>,
-  ): Promise<CachedResponse | null> {
+  /** The cached copy, or null (expired copies are dropped). */
+  peek(url: string): CachedResponse | null {
     const hit = this.entries.get(url);
-    if (hit && Date.now() - hit.storedAt < this.ttlMs) {
-      // Most recently used last: eviction drops the oldest.
-      this.entries.delete(url);
-      this.entries.set(url, hit);
-      return hit;
+    if (!hit) {
+      return null;
     }
-    if (hit) {
+    if (Date.now() - hit.storedAt >= this.ttlMs) {
       this.remove(url);
+      return null;
     }
-    const inFlight = this.pending.get(url);
-    if (inFlight !== undefined) {
-      return inFlight;
+    // Most recently used last: eviction drops the oldest.
+    this.entries.delete(url);
+    this.entries.set(url, hit);
+    return hit;
+  }
+
+  /** Keeps a copy (a file over a tenth of the cache is skipped) and ends its claim. */
+  put(url: string, response: CachedResponse): void {
+    this.store(url, response);
+    this.release(url);
+  }
+
+  /**
+   * Claims the download of a URL, so sessions that start together (the viewports of one page)
+   * fetch it once; false when another session already fetches it.
+   */
+  claim(url: string): boolean {
+    if (this.loading.has(url)) {
+      return false;
     }
-    const loading = load()
-      .then((response) => {
-        if (response) {
-          this.store(url, response);
-        }
-        return response;
-      })
-      .finally(() => this.pending.delete(url));
-    this.pending.set(url, loading);
-    return loading;
+    let release: () => void = () => undefined;
+    const done = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    this.loading.set(url, { done, release });
+    setTimeout(() => this.release(url), CLAIM_TIMEOUT_MS).unref();
+    return true;
+  }
+
+  /** Ends a claim: the copy was stored, or there won't be one. */
+  release(url: string): void {
+    const claim = this.loading.get(url);
+    if (claim) {
+      this.loading.delete(url);
+      claim.release();
+    }
+  }
+
+  /** Waits, at most `timeoutMs`, for another session's download of the URL. */
+  async settled(url: string, timeoutMs: number): Promise<void> {
+    const claim = this.loading.get(url);
+    if (claim) {
+      await Promise.race([
+        claim.done,
+        new Promise<void>((resolve) => setTimeout(resolve, timeoutMs).unref()),
+      ]);
+    }
   }
 
   get size(): number {

@@ -1,16 +1,17 @@
-import { createSafeFetcher, type SafeFetcher } from '@qa/crawler';
 import type { Browser } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   amountsIn,
   checkProductVariants,
   currencyDecimals,
+  type EgressProxy,
   gotoUnblocked,
   launchBrowser,
   openSession,
   parseProductJson,
   runUxTests,
   sameImage,
+  startEgressProxy,
   type UxPlan,
 } from '../src/index.js';
 import { type FixtureShop, startFixtureShop } from '../src/testing/fixture-shop.js';
@@ -75,14 +76,14 @@ describe('variant matrix helpers', () => {
 
 describe('variant matrix on a store', () => {
   let shop: FixtureShop;
-  let fetcher: SafeFetcher;
+  let proxy: EgressProxy;
   let browser: Browser;
   const isAllowedHost = (host: string) => host === HOST;
 
   const check = async (url: string) => {
     const session = await openSession(browser, {
       viewport: DESKTOP,
-      fetcher,
+      proxyUrl: proxy.url,
       isAllowedHost,
       userAgent: 'QA-Test/1.0',
     });
@@ -103,16 +104,15 @@ describe('variant matrix on a store', () => {
 
   beforeAll(async () => {
     shop = await startFixtureShop({ publicHost: HOST });
-    fetcher = createSafeFetcher({
-      userAgent: 'QA-Test/1.0',
-      retries: 0,
+    proxy = await startEgressProxy({
+      isAllowedHost,
       connectOverrides: { [HOST]: { host: shop.address, port: shop.port } },
     });
     browser = await launchBrowser();
   });
   afterAll(async () => {
     await browser?.close();
-    await fetcher?.close();
+    await proxy?.close();
     await shop?.close();
   });
 
@@ -164,7 +164,11 @@ describe('variant matrix on a store', () => {
         mobile: MOBILE,
         variantProducts: [{ url: SNEAKER, admin: null }],
       };
-      const results = await runUxTests(browser, plan, { fetcher, isAllowedHost, userAgent: 'QA' });
+      const results = await runUxTests(browser, plan, {
+        proxyUrl: proxy.url,
+        isAllowedHost,
+        userAgent: 'QA',
+      });
       const by = (id: string) => results.find((result) => result.testId === id);
       expect(by('variant.matrix')).toMatchObject({
         status: 'FAILED',

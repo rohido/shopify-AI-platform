@@ -1,16 +1,11 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { type StorefrontCookie, startEgressProxy, unlockStorefrontInBrowser } from '@qa/browser';
 import {
   type AuditConfiguration,
   auditConfigurationSchema,
   resolveAuditConfiguration,
 } from '@qa/core';
-import {
-  CookieJar,
-  createSafeFetcher,
-  type SafeFetcher,
-  siteHostsFor,
-  unlockStorefront,
-} from '@qa/crawler';
+import { CookieJar, createSafeFetcher, siteHostsFor, unlockStorefront } from '@qa/crawler';
 import { type CrawledPage, type SampledPage, sampleTemplates } from '@qa/engine';
 import { SHOPIFY_ASSET_HOSTS } from '@qa/shopify';
 import { UnrecoverableError } from 'bullmq';
@@ -21,8 +16,17 @@ import {
 } from '../../common/crawler/crawler-network.module.js';
 import { SecretBoxService } from '../../common/crypto/secret-box.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { BrowserPool } from './browser-pool.service.js';
 
 const MAX_BODY_BYTES = 20 * 1024 * 1024;
+/** Caps of a session's egress proxy: a browser module's whole run, cached files excluded. */
+const PROXY_MAX_CONNECTIONS = 5_000;
+const PROXY_MAX_BYTES = 750 * 1024 * 1024;
+/**
+ * The bot check storefronts may show (Cloudflare's challenge platform). It loads as it would for
+ * shoppers; if it can't pass without a person, the page is reported as blocked (D-043).
+ */
+const BOT_CHECK_HOSTS: readonly string[] = ['challenges.cloudflare.com'];
 
 /** Everything a browser module needs about the store for one audit. */
 export interface StorefrontSession {
@@ -33,27 +37,43 @@ export interface StorefrontSession {
   origin: string;
   crawled: CrawledPage[];
   sample: SampledPage[];
-  fetcher: SafeFetcher;
+  /**
+   * Chromium's only way out (D-046): an egress proxy for this session's allowed hosts — public
+   * addresses, ports 80 and 443 — so the browser fetches with its own TLS and HTTP, like shoppers.
+   */
+  proxyUrl: string;
   /** Store hosts and the platform's asset CDN; everything else is blocked in the browser. */
   isAllowedHost: (host: string) => boolean;
-  /** The store has a storefront password (the browser gets past it with `cookies`). */
+  /** The store has a storefront password (the browser gets past it with `storefrontCookies`). */
   passwordProtected: boolean;
-  /** Storefront-password unlock cookie, when the store is protected. */
-  cookies: { name: string; value: string; url: string }[];
+  /**
+   * Cookies that get a browser past the storefront password; empty for open stores. Unlocked on
+   * first use only — modules that never open the store don't touch it.
+   */
+  storefrontCookies(): Promise<StorefrontCookie[]>;
   userAgent: string;
   close(): Promise<void>;
 }
 
+interface UnlockTarget {
+  origin: string;
+  password: string;
+  proxyUrl: string;
+  isAllowedHost: (host: string) => boolean;
+}
+
 /**
  * Shared setup of the browser modules (UI, UX, local Lighthouse): the run's configuration, the
- * sampled templates (D-020), a guarded fetcher every browser request goes through, and the
- * password unlock.
+ * sampled templates (D-020), the session's egress proxy and the password unlock.
  */
 @Injectable()
 export class StorefrontSessionService {
+  private readonly logger = new Logger(StorefrontSessionService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly secrets: SecretBoxService,
+    private readonly browsers: BrowserPool,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(CRAWLER_NETWORK_OPTIONS) private readonly network: CrawlerNetworkOptions,
   ) {}
@@ -94,6 +114,69 @@ export class StorefrontSessionService {
       perPageType: configuration.samplesPerPageType,
       maxPages: configuration.maxSampledPages,
     });
+    const isAllowedHost = (host: string) =>
+      siteHosts.has(host) || SHOPIFY_ASSET_HOSTS.includes(host) || BOT_CHECK_HOSTS.includes(host);
+    const proxy = await startEgressProxy({
+      isAllowedHost,
+      ...this.network,
+      maxConnections: PROXY_MAX_CONNECTIONS,
+      maxBytes: PROXY_MAX_BYTES,
+    });
+    const passwordEncrypted = run.project.storefrontPasswordEncrypted;
+    let unlocking: Promise<StorefrontCookie[]> | undefined;
+    return {
+      testRunId,
+      organizationId: run.organizationId,
+      projectId: run.projectId,
+      configuration,
+      origin,
+      crawled,
+      sample,
+      proxyUrl: proxy.url,
+      isAllowedHost,
+      passwordProtected: passwordEncrypted !== null,
+      storefrontCookies: () => {
+        unlocking ??= passwordEncrypted
+          ? this.unlock({
+              origin,
+              password: this.secrets.decrypt(passwordEncrypted),
+              proxyUrl: proxy.url,
+              isAllowedHost,
+            })
+          : Promise.resolve([]);
+        return unlocking;
+      },
+      userAgent: this.config.crawlerUserAgent,
+      close: () => proxy.close(),
+    };
+  }
+
+  /**
+   * In the browser first, like a shopper (D-046): the store sees the same browser and network path
+   * as the checks that follow. The HTTP unlock (as in discovery) is the fallback when the browser
+   * can't get through; when both fail, pages are reported as locked, never judged.
+   */
+  private async unlock(target: UnlockTarget): Promise<StorefrontCookie[]> {
+    try {
+      const result = await unlockStorefrontInBrowser(await this.browsers.get(), {
+        origin: target.origin,
+        password: target.password,
+        proxyUrl: target.proxyUrl,
+        isAllowedHost: target.isAllowedHost,
+        userAgent: this.config.crawlerUserAgent,
+        gate: this.browsers.gate,
+        assetCache: this.browsers.assetCache,
+      });
+      if (result.status === 'INVALID_PASSWORD') {
+        this.logger.warn({ origin: target.origin }, 'The store rejected its storefront password');
+      }
+      return result.status === 'OK' ? result.cookies : [];
+    } catch (error) {
+      this.logger.warn(
+        { err: error, origin: target.origin },
+        'Storefront unlock in the browser failed; trying over HTTP',
+      );
+    }
     const fetcher = createSafeFetcher({
       userAgent: this.config.crawlerUserAgent,
       timeoutMs: 20_000,
@@ -102,49 +185,23 @@ export class StorefrontSessionService {
       ...this.network,
     });
     try {
-      const cookies = await this.unlockCookies(
-        fetcher,
-        origin,
-        run.project.storefrontPasswordEncrypted,
-      );
-      return {
-        testRunId,
-        organizationId: run.organizationId,
-        projectId: run.projectId,
-        configuration,
-        origin,
-        crawled,
-        sample,
-        fetcher,
-        isAllowedHost: (host) => siteHosts.has(host) || SHOPIFY_ASSET_HOSTS.includes(host),
-        passwordProtected: run.project.storefrontPasswordEncrypted !== null,
-        cookies,
-        userAgent: this.config.crawlerUserAgent,
-        close: () => fetcher.close(),
-      };
+      const jar = new CookieJar();
+      await unlockStorefront(fetcher, target.origin, target.password, jar);
+      return (jar.header(`${target.origin}/`) ?? '')
+        .split(/;\s*/)
+        .filter(Boolean)
+        .map((pair) => {
+          const index = pair.indexOf('=');
+          return { name: pair.slice(0, index), value: pair.slice(index + 1), url: target.origin };
+        });
     } catch (error) {
-      await fetcher.close();
-      throw error;
-    }
-  }
-
-  /** Cookies that get the browser past a storefront password (same unlock as discovery). */
-  private async unlockCookies(
-    fetcher: SafeFetcher,
-    origin: string,
-    passwordEncrypted: string | null,
-  ): Promise<{ name: string; value: string; url: string }[]> {
-    if (!passwordEncrypted) {
+      this.logger.warn(
+        { err: error, origin: target.origin },
+        'The storefront could not be unlocked; its pages will be reported as locked',
+      );
       return [];
+    } finally {
+      await fetcher.close();
     }
-    const jar = new CookieJar();
-    await unlockStorefront(fetcher, origin, this.secrets.decrypt(passwordEncrypted), jar);
-    return (jar.header(`${origin}/`) ?? '')
-      .split(/;\s*/)
-      .filter(Boolean)
-      .map((pair) => {
-        const index = pair.indexOf('=');
-        return { name: pair.slice(0, index), value: pair.slice(index + 1), url: origin };
-      });
   }
 }
