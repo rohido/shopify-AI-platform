@@ -221,7 +221,9 @@ async function pageHealth(ctx: Ctx): Promise<UxTestResult[]> {
       log = session.log;
       // Scripts whose calls to hosts we refuse (analytics, apps' telemetry) log “Failed to
       // fetch”: our sandbox's doing, not the store's.
-      const refused = session.log.blockedRequests.some((entry) => entry.reason === 'NOT_ALLOWED');
+      const refused = session.log.blockedRequests.some(
+        (entry) => entry.reason === 'NOT_ALLOWED' || entry.reason === 'TELEMETRY',
+      );
       const errors = [
         ...session.log.pageErrors.map((e) => `Uncaught: ${e}`),
         ...session.log.consoleErrors

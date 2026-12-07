@@ -48,6 +48,8 @@ const ROUTES = {
   checkouts: '/checkouts/',
   checkout: (token: string) => `/checkouts/cn/${token}`,
   robots: '/robots.txt',
+  /** Where every page reports a page view, like Shopify's analytics (the guard drops it). */
+  analytics: '/api/collect',
   /** A theme asset where Shopify serves them (`/cdn/shop/…`), cached by the browser guard. */
   themeScript: '/cdn/shop/t/1/assets/theme.js',
   images: '/images/',
@@ -171,6 +173,7 @@ function layout(title: string, template: string, body: string): string {
 ${faults.mobileMenu ? '' : "document.querySelector('.menu-toggle').addEventListener('click',function(){var d=document.getElementById('drawer');var o=d.classList.toggle('open');this.setAttribute('aria-expanded',String(o));});"}
 var c=document.querySelector('.cookie');if(document.cookie.indexOf('consent=1')>=0){c.remove();}
 c&&c.querySelector('button').addEventListener('click',function(){document.cookie='consent=1;path=/';c.remove();});
+fetch('${ROUTES.analytics}',{method:'POST',body:'{"event":"page_viewed"}'}).catch(function(){});
 </script></body></html>`;
 }
 

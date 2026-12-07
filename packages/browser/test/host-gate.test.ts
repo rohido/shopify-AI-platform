@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { HostGate, retryAfterMs } from '../src/index.js';
+import { HostGate, isTelemetry, retryAfterMs } from '../src/index.js';
 
 const HOST = 'shop.test';
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -61,5 +61,22 @@ describe('host gate', () => {
     expect(retryAfterMs('soon', now)).toBe(10_000);
     expect(retryAfterMs('0', now)).toBe(1_000);
     expect(retryAfterMs('600', now)).toBe(60_000);
+  });
+});
+
+describe('telemetry', () => {
+  it('recognises the platform’s analytics calls and nothing else', () => {
+    const on = (path: string) => isTelemetry(new URL(path, 'https://shop.test'));
+    expect(on('/.well-known/shopify/monorail/unstable/produce_batch')).toBe(true);
+    expect(on('/api/collect')).toBe(true);
+    expect(on('/api/event/collect')).toBe(true);
+    expect(on('/web-pixels@d4a53066/custom/sandbox/')).toBe(true);
+    expect(on('/services/login_with_shop/authorize?x=1')).toBe(true);
+    expect(on('/checkouts/internal/preloads.js?locale=en')).toBe(true);
+    // What themes and apps need keeps working.
+    expect(on('/cart.js')).toBe(false);
+    expect(on('/api/2026-01/graphql.json')).toBe(false);
+    expect(on('/?section_id=header')).toBe(false);
+    expect(on('/products/collect-cup')).toBe(false);
   });
 });

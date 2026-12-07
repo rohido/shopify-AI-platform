@@ -803,3 +803,15 @@ protected) found problems no fixture showed:
 - **Results:** a `variant.matrix` UX result carries the whole matrix (JSON column on the UX
   result) for the dashboard table; four results — price (HIGH), add to cart vs stock (HIGH),
   links (MEDIUM), photo (MEDIUM) — feed one rule each, with a line per wrong variant.
+
+### D-045 · Audits stay out of the store's analytics · 2026-12-07
+
+Measured on a real store (Horizon theme): one page load makes ~200 requests; ~175 are CDN files
+(cached since D-043) and ~22 go to the store itself — of those, ~17 are the platform's analytics:
+Shopify's monorail beacons, `/api/collect` and `/api/event/collect`, web-pixel sandboxes, the
+“Sign in with Shop” prompt and checkout preloads. Browser sessions now refuse these
+(`isTelemetry`, logged as TELEMETRY): an audit must not appear as store visits, page views or
+add-to-cart events in the merchant's analytics, and they were most of the requests to the store
+host. What themes and apps need (section rendering, `cart.js`, the Storefront API, app proxies)
+still loads. Script errors caused by refused calls (“Failed to fetch”) aren't counted as the
+store's console errors.

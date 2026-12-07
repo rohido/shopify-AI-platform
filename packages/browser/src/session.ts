@@ -56,7 +56,10 @@ export interface SessionLog {
   consoleErrors: { text: string; url: string }[];
   pageErrors: string[];
   failedRequests: { url: string; status: number | null; reason: string }[];
-  blockedRequests: { url: string; reason: 'NOT_ALLOWED' | 'FORBIDDEN' | 'PRIVATE_ADDRESS' }[];
+  blockedRequests: {
+    url: string;
+    reason: 'NOT_ALLOWED' | 'FORBIDDEN' | 'PRIVATE_ADDRESS' | 'TELEMETRY';
+  }[];
 }
 
 export interface PageSession {
@@ -191,6 +194,17 @@ const responseHeadersOf = (headers: Record<string, string>): Record<string, stri
   );
 
 /**
+ * The platform's own analytics — page-view, cart and pixel events every page sends, the pixel
+ * sandboxes and the “Sign in with Shop” prompt. An audit must not count as store visits (it would
+ * skew the merchant's analytics), and these calls are most of a page's requests to the store
+ * itself, which throttles bursts (D-045).
+ */
+const TELEMETRY =
+  /^\/(?:\.well-known\/shopify\/monorail\/|api\/(?:event\/)?collect(?:\/|$)|web-pixels[@/]|wpm@|services\/login_with_shop\/|checkouts\/internal\/preloads\.js)/;
+
+export const isTelemetry = (url: URL): boolean => TELEMETRY.test(url.pathname);
+
+/**
  * Serves one browser request through the guarded fetcher. Redirects are followed here, hop by hop
  * with the allow-list and safety checks applied to every hop — Chromium never sees a 3xx, because
  * it would follow it itself, outside the guard.
@@ -207,6 +221,11 @@ async function serve(route: Route, options: SessionOptions, log: SessionLog): Pr
   let method = request.method().toUpperCase();
   if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
     push(log.blockedRequests, { url: url.href, reason: 'FORBIDDEN' });
+    await route.abort('blockedbyclient');
+    return;
+  }
+  if (isTelemetry(url)) {
+    push(log.blockedRequests, { url: url.href, reason: 'TELEMETRY' });
     await route.abort('blockedbyclient');
     return;
   }

@@ -68,7 +68,10 @@ describe('browser engine', () => {
       expect(layout?.smallTargets).toEqual([]);
       expect(layout?.smallText).toEqual([]);
       expect(layout?.images.filter((image) => image.broken || !image.hasDimensions)).toEqual([]);
-      expect(result.log.blockedRequests).toEqual([]);
+      // Only the store's analytics beacon is held back (D-045).
+      expect(result.log.blockedRequests.filter((entry) => entry.reason !== 'TELEMETRY')).toEqual(
+        [],
+      );
     }
   });
 
@@ -149,6 +152,17 @@ describe('browser engine', () => {
     } finally {
       await session.close();
     }
+  });
+
+  it('keeps audits out of the store’s analytics', async () => {
+    const before = shop.requestCount('/api/collect');
+    const result = await capture('/');
+    expect(result.error).toBeNull();
+    expect(shop.requestCount('/api/collect') - before).toBe(0);
+    expect(result.log.blockedRequests).toContainEqual({
+      url: `http://${HOST}/api/collect`,
+      reason: 'TELEMETRY',
+    });
   });
 
   it('downloads the theme’s CDN files once for all captures sharing a cache', async () => {
