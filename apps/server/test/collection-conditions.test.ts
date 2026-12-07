@@ -81,7 +81,7 @@ function catalogue() {
   return catalog;
 }
 
-describe('automated collection conditions (P8-02)', () => {
+describe('collection conditions and expectations (P8-02, P8-06)', () => {
   let t: TestApp;
   let owner: TestUser;
   let mock: MockShopify;
@@ -115,7 +115,7 @@ describe('automated collection conditions (P8-02)', () => {
     await mock.close();
   });
 
-  it('works out each automated collection from its conditions and reports what disagrees', async () => {
+  it('checks collections against their conditions and the merchant’s expectations', async () => {
     const project = await createProject(owner, `https://${SITE}`);
     await owner.agent
       .post(`${API}/projects/${project.id}/store/token`)
@@ -142,6 +142,52 @@ describe('automated collection conditions (P8-02)', () => {
     ]);
     expect(stored.every((row) => Array.isArray(row.sources))).toBe(true);
 
+    // P8-06: Featured should hold every shirt and nothing else; On Sale only “sale” products
+    // (it does); “featurd” is a typo in the settings.
+    const ruleUrl = `${API}/projects/${project.id}/rules/content.collection.expectation_mismatch`;
+    const rejected = await owner.agent
+      .put(ruleUrl)
+      .set(org())
+      .send({
+        options: {
+          expectations: [
+            {
+              collection: 'featured',
+              conditions: [{ field: 'PRODUCT_TYPE', relation: 'GREATER_THAN', value: '5' }],
+            },
+          ],
+        },
+      })
+      .expect(400);
+    expect(rejected.body).toMatchObject({
+      errorCode: 'VALIDATION_FAILED',
+      message: 'expectations.0.conditions.0.relation: Product type can’t use “is greater than”',
+    });
+    await owner.agent
+      .put(ruleUrl)
+      .set(org())
+      .send({
+        options: {
+          expectations: [
+            {
+              collection: 'featured',
+              conditions: [{ field: 'PRODUCT_TYPE', relation: 'EQUALS', value: 'Shirts' }],
+            },
+            {
+              collection: 'on-sale',
+              check: 'ONLY',
+              conditions: [{ field: 'PRODUCT_TAG', relation: 'EQUALS', value: 'sale' }],
+            },
+            {
+              collection: 'featurd',
+              check: 'INCLUDE',
+              conditions: [{ field: 'VARIANT_PRICE', relation: 'LESS_THAN', value: '100' }],
+            },
+          ],
+        },
+      })
+      .expect(200);
+
     const started = await owner.agent
       .post(`${API}/projects/${project.id}/test-runs`)
       .set(org())
@@ -164,17 +210,29 @@ describe('automated collection conditions (P8-02)', () => {
           in: [
             'content.collection.condition_matches_nothing',
             'content.collection.membership_mismatch',
+            'content.collection.expectation_mismatch',
           ],
         },
       },
       select: { ruleId: true, entityKey: true, detail: true },
-      orderBy: { ruleId: 'asc' },
+      orderBy: [{ ruleId: 'asc' }, { entityKey: 'asc' }],
     });
     expect(issues.map(({ ruleId, entityKey, detail }) => [ruleId, entityKey, detail])).toEqual([
       [
         'content.collection.condition_matches_nothing',
         gid('Collection', 4),
         'Product tag is “sales” matches no product — did you mean “sale”?',
+      ],
+      // Shirts 6, 10 and 12 are missing; accessories 1, 3, 5 and 13 don't belong.
+      [
+        'content.collection.expectation_mismatch',
+        'collection-handle:featurd',
+        'No collection has the handle “featurd” — did you mean “featured”?',
+      ],
+      [
+        'content.collection.expectation_mismatch',
+        gid('Collection', 1),
+        '3 expected products missing, 4 members not expected',
       ],
       [
         'content.collection.membership_mismatch',

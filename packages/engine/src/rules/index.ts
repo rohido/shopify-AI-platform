@@ -1,5 +1,6 @@
-import type { AuditModule } from '@qa/core';
+import type { AuditModule, RuleOptionEditor } from '@qa/core';
 import * as contentBlog from '../content/rules/blog-rules.js';
+import * as contentCollectionExpectations from '../content/rules/collection-expectation-rules.js';
 import * as contentCollection from '../content/rules/collection-rules.js';
 import * as contentInventory from '../content/rules/inventory-rules.js';
 import * as contentMedia from '../content/rules/media-rules.js';
@@ -14,6 +15,7 @@ import * as uiRules from '../ui/rules.js';
 import type { UiAuditInput } from '../ui/types.js';
 import * as uxRules from '../ux/rules.js';
 import type { UxAuditInput } from '../ux/types.js';
+import { optionEditorsOf } from './option-editors.js';
 import * as securityContent from './security/content-rules.js';
 import * as securityTransport from './security/transport-rules.js';
 import * as seoContent from './seo/content-rules.js';
@@ -50,7 +52,10 @@ export const CONTENT_RULES_BY_JOB = {
     ...rulesIn<StoreAuditInput>(contentProductUnits),
   ],
   'inventory-audit': rulesIn<StoreAuditInput>(contentInventory),
-  'collection-audit': rulesIn<StoreAuditInput>(contentCollection),
+  'collection-audit': [
+    ...rulesIn<StoreAuditInput>(contentCollection),
+    ...rulesIn<StoreAuditInput>(contentCollectionExpectations),
+  ],
   'blog-audit': rulesIn<StoreAuditInput>(contentBlog),
   'media-audit': rulesIn<StoreAuditInput>(contentMedia),
 } as const satisfies Record<string, readonly Rule<StoreAuditInput>[]>;
@@ -96,6 +101,8 @@ export interface RuleCatalogEntry extends RuleMeta {
   defaultEnabled: boolean;
   /** Default values of the rule's tunables (null when it has none). */
   defaultOptions: unknown;
+  /** How each tunable is edited (null when it has none). */
+  optionEditors: Record<string, RuleOptionEditor> | null;
 }
 
 /** Static metadata of every rule (for the API/UI: check lists, settings). */
@@ -104,5 +111,6 @@ export function ruleCatalog(): RuleCatalogEntry[] {
     ...meta,
     defaultEnabled: meta.defaultEnabled ?? true,
     defaultOptions: optionsSchema ? optionsSchema.parse({}) : null,
+    optionEditors: optionsSchema ? optionEditorsOf(optionsSchema) : null,
   }));
 }

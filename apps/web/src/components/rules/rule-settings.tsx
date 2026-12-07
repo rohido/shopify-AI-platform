@@ -1,11 +1,21 @@
 'use client';
 
-import type { AuditModule, ProjectRuleDto, RuleOverride, Severity } from '@qa/core';
+import {
+  type AuditModule,
+  type CollectionExpectation,
+  collectionExpectationsSchema,
+  type ProjectRuleDto,
+  type RuleOptionEditor,
+  type RuleOverride,
+  type Severity,
+} from '@qa/core';
+import { cn } from 'cn';
 import { SearchIcon, SlidersHorizontalIcon } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { SeverityBadge } from '@/components/issues/issue-badges';
+import { CollectionExpectationsEditor } from '@/components/rules/collection-expectations-editor';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -65,34 +75,84 @@ function diffOverride(
   };
 }
 
-/** Text form of an option value, and how to read it back (typed by its default). */
-function toText(value: unknown): string {
-  if (Array.isArray(value) && value.every((item) => typeof item === 'string')) {
-    return value.join('\n');
+/** How a tunable is edited: from the catalogue, or guessed from its default for older APIs. */
+function editorOf(rule: ProjectRuleDto, key: string, example: unknown): RuleOptionEditor {
+  const editor = rule.optionEditors?.[key];
+  if (editor) {
+    return editor;
   }
-  return typeof value === 'object' && value !== null
-    ? JSON.stringify(value, null, 2)
-    : String(value);
-}
-
-function fromText(text: string, example: unknown): unknown {
   if (typeof example === 'number') {
-    const number = Number(text);
-    if (text.trim() === '' || !Number.isFinite(number)) {
-      throw new Error('Enter a number');
-    }
-    return number;
+    return 'number';
   }
   if (typeof example === 'boolean') {
-    return text === 'true';
+    return 'boolean';
   }
-  if (Array.isArray(example) && example.every((item) => typeof item === 'string')) {
-    return text
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean);
+  if (Array.isArray(example) && example.length > 0 && example.every((v) => typeof v === 'string')) {
+    return 'list';
   }
-  return JSON.parse(text);
+  return typeof example === 'object' && example !== null ? 'json' : 'text';
+}
+
+/** A setting the user has to correct; its message is shown as is. */
+class SettingsError extends Error {}
+
+/** Dedicated editors keep structured values; the others edit text. */
+const isStructured = (editor: RuleOptionEditor) => editor === 'collection-expectations';
+
+const hasStructuredEditor = (rule: ProjectRuleDto) =>
+  Object.values(rule.optionEditors ?? {}).some(isStructured);
+
+/** Text form of an option value, and how to read it back. */
+function toText(value: unknown, editor: RuleOptionEditor): string {
+  if (editor === 'list' && Array.isArray(value)) {
+    return value.join('\n');
+  }
+  return editor === 'json' ? JSON.stringify(value, null, 2) : String(value);
+}
+
+function fromText(text: string, editor: RuleOptionEditor): unknown {
+  switch (editor) {
+    case 'number': {
+      const number = Number(text);
+      if (text.trim() === '' || !Number.isFinite(number)) {
+        throw new SettingsError('Enter a number');
+      }
+      return number;
+    }
+    case 'boolean':
+      return text === 'true';
+    case 'list':
+      return text
+        .split('\n')
+        .map((line) => line.trim())
+        .filter(Boolean);
+    case 'json':
+      try {
+        return JSON.parse(text);
+      } catch {
+        throw new SettingsError('Enter valid JSON');
+      }
+    default:
+      return text;
+  }
+}
+
+/** “Expectation 2, condition 1 · value: Enter a value”. */
+function expectationsError(value: unknown): string | null {
+  const parsed = collectionExpectationsSchema.safeParse(value);
+  const issue = parsed.error?.issues[0];
+  if (!issue) {
+    return null;
+  }
+  const [expectation, field, condition, part] = issue.path;
+  const where = [
+    typeof expectation === 'number' ? `Expectation ${expectation + 1}` : null,
+    field === 'conditions' && typeof condition === 'number' ? `condition ${condition + 1}` : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const what = typeof part === 'string' ? part : typeof field === 'string' ? field : '';
+  return `${where}${what ? ` · ${what}` : ''}: ${issue.message}`;
 }
 
 function RuleEditor({
@@ -111,10 +171,22 @@ function RuleEditor({
   const [enabled, setEnabled] = useState(rule.enabled);
   const [severity, setSeverity] = useState<Severity>(rule.effectiveSeverity);
   const [weight, setWeight] = useState(String(rule.effectiveWeight));
+  const editors = Object.fromEntries(
+    Object.entries(rule.defaultOptions ?? {}).map(([key, example]) => [
+      key,
+      editorOf(rule, key, example),
+    ]),
+  );
+  const effective = Object.entries(rule.effectiveOptions ?? {});
   const [texts, setTexts] = useState<Record<string, string>>(() =>
     Object.fromEntries(
-      Object.entries(rule.effectiveOptions ?? {}).map(([key, value]) => [key, toText(value)]),
+      effective
+        .filter(([key]) => !isStructured(editors[key] ?? 'text'))
+        .map(([key, value]) => [key, toText(value, editors[key] ?? 'text')]),
     ),
+  );
+  const [structured, setStructured] = useState<Record<string, unknown>>(() =>
+    Object.fromEntries(effective.filter(([key]) => isStructured(editors[key] ?? 'text'))),
   );
   const informational = rule.severity === 'INFO';
   const busy = update.isPending || reset.isPending;
@@ -124,14 +196,23 @@ function RuleEditor({
     try {
       if (rule.defaultOptions) {
         options = Object.fromEntries(
-          Object.entries(rule.defaultOptions).map(([key, example]) => [
-            key,
-            fromText(texts[key] ?? '', example),
-          ]),
+          Object.keys(rule.defaultOptions).map((key) => {
+            const editor = editors[key] ?? 'text';
+            if (!isStructured(editor)) {
+              return [key, fromText(texts[key] ?? '', editor)];
+            }
+            const problem = expectationsError(structured[key]);
+            if (problem) {
+              throw new SettingsError(problem);
+            }
+            return [key, structured[key]];
+          }),
         );
       }
     } catch (error) {
-      toast.error(`Check the settings: ${errorMessage(error)}`);
+      toast.error(
+        `Check the settings: ${error instanceof SettingsError ? error.message : errorMessage(error)}`,
+      );
       return;
     }
     const override = diffOverride(rule, {
@@ -163,7 +244,7 @@ function RuleEditor({
     <>
       <SheetHeader>
         <SheetTitle className="pr-6">{rule.title}</SheetTitle>
-        <SheetDescription className="font-mono text-xs">{rule.id}</SheetDescription>
+        <SheetDescription className="font-mono text-xs break-all">{rule.id}</SheetDescription>
       </SheetHeader>
       <div className="space-y-5 px-4 text-sm">
         <p className="text-muted-foreground">{rule.description}</p>
@@ -223,50 +304,53 @@ function RuleEditor({
             <h3 className="font-medium">Settings</h3>
             {Object.entries(rule.defaultOptions).map(([key, example]) => {
               const id = `rule-option-${key}`;
-              const multiline = typeof example === 'object' && example !== null;
+              const editor = editors[key] ?? 'text';
+              const setText = (value: string) =>
+                setTexts((current) => ({ ...current, [key]: value }));
+              if (editor === 'collection-expectations') {
+                return (
+                  <div key={key} className="space-y-1.5">
+                    <h4 className="text-sm font-medium">{humanize(key)}</h4>
+                    <CollectionExpectationsEditor
+                      projectId={projectId}
+                      initial={(structured[key] as CollectionExpectation[] | undefined) ?? []}
+                      disabled={!editable}
+                      onChange={(next) => setStructured((current) => ({ ...current, [key]: next }))}
+                    />
+                  </div>
+                );
+              }
               return (
                 <div key={key} className="space-y-1.5">
                   <Label htmlFor={id}>{humanize(key)}</Label>
-                  {typeof example === 'boolean' ? (
+                  {editor === 'boolean' ? (
                     <Checkbox
                       id={id}
                       checked={texts[key] === 'true'}
                       disabled={!editable}
-                      onCheckedChange={(checked) =>
-                        setTexts((current) => ({ ...current, [key]: String(checked === true) }))
-                      }
+                      onCheckedChange={(checked) => setText(String(checked === true))}
                     />
-                  ) : multiline ? (
+                  ) : editor === 'list' || editor === 'json' ? (
                     <Textarea
                       id={id}
-                      rows={
-                        Array.isArray(example) && example.every((v) => typeof v === 'string')
-                          ? 4
-                          : 6
-                      }
+                      rows={editor === 'list' ? 4 : 6}
                       className="font-mono text-xs"
                       value={texts[key] ?? ''}
                       disabled={!editable}
-                      onChange={(event) =>
-                        setTexts((current) => ({ ...current, [key]: event.target.value }))
-                      }
+                      onChange={(event) => setText(event.target.value)}
                     />
                   ) : (
                     <Input
                       id={id}
-                      inputMode="decimal"
+                      inputMode={editor === 'number' ? 'decimal' : 'text'}
                       value={texts[key] ?? ''}
                       disabled={!editable}
-                      onChange={(event) =>
-                        setTexts((current) => ({ ...current, [key]: event.target.value }))
-                      }
+                      onChange={(event) => setText(event.target.value)}
                     />
                   )}
                   <p className="text-xs text-muted-foreground">
-                    Default: {toText(example) || '(empty)'}
-                    {Array.isArray(example) && example.every((v) => typeof v === 'string')
-                      ? ' · one value per line'
-                      : ''}
+                    Default: {toText(example, editor) || '(empty)'}
+                    {editor === 'list' ? ' · one value per line' : ''}
                   </p>
                 </div>
               );
@@ -434,7 +518,12 @@ export function RuleSettings({ projectId }: { projectId: string }) {
       )}
 
       <Sheet open={open !== null} onOpenChange={(next) => !next && setOpenId(null)}>
-        <SheetContent className="w-full overflow-y-auto data-[side=right]:sm:max-w-lg">
+        <SheetContent
+          className={cn(
+            'w-full overflow-y-auto data-[side=right]:sm:max-w-lg',
+            open && hasStructuredEditor(open) && 'data-[side=right]:sm:max-w-2xl',
+          )}
+        >
           {open ? (
             <RuleEditor
               key={open.id}

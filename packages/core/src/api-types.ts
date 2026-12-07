@@ -540,7 +540,21 @@ export interface RuleCatalogDto {
   defaultEnabled: boolean;
   /** Default tunables, or null when the rule has none. */
   defaultOptions: Record<string, unknown> | null;
+  /** How each tunable is edited (from the rule's options schema), or null when it has none. */
+  optionEditors: Record<string, RuleOptionEditor> | null;
 }
+
+/**
+ * Editors for rule tunables: plain inputs, one value per line, JSON for structured values, and
+ * dedicated editors (collection membership expectations, P8-06).
+ */
+export type RuleOptionEditor =
+  | 'number'
+  | 'boolean'
+  | 'text'
+  | 'list'
+  | 'json'
+  | 'collection-expectations';
 
 /** A rule as one project runs it: catalogue defaults plus the project's override. */
 export interface ProjectRuleDto extends RuleCatalogDto {

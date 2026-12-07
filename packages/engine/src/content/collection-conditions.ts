@@ -1,7 +1,11 @@
-import type {
-  CollectionCondition,
-  CollectionConditionField,
-  CollectionConditionsSource,
+import {
+  CONDITION_FIELD_LABELS,
+  CONDITION_RELATION_LABELS,
+  type CollectionCondition,
+  type CollectionConditionField,
+  type CollectionConditionsSource,
+  NUMBER_CONDITION_RELATIONS,
+  TEXT_CONDITION_RELATIONS,
 } from '@qa/core';
 import type { AuditCollection, AuditProduct, AuditVariant, StoreAuditInput } from './types.js';
 
@@ -21,53 +25,15 @@ const TEXT_FIELDS: ReadonlySet<CollectionConditionField> = new Set([
   'PRODUCT_STATUS',
   'VARIANT_TITLE',
 ]);
-const TEXT_RELATIONS = new Set([
+/** The platform also words tag conditions as “tagged with”. */
+const TEXT_RELATIONS: ReadonlySet<string> = new Set([
+  ...TEXT_CONDITION_RELATIONS,
   'TAGGED_WITH',
   'NOT_TAGGED_WITH',
-  'EQUALS',
-  'NOT_EQUALS',
-  'CONTAINS',
-  'DOES_NOT_CONTAIN',
-  'STARTS_WITH',
-  'ENDS_WITH',
 ]);
-const NUMBER_RELATIONS = new Set([
-  'EQUALS',
-  'NOT_EQUALS',
-  'GREATER_THAN',
-  'LESS_THAN',
-  'IS_SET',
-  'IS_NOT_SET',
-]);
+const NUMBER_RELATIONS: ReadonlySet<string> = new Set(NUMBER_CONDITION_RELATIONS);
 /** Half a cent: prices are compared as money, not as floating-point numbers. */
 const CENT = 0.005;
-
-export const FIELD_LABEL: Record<CollectionConditionField, string> = {
-  PRODUCT_TAG: 'Product tag',
-  PRODUCT_TITLE: 'Product title',
-  PRODUCT_TYPE: 'Product type',
-  PRODUCT_VENDOR: 'Product vendor',
-  PRODUCT_STATUS: 'Product status',
-  VARIANT_TITLE: 'Variant title',
-  VARIANT_PRICE: 'Price',
-  VARIANT_COMPARE_AT_PRICE: 'Compare-at price',
-  VARIANT_INVENTORY: 'Inventory stock',
-};
-
-const RELATION_LABEL: Readonly<Record<string, string>> = {
-  TAGGED_WITH: 'is',
-  NOT_TAGGED_WITH: 'is not',
-  EQUALS: 'is equal to',
-  NOT_EQUALS: 'is not equal to',
-  CONTAINS: 'contains',
-  DOES_NOT_CONTAIN: 'does not contain',
-  STARTS_WITH: 'starts with',
-  ENDS_WITH: 'ends with',
-  GREATER_THAN: 'is greater than',
-  LESS_THAN: 'is less than',
-  IS_SET: 'is set',
-  IS_NOT_SET: 'is not set',
-};
 
 export const textKey = (value: string): string => value.trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -76,12 +42,13 @@ export function conditionText(condition: CollectionCondition, value?: string): s
   if (!condition.field || !condition.relation) {
     return `${condition.platformType} condition`;
   }
-  const relation = RELATION_LABEL[condition.relation] ?? condition.relation.toLowerCase();
+  const relation =
+    CONDITION_RELATION_LABELS[condition.relation] ?? condition.relation.toLowerCase();
   const values = value === undefined ? condition.values : [value];
   const shown = values
     .map((entry) => `“${entry}”`)
     .join(condition.matchType === 'ALL' ? ' and ' : ' or ');
-  return `${FIELD_LABEL[condition.field]} ${relation}${shown ? ` ${shown}` : ''}`;
+  return `${CONDITION_FIELD_LABELS[condition.field]} ${relation}${shown ? ` ${shown}` : ''}`;
 }
 
 /** The condition can be worked out from the synced catalogue. */
@@ -200,15 +167,22 @@ export function satisfies(
 const variantsOf = (product: AuditProduct): (AuditVariant | null)[] =>
   product.variants.length > 0 ? product.variants : [null];
 
-/** Some variant satisfies the source's conditions (all or any, as the source says). */
-function matchesConditions(source: CollectionConditionsSource, product: AuditProduct): boolean {
-  if (source.conditions.length === 0) {
+/**
+ * Some variant satisfies the conditions — all of them or any one, as `matchType` says (a product
+ * matches “price < 20 and title contains Blue” only if one variant does both).
+ */
+export function matchesConditions(
+  conditions: readonly CollectionCondition[],
+  matchType: 'ALL' | 'ANY',
+  product: AuditProduct,
+): boolean {
+  if (conditions.length === 0) {
     return false;
   }
   return variantsOf(product).some((variant) =>
-    source.matchType === 'ALL'
-      ? source.conditions.every((condition) => satisfies(condition, product, variant))
-      : source.conditions.some((condition) => satisfies(condition, product, variant)),
+    matchType === 'ALL'
+      ? conditions.every((condition) => satisfies(condition, product, variant))
+      : conditions.some((condition) => satisfies(condition, product, variant)),
   );
 }
 
@@ -326,7 +300,9 @@ export function expectedMembers(
     }
     const selected = new Set(source.includedProductIds);
     for (const product of input.products) {
-      const included = selected.has(product.externalId) || matchesConditions(source, product);
+      const included =
+        selected.has(product.externalId) ||
+        matchesConditions(source.conditions, source.matchType, product);
       if (included && !isExcluded(source, product, members)) {
         expected.add(product.externalId);
       }
@@ -394,6 +370,14 @@ function distance(a: string, b: string, limit: number): number {
 }
 
 const compact = (value: string): string => value.replace(/[^\p{L}\p{N}]+/gu, '');
+
+/** The closest of `candidates` to `wanted` (same letters and digits, or a typo or two away). */
+export function closestOf(wanted: string, candidates: readonly string[]): string | null {
+  const values = new Map(
+    candidates.map((value) => [textKey(value), { value: value.trim(), products: 0 }]),
+  );
+  return closest(wanted, values)?.value ?? null;
+}
 
 /** The closest existing value: same letters and digits, or one or two typos away. */
 function closest(

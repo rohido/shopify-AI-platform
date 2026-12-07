@@ -709,3 +709,33 @@ P3-01 re-check of D-005 against Shopify's current docs. What changed and what we
 - **Shared building blocks:** SimHash and hex distance moved to `@qa/core` (`fingerprint.ts`) for
   page text (crawler), product descriptions and image hashes; `linkedGroups` (groups of linked
   pairs) is shared by the image and product duplicate rules.
+
+### D-042 · Collection membership expectations and typed rule settings (Phase 8) · 2026-12-07
+
+- **Expectations are rule settings.** PRD §6.6 asks that manual collections be checked against
+  “configured expectations or user-defined business rules”. They are the options of one rule,
+  `content.collection.expectation_mismatch`, stored per project like every other tunable (D-025):
+  no new tables or endpoints, validated on save by the rule’s schema (shared in `@qa/core`) and
+  copied onto each audit.
+- **Shape:** per expectation, a collection handle (a pasted `/collections/<handle>` path or URL
+  also works), what to check — exactly the matching products, every matching product, or only
+  matching products — whether products must match all or any of the conditions, and 1–20
+  conditions in the store admin’s terms: product tag, title, type, vendor, status, variant title,
+  price, compare-at price, inventory, with the relations the automated-collection evaluator models
+  (P8-02, D-038). A relation a field can’t use, a missing value and a non-numeric amount are
+  rejected with the path to the field.
+- **Evaluation reuses P8-02:** a product matches when one of its variants meets all conditions (or
+  any, as set). Only active products count either way — drafts, archived and unlisted products
+  never show in collections. Missing products and members that don’t belong come as one MEDIUM
+  warning per collection, listing the expectations. An expectation for a handle that no
+  collection has (a typo, a deleted collection) is reported with the closest handle, since it
+  checks nothing. Any collection can have expectations, though manual ones are the reason.
+- **Typed settings editors.** The rule catalogue now says how each tunable is edited, read from the
+  options schema: number, on/off, text, one value per line, JSON — or a dedicated editor named in
+  the schema’s metadata (`.meta({ editor })`). Guessing from default values had a bug: an empty
+  list (`required_metafields.requirements`) was edited as one value per line, so structured
+  entries could not be saved. Expectations get a form (collection handle with suggestions from
+  the synced collections, what to check, all/any, condition rows whose relations follow the
+  field).
+- **Evidence names products unambiguously:** a product whose title another product shares is listed
+  as “title (handle)”, in this rule and in the automated-collection mismatch.

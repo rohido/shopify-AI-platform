@@ -84,6 +84,10 @@ export function isContentPage(page: AuditPage): boolean {
   return !UTILITY_TYPES.has(page.pageType);
 }
 
+/** “1 product”, “3 products”. */
+export const plural = (count: number, noun: string): string =>
+  `${count} ${noun}${count === 1 ? '' : 's'}`;
+
 export function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
   const groups = new Map<string, T[]>();
   for (const item of items) {

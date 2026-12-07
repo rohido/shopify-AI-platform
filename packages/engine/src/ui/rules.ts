@@ -1,6 +1,6 @@
 import { type Box, type EvidenceItem, evidenceList } from '@qa/core';
 import { z } from 'zod';
-import { pathOf } from '../rules/helpers.js';
+import { pathOf, plural } from '../rules/helpers.js';
 import type { Finding, Rule, RuleMeta } from '../types.js';
 import { defineRule } from '../types.js';
 import type { UiAuditInput, UiCapture } from './types.js';
@@ -82,7 +82,6 @@ function captureRule<Options = undefined>(
   });
 }
 
-const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? '' : 's'}`;
 const describe = (item: { selector: string; text: string }) =>
   item.text ? `${item.selector} “${item.text.slice(0, 40)}”` : item.selector;
 

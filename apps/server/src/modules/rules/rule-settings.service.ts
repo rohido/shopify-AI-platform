@@ -33,6 +33,7 @@ function toCatalogDto(entry: RuleCatalogEntry): RuleCatalogDto {
     confidence: entry.confidence ?? 1,
     defaultEnabled: entry.defaultEnabled,
     defaultOptions: asOptions(entry.defaultOptions),
+    optionEditors: entry.optionEditors,
   };
 }
 

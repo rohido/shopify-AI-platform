@@ -113,6 +113,25 @@ export function isPurchasable(input: StoreAuditInput, variant: AuditVariant): bo
   return levels.some((level) => (level.quantities.available ?? 0) > 0);
 }
 
+/**
+ * How evidence names products: the title, plus the handle when another product has the same
+ * title (“Demo Product 11 (demo-product-12)”), so lists stay unambiguous.
+ */
+export const productLabels = memo((input) => {
+  const counts = new Map<string, number>();
+  for (const product of input.products) {
+    const key = valueKey(product.title);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  return new Map(
+    input.products.map((product) => {
+      const title = product.title.trim() || product.handle;
+      const shared = (counts.get(valueKey(product.title)) ?? 0) > 1;
+      return [product.externalId, shared ? `${title} (${product.handle})` : title];
+    }),
+  );
+});
+
 export const excerpt = (text: string, max = 160): string =>
   text.length > max ? `${text.slice(0, max - 1)}…` : text;
 

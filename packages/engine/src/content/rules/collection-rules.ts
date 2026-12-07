@@ -1,6 +1,6 @@
 import { evidenceList } from '@qa/core';
 import { z } from 'zod';
-import { shortHash } from '../../rules/helpers.js';
+import { plural, shortHash } from '../../rules/helpers.js';
 import type { Finding } from '../../types.js';
 import { defineRule } from '../../types.js';
 import {
@@ -10,7 +10,7 @@ import {
   isAutomated,
 } from '../collection-conditions.js';
 import { collectionRule, duplicateRule, summaryRule } from '../factories.js';
-import { isBlank, isLive, isPurchasable, valueKey } from '../helpers.js';
+import { isBlank, isLive, isPurchasable, productLabels, valueKey } from '../helpers.js';
 import type { AuditCollection, AuditProduct, StoreAuditInput } from '../types.js';
 
 const collection = { category: 'COLLECTION' } as const;
@@ -273,8 +273,6 @@ export const productsUncovered = summaryRule({
 
 // ---------- automated collections, evaluated from their sources (P8-02) ----------
 
-const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? '' : 's'}`;
-
 export const collectionConditionMatchesNothing = collectionRule({
   ...collection,
   id: 'content.collection.condition_matches_nothing',
@@ -337,8 +335,8 @@ export const collectionMembershipMismatch = collectionRule({
     if (missing.length === 0 && extra.length === 0) {
       return null;
     }
-    const titles = new Map(input.products.map((product) => [product.externalId, product.title]));
-    const named = (ids: string[]) => ids.map((id) => titles.get(id) ?? id);
+    const labels = productLabels(input);
+    const named = (ids: string[]) => ids.map((id) => labels.get(id) ?? id);
     const conditions = (item.sources ?? []).flatMap((source) =>
       source.kind === 'CONDITIONS'
         ? source.conditions.map((condition) => conditionText(condition))
