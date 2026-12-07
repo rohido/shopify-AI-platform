@@ -880,3 +880,41 @@ checks.
   the shared page copy. Cached copies are now fulfilled with repeated values joined by commas (the
   same meaning in HTTP list syntax). Fixtures speak HTTP/1.1, where Chromium joins with commas
   itself, so the test puts such a copy in the cache directly.
+
+### D-047 · Cart journeys: the cart page step by step (Phase 9) · 2026-12-07
+
+- **One session, one item, a test per step.** The product the add-to-cart test managed to add is
+  added again in a fresh session, then the cart page is checked step by step: it lists the item
+  (`cart.page_line`), keeps it when opened again (`cart.persistence`), follows +1 and −1 in the
+  cart and on the page (`cart.quantity`), shows the cart's total in every state
+  (`cart.subtotal`), keeps free-shipping progress consistent (`cart.free_shipping`), explains a
+  made-up discount code (`cart.discount_invalid`) and removes the line (`cart.remove`). Each step
+  is recorded with its own screenshot and time (`inSessionSteps`). A cart lost on the way back is
+  put back so the later steps still run. Three more page loads per audit than before.
+- **The truth is `/cart.js` and the page together.** Quantities and item count from the
+  platform's cart; totals compared with its `total_price` or `items_subtotal_price` in the
+  visitor's currency (the money parsing is shared with the variant matrix, `money.ts`).
+- **Store limits are not defects.** When the cart API refuses a higher quantity (422) or the page
+  says “only N”, the quantity test is not applicable and quotes the store.
+- **Free-shipping math without knowing the setting.** The threshold is the one the message states,
+  or what's left plus the total in the first state. Every state must ask for exactly the rest, or
+  say it's reached once the total passes it. A policy line (“Free shipping over $100”) is not
+  progress. With one total and no stated threshold nothing is checked.
+- **Discount codes only where it's safe** (PRD §4.4): a random `QA-INVALID-…` code in the cart's
+  own discount field, applied with its Apply button. Enter is pressed only in a form of its own,
+  because Enter in the cart form would press “Check out”. Passing means a message that the code
+  isn't valid and an unchanged total; the code is taken off the cart afterwards. Themes without
+  a cart discount field: not applicable (codes go in at checkout). Horizon folds the field into an
+  accordion that animates open and shows its error beside the field's form (“Discount code cannot
+  be applied to your cart”), so the journey waits for the field and reads the whole discount
+  block, quoting its most specific message.
+- **The drawer is opened from the header's cart control**, drawer toggles before plain cart links.
+  A theme that opens the cart page instead: not applicable. Nothing opening, or a drawer without
+  the item: defect. Opening the drawer on add to cart is a theme setting and isn't required.
+- **Themes debounce cart changes.** After a click the journey polls `/cart.js` (up to 5 s) until
+  the change shows, then waits for the re-render before reading the page.
+- **Rules:** quantity, total, remove and persistence are HIGH defects; free-shipping math and the
+  drawer MEDIUM; an unexplained invalid code is a LOW warning.
+- **Modules:** `ux-session.ts` (sessions, safety policy), `cart-state.ts` (`/cart.js`),
+  `cart-page.ts` (this journey and its pure judges), `cart.ts` (add, drawer, checkout, empty
+  cart); `ux.ts` keeps the other journeys and the runner.

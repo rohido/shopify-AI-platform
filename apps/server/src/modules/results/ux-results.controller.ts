@@ -28,7 +28,7 @@ export class UxResultsService {
     await this.run(organizationId, testRunId);
     const rows = await this.prisma.uxTestResult.findMany({
       where: { testRunId },
-      orderBy: [{ createdAt: 'asc' }],
+      orderBy: [{ position: 'asc' }, { createdAt: 'asc' }],
     });
     return rows.map((row) => ({
       id: row.id,

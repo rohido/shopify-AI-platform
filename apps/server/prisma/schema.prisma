@@ -1060,6 +1060,8 @@ model UxTestResult {
   details       String[]
   /// The variant matrix (P9-01) on the `variant.matrix` result; null elsewhere.
   matrix        Json?
+  /// Order the tests ran in: results of one session can be stored within the same millisecond.
+  position      Int          @default(0)
   createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
 
   testRun TestRun @relation(fields: [testRunId], references: [id], onDelete: Cascade)

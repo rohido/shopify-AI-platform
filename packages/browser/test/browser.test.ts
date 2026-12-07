@@ -397,6 +397,13 @@ describe('UX Basic tests', () => {
       'search.results': 'PASSED',
       'cart.add_to_cart': 'PASSED',
       'cart.page_line': 'PASSED',
+      'cart.persistence': 'PASSED',
+      'cart.quantity': 'PASSED',
+      'cart.subtotal': 'PASSED',
+      'cart.free_shipping': 'PASSED',
+      'cart.discount_invalid': 'PASSED',
+      'cart.remove': 'PASSED',
+      'cart.drawer': 'PASSED',
       'checkout.reachable': 'PASSED',
       'variant.matrix': 'PASSED',
       'variant.price': 'PASSED',
@@ -405,8 +412,20 @@ describe('UX Basic tests', () => {
       'variant.image': 'PASSED',
       'cart.empty_state': 'PASSED',
     });
-    const add = results.find((result) => result.testId === 'cart.add_to_cart');
-    expect(add?.actual).toBe('item count 0 → 1; variants in cart: 41');
+    const by = (id: string) => results.find((result) => result.testId === id);
+    expect(by('cart.add_to_cart')?.actual).toBe('item count 0 → 1; variants in cart: 41');
+    // The cart page journey, step by step (P9-02).
+    expect(by('cart.quantity')?.actual).toBe('1 → 2 → 1 in the cart and on the page');
+    expect(by('cart.subtotal')?.actual).toBe('Shown correctly in 3 states');
+    expect(by('cart.free_shipping')).toMatchObject({
+      actual: 'Adds up in 3 states',
+      preconditions: 'One item in the cart; free shipping from about 100.00 USD',
+    });
+    expect(by('cart.discount_invalid')?.actual).toMatch(
+      /^“QA-INVALID-[0-9A-F]{6} isn’t a valid discount code”$/,
+    );
+    expect(by('cart.remove')?.actual).toBe('item count 0; 0 cart lines shown');
+    expect(by('cart.drawer')?.actual).toBe('A drawer opened listing Linen Shirt');
     // A link that redirects off the store (sign-in on the platform) isn't a broken link.
     const links = results.find((result) => result.testId === 'nav.links_resolve');
     expect(links?.actual).toMatch(/ links resolve; 1 lead off the store \(not followed\)$/);
@@ -455,6 +474,13 @@ describe('UX Basic tests', () => {
         'search.results': 'ERRORED',
         'cart.add_to_cart': 'ERRORED',
         'cart.page_line': 'SKIPPED',
+        'cart.persistence': 'SKIPPED',
+        'cart.quantity': 'SKIPPED',
+        'cart.subtotal': 'SKIPPED',
+        'cart.free_shipping': 'SKIPPED',
+        'cart.discount_invalid': 'SKIPPED',
+        'cart.remove': 'SKIPPED',
+        'cart.drawer': 'SKIPPED',
         'checkout.reachable': 'SKIPPED',
         'variant.matrix': 'ERRORED',
         'variant.price': 'ERRORED',
@@ -506,10 +532,86 @@ describe('UX Basic tests', () => {
       expect(by('nav.mobile_menu')?.status).toBe('FAILED');
       expect(by('search.results')?.status).toBe('FAILED');
       expect(by('cart.page_line')?.status).toBe('SKIPPED');
+      expect(by('cart.quantity')?.status).toBe('SKIPPED');
+      expect(by('cart.drawer')?.status).toBe('SKIPPED');
       expect(by('checkout.reachable')?.status).toBe('SKIPPED');
       expect(by('cart.empty_state')?.status).toBe('PASSED');
     } finally {
       shop.setFaults({ cart: false, mobileMenu: false, search: false });
+    }
+  });
+
+  /** Just the product page and the cart: no variant journeys. */
+  const cartOnly = () =>
+    runUxTests(
+      browser,
+      {
+        ...plan,
+        pages: [{ url: `http://${HOST}/products/linen-shirt`, pageType: 'PRODUCT' }],
+        variantProducts: [],
+      },
+      { proxyUrl: proxy.url, isAllowedHost: (host) => host === HOST, userAgent: 'QA' },
+    );
+
+  it('catches a stale total, wrong free-shipping math, a silent discount and a dead drawer', async () => {
+    shop.setFaults({
+      cartTotal: true,
+      freeShipping: true,
+      discountMessage: true,
+      cartDrawer: true,
+    });
+    try {
+      const results = await cartOnly();
+      const by = (id: string) => results.find((result) => result.testId === id);
+      expect(by('cart.quantity')?.status).toBe('PASSED');
+      expect(by('cart.subtotal')).toMatchObject({
+        status: 'FAILED',
+        details: ['after +1: the cart totals 96.00 USD, the page shows “$48.00 USD”'],
+      });
+      expect(by('cart.free_shipping')).toMatchObject({
+        status: 'FAILED',
+        details: [
+          'after +1: at 96.00 USD it asks for 52.00 USD more; 4.00 USD would reach the 100.00 USD threshold',
+        ],
+      });
+      expect(by('cart.discount_invalid')).toMatchObject({
+        status: 'FAILED',
+        failureReason: 'Shoppers aren’t told their code didn’t work',
+      });
+      expect(by('cart.drawer')).toMatchObject({ status: 'FAILED', actual: 'Nothing opened' });
+      expect(by('cart.remove')?.status).toBe('PASSED');
+    } finally {
+      shop.setFaults({
+        cartTotal: false,
+        freeShipping: false,
+        discountMessage: false,
+        cartDrawer: false,
+      });
+    }
+  });
+
+  it('catches dead quantity buttons, a dead remove button and a cart lost on the way back', async () => {
+    shop.setFaults({ cartQuantity: true, cartRemove: true, cartPersistence: true });
+    try {
+      const results = await cartOnly();
+      const by = (id: string) => results.find((result) => result.testId === id);
+      expect(by('cart.page_line')?.status).toBe('PASSED');
+      expect(by('cart.persistence')).toMatchObject({
+        status: 'FAILED',
+        actual: 'item count 1 → 0; 0 cart lines shown',
+      });
+      expect(by('cart.quantity')).toMatchObject({
+        status: 'FAILED',
+        details: ['After the “+” button: the cart has 1, the page shows 1 (expected 2)'],
+      });
+      expect(by('cart.remove')).toMatchObject({
+        status: 'FAILED',
+        failureReason: 'Removing doesn’t take the item out of the cart',
+      });
+      // Every cart the tests created was emptied again.
+      expect([...shop.carts.values()].every((items) => items.length === 0)).toBe(true);
+    } finally {
+      shop.setFaults({ cartQuantity: false, cartRemove: false, cartPersistence: false });
     }
   });
 });

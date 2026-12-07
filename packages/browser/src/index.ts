@@ -5,6 +5,7 @@ export * from './egress-proxy.js';
 export * from './host-gate.js';
 export * from './images.js';
 export * from './lighthouse.js';
+export * from './money.js';
 export * from './probe.js';
 export * from './session.js';
 export * from './stabilize.js';

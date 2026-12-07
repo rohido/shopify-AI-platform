@@ -74,6 +74,31 @@ describe('UX rules', () => {
     });
   });
 
+  it('report each way the cart page goes wrong, and only what was checked (P9-02)', () => {
+    const data = {
+      now: '2026-12-07T10:00:00Z',
+      results: [
+        result('cart.quantity', 'FAILED', { actual: '1 step went wrong' }),
+        result('cart.subtotal', 'FAILED', { actual: 'Wrong in 1 of 3 states' }),
+        result('cart.persistence', 'PASSED'),
+        result('cart.remove', 'PASSED'),
+        result('cart.free_shipping', 'SKIPPED'),
+        result('cart.discount_invalid', 'FAILED', { actual: 'No message' }),
+        result('cart.drawer', 'SKIPPED'),
+      ],
+    };
+    const outcome = runRules(UX_RULES, data);
+    expect(outcome.findings.map((f) => [f.rule.id, f.severity, f.finding.detail]).sort()).toEqual([
+      ['ux.cart.discount_invalid', 'LOW', 'No message'],
+      ['ux.cart.quantity', 'HIGH', '1 step went wrong'],
+      ['ux.cart.subtotal', 'HIGH', 'Wrong in 1 of 3 states'],
+    ]);
+    const status = (id: string) => outcome.executions.find((e) => e.rule.id === id)?.status;
+    expect(status('ux.cart.remove')).toBe('EXECUTED');
+    expect(status('ux.cart.free_shipping')).toBe('NOT_APPLICABLE');
+    expect(status('ux.cart.drawer')).toBe('NOT_APPLICABLE');
+  });
+
   it('report each way a product page fails to follow the picked variant (P9-01)', () => {
     const data = {
       now: '2026-12-07T10:00:00Z',

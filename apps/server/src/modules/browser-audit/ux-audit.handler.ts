@@ -87,8 +87,8 @@ export class UxAuditHandler implements QueueHandler {
         },
       );
       const persisted: UxResult[] = [];
-      for (const result of results) {
-        persisted.push(await this.persist(testRunId, session.projectId, result));
+      for (const [position, result] of results.entries()) {
+        persisted.push(await this.persist(testRunId, session.projectId, result, position));
       }
       const input: UxAuditInput = { results: persisted, now: new Date().toISOString() };
       return this.audit.execute({
@@ -114,8 +114,10 @@ export class UxAuditHandler implements QueueHandler {
     testRunId: string,
     projectId: string,
     result: UxTestResult,
+    position: number,
   ): Promise<UxResult> {
     const data = {
+      position,
       name: result.name,
       status: result.status,
       preconditions: result.preconditions,
@@ -147,7 +149,7 @@ export class UxAuditHandler implements QueueHandler {
       });
       hasScreenshot = true;
     }
-    const { matrix: _matrix, ...fields } = data;
+    const { matrix: _matrix, position: _position, ...fields } = data;
     return {
       id: row.id,
       testRunId,

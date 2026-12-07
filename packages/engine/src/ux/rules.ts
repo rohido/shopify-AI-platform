@@ -134,6 +134,88 @@ export const cartLine = uxTestRule({
   recommendation: 'Fix the cart template.',
 });
 
+// ---------- the cart page (P9-02) ----------
+
+export const cartPersistence = uxTestRule({
+  testId: 'cart.persistence',
+  id: 'ux.cart.persistence',
+  severity: 'HIGH',
+  findingType: 'DEFECT',
+  title: 'Cart is lost when shoppers come back to it',
+  description:
+    'The cart held an item, but opening the cart page again showed it empty (checked with the cart API). Shoppers who look around before buying lose their cart.',
+  recommendation:
+    'Look for scripts or apps that clear or replace the cart, and check the cart cookie on the store’s domains.',
+});
+
+export const cartQuantity = uxTestRule({
+  testId: 'cart.quantity',
+  id: 'ux.cart.quantity',
+  severity: 'HIGH',
+  findingType: 'DEFECT',
+  title: 'Changing the quantity doesn’t update the cart',
+  description:
+    'Raising or lowering the quantity on the cart page didn’t change the cart, or the page shows another quantity than the cart holds.',
+  recommendation: 'Fix the cart’s quantity buttons or field (the theme’s cart script).',
+});
+
+export const cartSubtotal = uxTestRule({
+  testId: 'cart.subtotal',
+  id: 'ux.cart.subtotal',
+  severity: 'HIGH',
+  findingType: 'DEFECT',
+  title: 'Cart page shows the wrong total',
+  description:
+    'The total on the cart page doesn’t match the cart (compared in the visitor’s currency), usually because it isn’t updated after a change. Shoppers meet another amount at checkout.',
+  recommendation:
+    'Make the cart page re-render its totals from the cart after every change; check apps that rewrite prices.',
+});
+
+export const cartFreeShipping = uxTestRule({
+  testId: 'cart.free_shipping',
+  id: 'ux.cart.free_shipping',
+  severity: 'MEDIUM',
+  findingType: 'DEFECT',
+  title: 'Free-shipping progress doesn’t add up',
+  description:
+    'The “spend X more for free shipping” message doesn’t follow the cart total: what’s left plus the total doesn’t stay at the threshold, or it promises free shipping too early.',
+  recommendation:
+    'Compute the progress from the cart total after every change (and in the visitor’s currency).',
+});
+
+export const cartDiscountInvalid = uxTestRule({
+  testId: 'cart.discount_invalid',
+  id: 'ux.cart.discount_invalid',
+  severity: 'LOW',
+  findingType: 'WARNING',
+  title: 'Invalid discount codes get no message',
+  description:
+    'A made-up code entered in the cart’s discount field got no message, so shoppers can’t tell whether their code worked.',
+  recommendation: 'Show a clear message when a code can’t be applied.',
+});
+
+export const cartRemove = uxTestRule({
+  testId: 'cart.remove',
+  id: 'ux.cart.remove',
+  severity: 'HIGH',
+  findingType: 'DEFECT',
+  title: 'Removing an item from the cart doesn’t work',
+  description:
+    'Clicking remove left the item in the cart, or the page still listed it after it was gone.',
+  recommendation: 'Fix the cart line’s remove control (the theme’s cart script).',
+});
+
+export const cartDrawer = uxTestRule({
+  testId: 'cart.drawer',
+  id: 'ux.cart.drawer',
+  severity: 'MEDIUM',
+  findingType: 'DEFECT',
+  title: 'Cart drawer doesn’t open or show the cart',
+  description:
+    'The cart button in the header opened neither a drawer nor the cart page, or the drawer didn’t list what’s in the cart.',
+  recommendation: 'Fix the header’s cart button and the cart drawer’s contents.',
+});
+
 export const checkoutReachable = uxTestRule({
   testId: 'checkout.reachable',
   id: 'ux.checkout.reachable',

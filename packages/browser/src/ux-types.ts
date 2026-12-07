@@ -1,0 +1,72 @@
+import type { AssetCache } from './asset-cache.js';
+import type { HostGate } from './host-gate.js';
+import type { ViewportSpec } from './session.js';
+import type { VariantMatrix, VariantProductPlan } from './variants.js';
+
+/** PRD §4.7 result of one UX test: the business outcome, not "the click didn't throw". */
+export interface UxTestResult {
+  testId: UxTestId;
+  name: string;
+  viewport: string;
+  status: 'PASSED' | 'FAILED' | 'SKIPPED' | 'ERRORED';
+  preconditions: string;
+  pageUrl: string | null;
+  target: string | null;
+  action: string;
+  expected: string;
+  actual: string;
+  failureReason: string | null;
+  durationMs: number;
+  /** Viewport screenshot (PNG) at the end of the test. */
+  screenshot: Buffer | null;
+  /** Up to 20 supporting lines (broken links, console messages, failed requests). */
+  details: string[];
+  /** The variant matrix behind the `variant.*` tests (P9-01), on `variant.matrix` only. */
+  matrix?: VariantMatrix | null;
+}
+
+export type UxTestId =
+  | 'page.console_errors'
+  | 'page.failed_requests'
+  | 'nav.links_resolve'
+  | 'nav.mobile_menu'
+  | 'search.results'
+  | 'cart.add_to_cart'
+  | 'cart.page_line'
+  | 'cart.persistence'
+  | 'cart.subtotal'
+  | 'cart.quantity'
+  | 'cart.free_shipping'
+  | 'cart.discount_invalid'
+  | 'cart.remove'
+  | 'cart.drawer'
+  | 'cart.empty_state'
+  | 'checkout.reachable'
+  | 'variant.matrix'
+  | 'variant.price'
+  | 'variant.availability'
+  | 'variant.url'
+  | 'variant.image';
+
+export interface UxPlan {
+  origin: string;
+  /** Sampled templates; the first product page is used for cart tests. */
+  pages: { url: string; pageType: string }[];
+  searchTerm: string;
+  desktop: ViewportSpec;
+  mobile: ViewportSpec;
+  /** Products whose variants are picked one by one (P9-01), with admin truth when connected. */
+  variantProducts?: VariantProductPlan[];
+}
+
+export interface UxRunOptions {
+  /** The sessions' egress proxy (see `SessionOptions.proxyUrl`). */
+  proxyUrl: string;
+  isAllowedHost: (host: string) => boolean;
+  userAgent: string;
+  cookies?: { name: string; value: string; url: string }[];
+  /** Shared per-host politeness (see `HostGate`). */
+  gate?: HostGate;
+  /** Shared static-file cache (see `AssetCache`). */
+  assetCache?: AssetCache;
+}

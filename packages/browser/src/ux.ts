@@ -1,103 +1,21 @@
-import type { Browser, Page } from 'playwright-core';
-import type { AssetCache } from './asset-cache.js';
+import type { Browser } from 'playwright-core';
 import { gotoUnblocked, StoreBlockedError } from './blocked.js';
-import type { HostGate } from './host-gate.js';
-import { openSession, type PageSession, type SessionLog, type ViewportSpec } from './session.js';
-import { dismissOverlays, stabilize, waitForQuietNetwork } from './stabilize.js';
+import { cartJourneys, emptyCart } from './cart.js';
+import type { SessionLog } from './session.js';
+import { dismissOverlays, stabilize } from './stabilize.js';
+import { type Ctx, DETAILS, inSession, open, skipped } from './ux-session.js';
+import type { UxPlan, UxRunOptions, UxTestId, UxTestResult } from './ux-types.js';
 import {
   checkProductVariants,
   MAX_VARIANT_PRODUCTS,
   type VariantCheck,
   type VariantMatrix,
-  type VariantProductPlan,
   type VariantRow,
 } from './variants.js';
 
-/** PRD §4.7 result of one UX test: the business outcome, not "the click didn't throw". */
-export interface UxTestResult {
-  testId: UxTestId;
-  name: string;
-  viewport: string;
-  status: 'PASSED' | 'FAILED' | 'SKIPPED' | 'ERRORED';
-  preconditions: string;
-  pageUrl: string | null;
-  target: string | null;
-  action: string;
-  expected: string;
-  actual: string;
-  failureReason: string | null;
-  durationMs: number;
-  /** Viewport screenshot (PNG) at the end of the test. */
-  screenshot: Buffer | null;
-  /** Up to 20 supporting lines (broken links, console messages, failed requests). */
-  details: string[];
-  /** The variant matrix behind the `variant.*` tests (P9-01), on `variant.matrix` only. */
-  matrix?: VariantMatrix | null;
-}
+export { isForbiddenUx } from './ux-session.js';
+export type { UxPlan, UxRunOptions, UxTestId, UxTestResult } from './ux-types.js';
 
-export type UxTestId =
-  | 'page.console_errors'
-  | 'page.failed_requests'
-  | 'nav.links_resolve'
-  | 'nav.mobile_menu'
-  | 'search.results'
-  | 'cart.add_to_cart'
-  | 'cart.page_line'
-  | 'cart.empty_state'
-  | 'checkout.reachable'
-  | 'variant.matrix'
-  | 'variant.price'
-  | 'variant.availability'
-  | 'variant.url'
-  | 'variant.image';
-
-export interface UxPlan {
-  origin: string;
-  /** Sampled templates; the first product page is used for cart tests. */
-  pages: { url: string; pageType: string }[];
-  searchTerm: string;
-  desktop: ViewportSpec;
-  mobile: ViewportSpec;
-  /** Products whose variants are picked one by one (P9-01), with admin truth when connected. */
-  variantProducts?: VariantProductPlan[];
-}
-
-export interface UxRunOptions {
-  /** The sessions' egress proxy (see `SessionOptions.proxyUrl`). */
-  proxyUrl: string;
-  isAllowedHost: (host: string) => boolean;
-  userAgent: string;
-  cookies?: { name: string; value: string; url: string }[];
-  /** Shared per-host politeness (see `HostGate`). */
-  gate?: HostGate;
-  /** Shared static-file cache (see `AssetCache`). */
-  assetCache?: AssetCache;
-}
-
-const DETAILS = 20;
-const CHECKOUT = /\/checkouts?(\/|$|\?)|checkout\.shopify\.com|\/cart\/checkout/i;
-/**
- * What journeys may POST to: cart endpoints, and the Storefront API that themes and the platform's
- * own components read from on every page (menus, recommendations). Every other POST (contact,
- * account, newsletter forms) is refused.
- */
-const ALLOWED_POSTS =
-  /^\/(?:cart\/(?:add|change|clear|update)(?:\.js)?|cart|api\/(?:unstable|\d{4}-\d{2})\/graphql\.json)$/i;
-const PAYMENT_HOSTS = /(^|\.)(shop\.app|pay\.shopify\.com|checkout\.shopify\.com)$/i;
-
-/**
- * P5-07 safety: no data-bearing form submissions, no checkout or payment beyond the first
- * redirect, only cart endpoints may receive POSTs.
- */
-export function isForbiddenUx(url: URL, method: string): boolean {
-  if (PAYMENT_HOSTS.test(url.hostname) || CHECKOUT.test(url.pathname)) {
-    return true;
-  }
-  return method === 'POST' && !ALLOWED_POSTS.test(url.pathname.replace(/\/+$/, ''));
-}
-
-const ADD_FORM = 'form[action*="/cart/add"]';
-const ADD_BUTTON = `${ADD_FORM} [type="submit"], ${ADD_FORM} button[name="add"], button[name="add"]`;
 const MENU_TOGGLES = [
   'header summary[aria-label*="menu" i]',
   'header button[aria-label*="menu" i]',
@@ -106,106 +24,6 @@ const MENU_TOGGLES = [
   'header [class*="hamburger" i]',
   'button[aria-label*="menu" i]',
 ];
-const CART_LINES = '[name^="updates"], .cart-item, [data-cart-item], cart-items tr, .cart__item';
-const CHECKOUT_BUTTONS = 'button[name="checkout"], input[name="checkout"], a[href*="/checkout"]';
-
-interface Ctx {
-  browser: Browser;
-  plan: UxPlan;
-  options: UxRunOptions;
-}
-
-type Outcome = Omit<UxTestResult, 'testId' | 'name' | 'viewport' | 'durationMs' | 'screenshot'>;
-
-async function inSession(
-  ctx: Ctx,
-  viewport: ViewportSpec,
-  testId: UxTestId,
-  name: string,
-  body: (session: PageSession) => Promise<Outcome>,
-): Promise<UxTestResult> {
-  const started = performance.now();
-  const session = await openSession(ctx.browser, {
-    viewport,
-    proxyUrl: ctx.options.proxyUrl,
-    isAllowedHost: ctx.options.isAllowedHost,
-    isForbidden: isForbiddenUx,
-    userAgent: ctx.options.userAgent,
-    ...(ctx.options.cookies ? { cookies: ctx.options.cookies } : {}),
-    ...(ctx.options.gate ? { gate: ctx.options.gate } : {}),
-    ...(ctx.options.assetCache ? { assetCache: ctx.options.assetCache } : {}),
-  });
-  session.page.setDefaultTimeout(20_000);
-  let outcome: Outcome;
-  try {
-    outcome = await body(session);
-  } catch (error) {
-    // Blocked by the store's rate limiting or bot protection: nothing was judged.
-    const blocked = error instanceof StoreBlockedError;
-    outcome = {
-      status: 'ERRORED',
-      preconditions: '',
-      pageUrl: session.page.url() || null,
-      target: null,
-      action: '',
-      expected: '',
-      actual: blocked ? 'Blocked by the store' : 'The test could not finish',
-      failureReason:
-        error instanceof Error ? (error.message.split('\n')[0] ?? 'Error').slice(0, 300) : 'Error',
-      details: [],
-    };
-  }
-  const screenshot = await session.page
-    .screenshot({ type: 'png', animations: 'disabled', caret: 'hide' })
-    .catch(() => null);
-  await clearCart(session, ctx.plan.origin).catch(() => undefined);
-  await session.close().catch(() => undefined);
-  return {
-    testId,
-    name,
-    viewport: viewport.name,
-    durationMs: Math.round(performance.now() - started),
-    screenshot,
-    ...outcome,
-    details: outcome.details.slice(0, DETAILS),
-  };
-}
-
-/**
- * Leaves nothing behind on the store: a context that got a cart empties it, from the page (like
- * the theme would), whatever page the journey ended on.
- */
-async function clearCart(session: PageSession, origin: string): Promise<void> {
-  const cookies = await session.context.cookies(origin);
-  if (!cookies.some((cookie) => cookie.name === 'cart')) {
-    return;
-  }
-  if (new URL(session.page.url()).origin !== origin) {
-    await session.page.goto(`${origin}/cart.js`, { waitUntil: 'commit' });
-  }
-  await session.page.evaluate(async () => {
-    await fetch('/cart/clear.js', { method: 'POST' });
-  });
-}
-
-/** Loads a page like a shopper; throws `StoreBlockedError` when the store blocks it. */
-async function open(ctx: Ctx, page: Page, url: string): Promise<void> {
-  await gotoUnblocked(page, url, ctx.options.gate);
-  await dismissOverlays(page);
-  await waitForQuietNetwork(page, 300, 3_000);
-}
-
-const skipped = (preconditions: string, reason: string): Outcome => ({
-  status: 'SKIPPED',
-  preconditions,
-  pageUrl: null,
-  target: null,
-  action: 'Not run',
-  expected: '',
-  actual: reason,
-  failureReason: null,
-  details: [],
-});
 
 /** Visits the sampled templates once and judges console errors and failed requests from it. */
 async function pageHealth(ctx: Ctx): Promise<UxTestResult[]> {
@@ -458,209 +276,6 @@ async function searchResults(ctx: Ctx): Promise<UxTestResult> {
   );
 }
 
-/** Add to cart, cart page line, checkout — one shopping journey; then the empty-cart state. */
-/** How many product pages the cart journey tries before giving up on finding one in stock. */
-const MAX_CART_CANDIDATES = 4;
-
-/** The add button is there and usable (sold-out pages disable it or say so). */
-async function canAdd(page: Page): Promise<boolean> {
-  const button = page.locator(ADD_BUTTON).first();
-  if (!(await button.count()) || !(await button.isEnabled().catch(() => false))) {
-    return false;
-  }
-  const text = (await button.textContent().catch(() => '')) ?? '';
-  return !/sold out|unavailable|out of stock/i.test(text);
-}
-
-async function cartJourney(ctx: Ctx): Promise<UxTestResult[]> {
-  // Sampled product pages first, then the variant products (picked for having several variants).
-  const candidates = [
-    ...new Set([
-      ...ctx.plan.pages.filter((page) => page.pageType === 'PRODUCT').map((page) => page.url),
-      ...(ctx.plan.variantProducts ?? []).map((plan) => plan.url),
-    ]),
-  ].slice(0, MAX_CART_CANDIDATES);
-  const firstCandidate = candidates[0];
-  if (!firstCandidate) {
-    const reason = skipped('A product page', 'No product page was sampled');
-    return (['cart.add_to_cart', 'cart.page_line', 'checkout.reachable'] as const).map(
-      (testId) => ({
-        testId,
-        name: testId,
-        viewport: ctx.plan.desktop.name,
-        durationMs: 0,
-        screenshot: null,
-        ...reason,
-      }),
-    );
-  }
-  let variantId: number | null = null;
-  let productPath = '';
-  const product = { url: firstCandidate };
-  const add = await inSession(
-    ctx,
-    ctx.plan.desktop,
-    'cart.add_to_cart',
-    'Add to cart puts the item in the cart',
-    async ({ page }) => {
-      // A sold-out product can't be added: try the next sampled one.
-      let found = false;
-      for (const url of candidates) {
-        await open(ctx, page, url);
-        if ((await page.locator(ADD_FORM).count()) > 0 && (await canAdd(page))) {
-          product.url = url;
-          found = true;
-          break;
-        }
-      }
-      productPath = new URL(page.url()).pathname;
-      const form = page.locator(ADD_FORM).first();
-      if (!found) {
-        return {
-          ...skipped(
-            'A product page with an add-to-cart button for a variant in stock',
-            `None of ${candidates.length} sampled product pages could be added to the cart (sold out or no add-to-cart form)`,
-          ),
-          pageUrl: firstCandidate,
-        };
-      }
-      variantId =
-        Number(
-          await form
-            .locator('[name="id"]')
-            .first()
-            .inputValue()
-            .catch(() => 'NaN'),
-        ) || null;
-      const before = await page.evaluate(
-        async () => (await (await fetch('/cart.js')).json()) as { item_count: number },
-      );
-      await page.locator(ADD_BUTTON).first().click();
-      // The theme may navigate (cart page) or update a drawer; either way the cart is the truth.
-      // Real stores can take seconds to answer the add request the click started.
-      await page.waitForLoadState('load').catch(() => undefined);
-      await waitForQuietNetwork(page, 400, 10_000);
-      const cart = await page.evaluate(
-        async () =>
-          (await (await fetch('/cart.js')).json()) as {
-            item_count: number;
-            items: { variant_id: number }[];
-          },
-      );
-      const added =
-        cart.item_count === before.item_count + 1 &&
-        (variantId === null || cart.items.some((item) => item.variant_id === variantId));
-      return {
-        status: added ? 'PASSED' : 'FAILED',
-        preconditions: `Product page ${productPath}, empty cart`,
-        pageUrl: product.url,
-        target: ADD_BUTTON.split(', ')[0] ?? ADD_BUTTON,
-        action: 'Click “Add to cart” for the selected variant',
-        expected: `/cart.js item count rises by 1${variantId ? ` with variant ${variantId}` : ''}`,
-        actual: `item count ${before.item_count} → ${cart.item_count}; variants in cart: ${cart.items.map((i) => i.variant_id).join(', ') || 'none'}`,
-        failureReason: added ? null : 'The button responded but the cart did not change',
-        details: [],
-      };
-    },
-  );
-  const line = await inSession(
-    ctx,
-    ctx.plan.desktop,
-    'cart.page_line',
-    'Cart page shows the added item',
-    async ({ page }) => {
-      if (add.status !== 'PASSED' || variantId === null) {
-        return skipped('A successful add to cart', 'Add to cart did not pass');
-      }
-      await open(ctx, page, product.url);
-      await page.evaluate(
-        (id) =>
-          fetch('/cart/add.js', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ id, quantity: 1 }),
-          }).then(() => undefined),
-        variantId,
-      );
-      await open(ctx, page, `${ctx.plan.origin}/cart`);
-      const lines = await page.locator(CART_LINES).count();
-      const linksToProduct = await page.locator(`main a[href*="${productPath}"]`).count();
-      const shown = lines > 0 || linksToProduct > 0;
-      return {
-        status: shown ? 'PASSED' : 'FAILED',
-        preconditions: 'One item in the cart',
-        pageUrl: `${ctx.plan.origin}/cart`,
-        target: CART_LINES,
-        action: 'Open the cart page',
-        expected: 'The cart lists the item',
-        actual: `${lines} cart lines, ${linksToProduct} links to the product`,
-        failureReason: shown ? null : 'The cart page does not show the item that is in the cart',
-        details: [],
-      };
-    },
-  );
-  const checkout = await inSession(
-    ctx,
-    ctx.plan.desktop,
-    'checkout.reachable',
-    'Checkout button reaches checkout',
-    async (session) => {
-      const { page } = session;
-      if (add.status !== 'PASSED' || variantId === null) {
-        return skipped('A successful add to cart', 'Add to cart did not pass');
-      }
-      await open(ctx, page, product.url);
-      await page.evaluate(
-        (id) =>
-          fetch('/cart/add.js', {
-            method: 'POST',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ id, quantity: 1 }),
-          }).then(() => undefined),
-        variantId,
-      );
-      await open(ctx, page, `${ctx.plan.origin}/cart`);
-      const button = page.locator(CHECKOUT_BUTTONS).first();
-      if (!(await button.isVisible().catch(() => false))) {
-        return {
-          status: 'FAILED',
-          preconditions: 'One item in the cart',
-          pageUrl: `${ctx.plan.origin}/cart`,
-          target: CHECKOUT_BUTTONS,
-          action: 'Look for the checkout button',
-          expected: 'A visible checkout button',
-          actual: 'No checkout button found',
-          failureReason: 'Shoppers cannot start checkout from the cart',
-          details: [],
-        };
-      }
-      await button.click({ noWaitAfter: true }).catch(() => undefined);
-      const deadline = Date.now() + 10_000;
-      let reached: string | undefined;
-      while (Date.now() < deadline && !reached) {
-        reached = session.log.blockedRequests.find(
-          (r) => r.reason === 'FORBIDDEN' && CHECKOUT.test(r.url),
-        )?.url;
-        await page.waitForTimeout(200);
-      }
-      // Back to the cart for the evidence screenshot (the checkout itself was never loaded).
-      await open(ctx, page, `${ctx.plan.origin}/cart`).catch(() => undefined);
-      return {
-        status: reached ? 'PASSED' : 'FAILED',
-        preconditions: 'One item in the cart',
-        pageUrl: `${ctx.plan.origin}/cart`,
-        target: CHECKOUT_BUTTONS,
-        action: 'Click checkout (the test stops at the checkout redirect — no order is placed)',
-        expected: 'The browser heads to the checkout',
-        actual: reached ? `Stopped at ${reached}` : 'No checkout navigation within 10 s',
-        failureReason: reached ? null : 'The checkout button does not lead to checkout',
-        details: [],
-      };
-    },
-  );
-  return [add, line, checkout];
-}
-
 const variantName = (row: VariantRow) => `${row.variant} (variant ${row.variantId})`;
 
 /** What went wrong for one variant in one respect, for the test's detail lines. */
@@ -816,39 +431,6 @@ async function variantJourneys(ctx: Ctx): Promise<UxTestResult[]> {
   ];
 }
 
-async function emptyCart(ctx: Ctx): Promise<UxTestResult> {
-  return inSession(
-    ctx,
-    ctx.plan.desktop,
-    'cart.empty_state',
-    'Empty cart explains itself',
-    async ({ page }) => {
-      await open(ctx, page, `${ctx.plan.origin}/cart`);
-      const lines = await page.locator(CART_LINES).count();
-      const text = (await page.locator('main, [role="main"], body').first().textContent()) ?? '';
-      const explained = lines === 0 && /empty|no items|nothing in your cart/i.test(text);
-      return {
-        status: explained ? 'PASSED' : 'FAILED',
-        preconditions: 'A new visitor with an empty cart',
-        pageUrl: `${ctx.plan.origin}/cart`,
-        target: 'main',
-        action: 'Open the cart page',
-        expected: 'An empty-cart message and no line items',
-        actual:
-          lines > 0
-            ? `${lines} line items shown`
-            : explained
-              ? 'Empty-cart message shown'
-              : 'No empty-cart message',
-        failureReason: explained
-          ? null
-          : 'Visitors with an empty cart get no explanation or next step',
-        details: [],
-      };
-    },
-  );
-}
-
 /**
  * UX Basic (P5-06): the core shopping interactions, each verified by its business outcome, in
  * isolated contexts, one at a time per store (P5-07 politeness and safety).
@@ -864,7 +446,7 @@ export async function runUxTests(
     await linksResolve(ctx),
     await mobileMenu(ctx),
     await searchResults(ctx),
-    ...(await cartJourney(ctx)),
+    ...(await cartJourneys(ctx)),
     ...(await variantJourneys(ctx)),
     await emptyCart(ctx),
   ];

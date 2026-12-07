@@ -1,4 +1,5 @@
 import type { Page } from 'playwright-core';
+import { currencyDecimals, showsAmount } from './money.js';
 import { waitForQuietNetwork } from './stabilize.js';
 
 /**
@@ -116,37 +117,6 @@ export function parseProductJson(value: unknown): StorefrontProduct | null {
   return variants.length > 0
     ? { title: typeof value.title === 'string' ? value.title : '', options, variants }
     : null;
-}
-
-/** Amounts in a price text, read with the currency's decimals (“$1,299.00”, “1.299,00 €”, “₹1,29,999”). */
-export function amountsIn(text: string, decimals = 2): number[] {
-  return [...text.matchAll(/\d[\d.,  ' ]*\d|\d/g)].flatMap((match) => {
-    const raw = match[0].replace(/[  ' ]/g, '');
-    const lastDot = raw.lastIndexOf('.');
-    const lastComma = raw.lastIndexOf(',');
-    const last = Math.max(lastDot, lastComma);
-    const fraction = last >= 0 ? raw.length - last - 1 : 0;
-    // The last separator is the decimal one when the currency has decimals and it's followed by them.
-    const decimal = last >= 0 && decimals > 0 && fraction === decimals;
-    const whole = (decimal ? raw.slice(0, last) : raw).replace(/[.,]/g, '');
-    const value = Number(decimal ? `${whole}.${raw.slice(last + 1)}` : whole);
-    return Number.isFinite(value) ? [value] : [];
-  });
-}
-
-/** Minor-unit digits of a currency (2 for USD, 0 for JPY, 3 for KWD). */
-export function currencyDecimals(currency: string | null): number {
-  if (!currency) {
-    return 2;
-  }
-  try {
-    return (
-      new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions()
-        .maximumFractionDigits ?? 2
-    );
-  } catch {
-    return 2;
-  }
 }
 
 const fileBase = (url: string): string =>
@@ -374,11 +344,6 @@ async function readShown(page: Page): Promise<ShownState> {
 
 const money = (cents: number, decimals: number) => (cents / 100).toFixed(decimals);
 
-const priceShown = (prices: readonly string[], cents: number, decimals: number): boolean =>
-  prices.some((text) =>
-    amountsIn(text, decimals).some((amount) => Math.abs(amount - cents / 100) < 0.005),
-  );
-
 export interface VariantRunOptions {
   /** Opens a page like a shopper (the UX runner's blocked-aware navigation). */
   open: (page: Page, url: string) => Promise<void>;
@@ -470,7 +435,7 @@ export async function checkProductVariants(
         image: shown.image,
       },
       checks: {
-        price: priceShown(shown.prices, variant.price, decimals) ? 'PASS' : 'FAIL',
+        price: showsAmount(shown.prices, variant.price, decimals) ? 'PASS' : 'FAIL',
         // The variant selected on load needs no link update; its link is the deep-link check.
         url: onLoad
           ? 'NA'
@@ -503,7 +468,7 @@ export async function checkProductVariants(
       variantId: linked.id,
       variant: linked.title,
       preselected: formId === String(linked.id),
-      price: priceShown(shown.prices, linked.price, decimals) ? 'PASS' : 'FAIL',
+      price: showsAmount(shown.prices, linked.price, decimals) ? 'PASS' : 'FAIL',
     };
   }
   return { rows, deepLink, skipped: null };

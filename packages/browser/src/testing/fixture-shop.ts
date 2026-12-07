@@ -47,6 +47,8 @@ const ROUTES = {
   cartJs: '/cart.js',
   cartAdd: '/cart/add.js',
   cartClear: '/cart/clear.js',
+  cartChange: '/cart/change.js',
+  cartUpdate: '/cart/update.js',
   checkouts: '/checkouts/',
   checkout: (token: string) => `/checkouts/cn/${token}`,
   robots: '/robots.txt',
@@ -94,12 +96,33 @@ const SNEAKER = {
   ],
 } as const;
 
+/** Prices in minor units (cents) per variant, as the platform's cart reports them. */
+const VARIANT_PRICES = new Map<number, number>([
+  ...PRODUCTS.flatMap((product) =>
+    product.variants.map((id) => [id, Math.round(Number(product.price) * 100)] as const),
+  ),
+  ...SNEAKER.variants.map(
+    (variant) => [variant.id, Math.round(Number(variant.price) * 100)] as const,
+  ),
+]);
+/** Orders from this total (cents) ship free; the cart page shows the progress. */
+const FREE_SHIPPING_CENTS = 10_000;
+const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+
 const CSS = `
 *{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#1a1a1a}
 header{display:flex;align-items:center;justify-content:space-between;padding:16px 24px;border-bottom:1px solid #eee}
 header .logo{font-weight:700;font-size:20px;color:inherit;text-decoration:none}
 .desktop-nav a{margin-left:20px;color:inherit;text-decoration:none;padding:10px 4px;display:inline-block}
 .menu-toggle{display:none;min-width:44px;min-height:44px;border:1px solid #ccc;background:#fff;border-radius:6px}
+.cart-toggle{min-width:44px;min-height:44px;padding:8px 14px;border:1px solid #ccc;background:#fff;border-radius:6px;font-size:16px}
+.cart-drawer{margin:0 0 0 auto;width:min(420px,100vw);height:100vh;max-height:none;border:0;padding:24px;box-shadow:-2px 0 12px #0003}
+.cart-drawer li{padding:8px 0}.cart-drawer__close{min-height:44px;padding:8px 16px;font-size:16px}
+.cart-items{border-collapse:collapse;width:100%}.cart-items td{padding:8px;border-bottom:1px solid #eee}
+.quantity{display:inline-flex;align-items:center;gap:4px}.qty-btn{min-width:44px;min-height:44px;font-size:18px;background:#fff;border:1px solid #ccc;border-radius:6px}
+.qty-input{width:64px;min-height:44px;font-size:16px;text-align:center}.cart-item__remove{min-height:44px;padding:8px 12px;font-size:16px;background:none;border:0;text-decoration:underline;cursor:pointer}
+.cart-discount summary{display:block;min-height:44px;padding:10px 0;cursor:pointer}.cart-discount input{min-height:44px;font-size:16px;padding:8px}
+.cart-discount__error{color:#b91c1c}
 .drawer{position:fixed;top:0;left:0;bottom:0;width:280px;background:#fff;box-shadow:2px 0 12px #0003;transform:translateX(-100%);padding:24px;z-index:20}
 .drawer.open{transform:none}.drawer a{display:block;padding:12px 0;color:inherit;font-size:18px}
 main{max-width:1100px;margin:0 auto;padding:24px}
@@ -138,6 +161,20 @@ export interface FixtureFaults {
   variantImage: boolean;
   /** `/cart/add.js` answers only after `SLOW_CART_MS`, like a busy real store. */
   slowCart: boolean;
+  /** The cart page's +/− buttons do nothing. */
+  cartQuantity: boolean;
+  /** The cart page's total isn't updated after a change. */
+  cartTotal: boolean;
+  /** The remove button does nothing. */
+  cartRemove: boolean;
+  /** The second visit to the cart page finds it emptied (an app clearing carts). */
+  cartPersistence: boolean;
+  /** “Spend $X more” ignores the quantity. */
+  freeShipping: boolean;
+  /** An invalid discount code gets no message. */
+  discountMessage: boolean;
+  /** The header's cart button opens nothing. */
+  cartDrawer: boolean;
 }
 const SLOW_CART_MS = 1_500;
 const NO_FAULTS: FixtureFaults = {
@@ -150,6 +187,13 @@ const NO_FAULTS: FixtureFaults = {
   variantUrl: false,
   variantImage: false,
   slowCart: false,
+  cartQuantity: false,
+  cartTotal: false,
+  cartRemove: false,
+  cartPersistence: false,
+  freeShipping: false,
+  discountMessage: false,
+  cartDrawer: false,
 };
 
 /** What a throttled storefront serves instead of the page (Cloudflare-style challenge). */
@@ -174,6 +218,7 @@ function layout(title: string, template: string, body: string): string {
 <style>${CSS}</style><script src="${ROUTES.themeScript}" defer></script></head><body class="template-${template}">${banner}
 <header><a class="logo" href="${ROUTES.home}">Fixture Shop</a>
 <nav class="desktop-nav" aria-label="Main">${nav}</nav>
+<button class="cart-toggle" type="button" aria-label="Open cart" aria-controls="cart-drawer" aria-haspopup="dialog">Cart</button>
 <button class="menu-toggle" aria-label="Open menu" aria-controls="drawer" aria-expanded="false">☰</button></header>
 <nav id="drawer" class="drawer" aria-label="Mobile">${nav}</nav>
 <main><h1>${title}</h1>${body}</main>
@@ -181,12 +226,87 @@ function layout(title: string, template: string, body: string): string {
 <div class="accordion"><button class="accordion-toggle" type="button" aria-expanded="false">Help</button><div class="accordion-panel"><a href="${ROUTES.about}">Shipping</a><a href="${ROUTES.refunds}">Returns</a></div></div>
 <details><summary>More</summary><a href="${ROUTES.about}">Careers</a></details>${accountLink}</footer>
 <div class="cookie" role="dialog" aria-label="Cookie consent"><span>We use cookies.</span><button type="button">Accept</button></div>
+<dialog id="cart-drawer" class="cart-drawer" aria-label="Your cart"><div class="cart-drawer__body"></div><button type="button" class="cart-drawer__close">Close</button></dialog>
 <script>
+${faults.cartDrawer ? '' : `document.querySelector('.cart-toggle').addEventListener('click',function(){fetch('${ROUTES.cartJs}').then(function(r){return r.json()}).then(function(cart){var d=document.getElementById('cart-drawer');d.querySelector('.cart-drawer__body').innerHTML='<h2>Your cart</h2>'+(cart.items.length?'<ul>'+cart.items.map(function(i){return '<li class="cart-drawer__line">'+i.product_title+' × '+i.quantity+'</li>'}).join('')+'</ul>':'<p>Your cart is empty.</p>')+'<p><a class="btn" href="${ROUTES.cart}">View cart</a></p>';d.showModal();});});`}
+document.querySelector('.cart-drawer__close').addEventListener('click',function(){document.getElementById('cart-drawer').close();});
 ${faults.mobileMenu ? '' : "document.querySelector('.menu-toggle').addEventListener('click',function(){var d=document.getElementById('drawer');var o=d.classList.toggle('open');this.setAttribute('aria-expanded',String(o));});"}
 var c=document.querySelector('.cookie');if(document.cookie.indexOf('consent=1')>=0){c.remove();}
 c&&c.querySelector('button').addEventListener('click',function(){document.cookie='consent=1;path=/';c.remove();});
 fetch('${ROUTES.analytics}',{method:'POST',body:'{"event":"page_viewed"}'}).catch(function(){});
 </script></body></html>`;
+}
+
+interface CartPageLine {
+  title: string;
+  url: string;
+  price: number;
+  quantity: number;
+  final_line_price: number;
+}
+
+const freeShippingText = (total: number) =>
+  total < FREE_SHIPPING_CENTS
+    ? `Spend ${money(FREE_SHIPPING_CENTS - total)} more for free shipping`
+    : 'You’ve unlocked free shipping!';
+
+/**
+ * The cart page (P9-02): lines with +/− and remove, the total, free-shipping progress and a
+ * discount field (no code is valid here), updated through the cart API like a theme does.
+ */
+function cartPage(lines: readonly CartPageLine[]): string {
+  if (lines.length === 0) {
+    return `<p class="cart-empty">Your cart is empty.</p><p><a class="btn" href="${ROUTES.all}">Continue shopping</a></p>`;
+  }
+  const total = lines.reduce((sum, line) => sum + line.final_line_price, 0);
+  const rows = lines
+    .map(
+      (line, index) => `<tr class="cart-item" data-line="${index + 1}">
+<td><a href="${line.url}">${line.title}</a></td><td class="cart-item__price">${money(line.price)}</td>
+<td><div class="quantity"><button type="button" class="qty-btn" name="minus" aria-label="Decrease quantity for ${line.title}">−</button><input class="qty-input" type="number" name="updates[]" value="${line.quantity}" min="0" aria-label="Quantity for ${line.title}"><button type="button" class="qty-btn" name="plus" aria-label="Increase quantity for ${line.title}">+</button></div></td>
+<td class="cart-item__line-total">${money(line.final_line_price)}</td>
+<td><button type="button" class="cart-item__remove" aria-label="Remove ${line.title}">Remove</button></td></tr>`,
+    )
+    .join('');
+  // The freeShipping fault counts one unit of the first line, whatever the quantity.
+  const shippingBase = faults.freeShipping
+    ? 'cart.items[0]?cart.items[0].price:0'
+    : 'cart.total_price';
+  const script = `(function(){
+var money=function(c){return '$'+(c/100).toFixed(2)};
+function render(cart){
+if(cart.item_count===0){location.reload();return;}
+document.querySelectorAll('.cart-item').forEach(function(row){var item=cart.items[Number(row.getAttribute('data-line'))-1];if(!item){row.remove();return;}row.querySelector('input[name="updates[]"]').value=item.quantity;row.querySelector('.cart-item__line-total').textContent=money(item.final_line_price);});
+${faults.cartTotal ? '' : "document.querySelector('.cart-total').textContent=money(cart.total_price)+' USD';"}
+var left=${FREE_SHIPPING_CENTS}-(${shippingBase});
+document.querySelector('.free-shipping').textContent=left>0?'Spend '+money(left)+' more for free shipping':'You’ve unlocked free shipping!';
+}
+function change(line,quantity){return fetch('${ROUTES.cartChange}',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({line:line,quantity:quantity})}).then(function(r){return r.json()}).then(render);}
+document.querySelectorAll('.cart-item').forEach(function(row){
+var line=Number(row.getAttribute('data-line'));var input=row.querySelector('input[name="updates[]"]');
+${faults.cartQuantity ? '' : "row.querySelector('[name=\"plus\"]').addEventListener('click',function(){change(line,Number(input.value)+1);});row.querySelector('[name=\"minus\"]').addEventListener('click',function(){change(line,Math.max(0,Number(input.value)-1));});"}
+input.addEventListener('change',function(){change(line,Number(input.value));});
+${faults.cartRemove ? '' : "row.querySelector('.cart-item__remove').addEventListener('click',function(){change(line,0);});"}
+});
+var form=document.querySelector('.cart-discount__form');
+form.addEventListener('submit',function(event){event.preventDefault();var code=form.querySelector('[name="discount"]').value.trim();
+fetch('${ROUTES.cartUpdate}',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({discount:code})}).then(function(r){return r.json()}).then(function(cart){
+var applied=cart.discount_codes.some(function(d){return d.code===code&&d.applicable;});
+${faults.discountMessage ? '' : "if(!applied){var error=document.querySelector('.cart-discount__error');error.textContent=code+' isn’t a valid discount code';error.hidden=false;}"}
+});});
+// Like Horizon's accordion, the field shows a moment after the summary is clicked.
+var details=document.querySelector('.cart-discount');var content=details.querySelector('.cart-discount__content');
+details.addEventListener('toggle',function(){content.style.visibility='hidden';setTimeout(function(){content.style.visibility='';},150);});
+})();`;
+  return `<form action="${ROUTES.cart}" method="post" class="cart-form">
+<table class="cart-items"><tbody>${rows}</tbody></table>
+<p class="free-shipping" role="status">${freeShippingText(total)}</p>
+<p class="cart-totals">Subtotal <span class="cart-total">${money(total)} USD</span></p>
+<button class="btn" type="submit" name="checkout">Check out</button></form>
+<details class="cart-discount"><summary>Discount code</summary><div class="cart-discount__content"><form class="cart-discount__form">
+<label for="cart-discount">Discount code</label><input id="cart-discount" name="discount" placeholder="Discount code">
+<button class="btn" type="submit">Apply</button></form><p class="cart-discount__error" role="alert" hidden></p></div></details>
+<script>${script}</script>`;
 }
 
 /** Product photos come in three widths, picked by the browser like a theme's `image_url` srcset. */
@@ -417,6 +537,10 @@ export async function startFixtureShop(options: FixtureShopOptions = {}): Promis
   accountLink = options.offsiteUrl ? `<a href="${ROUTES.goAway}">Account</a>` : '';
   const files = await images();
   const carts = new Map<string, { variantId: number; quantity: number }[]>();
+  /** Discount codes entered per cart (none is valid in this shop). */
+  const codes = new Map<string, string[]>();
+  /** Cart page visits per cart (the `cartPersistence` fault empties it on the second). */
+  const cartViews = new Map<string, number>();
   let themeScriptRequests = 0;
   const requestCounts = new Map<string, number>();
   // Set once the server is bound, before the first request can arrive.
@@ -458,16 +582,39 @@ export async function startFixtureShop(options: FixtureShopOptions = {}): Promis
       }
       return Buffer.concat(chunks).toString('utf8');
     };
-    const cartJson = () => {
-      const items = token ? (carts.get(token) ?? []) : [];
-      return JSON.stringify({
-        token: token ?? null,
-        item_count: items.reduce((sum, item) => sum + item.quantity, 0),
-        items: items.map((item) => ({
+    const cartLines = () =>
+      (token ? (carts.get(token) ?? []) : []).map((item) => {
+        const product = PRODUCTS.find((p) => p.variants.includes(item.variantId));
+        const price = VARIANT_PRICES.get(item.variantId) ?? 0;
+        return {
           id: item.variantId,
           variant_id: item.variantId,
+          key: `${item.variantId}:fixture`,
           quantity: item.quantity,
-          title: PRODUCTS.find((p) => p.variants.includes(item.variantId))?.title ?? 'Item',
+          title: product?.title ?? 'Item',
+          product_title: product?.title ?? 'Item',
+          url: product ? ROUTES.product(product.handle) : ROUTES.home,
+          price,
+          line_price: price * item.quantity,
+          final_line_price: price * item.quantity,
+        };
+      });
+    // Shopify's cart JSON: amounts in cents, the visitor's currency.
+    const cartJson = () => {
+      const lines = cartLines();
+      const total = lines.reduce((sum, line) => sum + line.final_line_price, 0);
+      return JSON.stringify({
+        token: token ?? null,
+        item_count: lines.reduce((sum, line) => sum + line.quantity, 0),
+        items: lines,
+        total_price: total,
+        items_subtotal_price: total,
+        original_total_price: total,
+        total_discount: 0,
+        currency: 'USD',
+        discount_codes: (token ? (codes.get(token) ?? []) : []).map((code) => ({
+          code,
+          applicable: false,
         })),
       });
     };
@@ -558,6 +705,50 @@ export async function startFixtureShop(options: FixtureShopOptions = {}): Promis
       }
       return send(200, JSON.stringify({ id, variant_id: id, quantity }), 'application/json');
     }
+    if (path === ROUTES.cartChange && req.method === 'POST') {
+      const raw = await readBody();
+      const body = (() => {
+        try {
+          return JSON.parse(raw) as { line?: number; id?: number | string; quantity?: number };
+        } catch {
+          const form = new URLSearchParams(raw);
+          return { line: Number(form.get('line')), quantity: Number(form.get('quantity')) };
+        }
+      })();
+      const items = cart();
+      const index =
+        body.line !== undefined
+          ? body.line - 1
+          : items.findIndex((item) => String(item.variantId) === String(body.id));
+      const item = items[index];
+      if (!item || body.quantity === undefined || body.quantity < 0) {
+        return send(
+          400,
+          JSON.stringify({ status: 400, description: 'No such line' }),
+          'application/json',
+        );
+      }
+      if (body.quantity === 0) {
+        items.splice(index, 1);
+      } else {
+        item.quantity = body.quantity;
+      }
+      return send(200, cartJson(), 'application/json');
+    }
+    if (path === ROUTES.cartUpdate && req.method === 'POST') {
+      const body = JSON.parse((await readBody()) || '{}') as { discount?: string };
+      cart();
+      if (token && body.discount !== undefined) {
+        codes.set(
+          token,
+          body.discount
+            .split(',')
+            .map((code) => code.trim())
+            .filter(Boolean),
+        );
+      }
+      return send(200, cartJson(), 'application/json');
+    }
     if (path === ROUTES.cartClear && req.method === 'POST') {
       if (token) {
         carts.set(token, []);
@@ -569,23 +760,14 @@ export async function startFixtureShop(options: FixtureShopOptions = {}): Promis
       return send(302, '', 'text/plain', { location: ROUTES.checkout(token ?? 'empty') });
     }
     if (path === ROUTES.cart) {
-      const items = token ? (carts.get(token) ?? []) : [];
-      const lines = items
-        .map((item) => {
-          const product = PRODUCTS.find((p) => p.variants.includes(item.variantId));
-          return `<tr class="cart-item" data-variant-id="${item.variantId}"><td>${product?.title ?? 'Item'}</td><td>${item.quantity}</td></tr>`;
-        })
-        .join('');
-      return send(
-        200,
-        layout(
-          'Your cart',
-          'cart',
-          items.length === 0
-            ? `<p class="cart-empty">Your cart is empty.</p><p><a class="btn" href="${ROUTES.all}">Continue shopping</a></p>`
-            : `<table class="cart-items"><tbody>${lines}</tbody></table><form action="${ROUTES.cart}" method="post"><button class="btn" type="submit" name="checkout">Check out</button></form>`,
-        ),
-      );
+      if (token && faults.cartPersistence) {
+        const views = (cartViews.get(token) ?? 0) + 1;
+        cartViews.set(token, views);
+        if (views === 2) {
+          carts.set(token, []);
+        }
+      }
+      return send(200, layout('Your cart', 'cart', cartPage(cartLines())));
     }
     if (path === ROUTES.search) {
       const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();

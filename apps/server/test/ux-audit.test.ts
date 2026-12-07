@@ -71,6 +71,13 @@ describe('UX Basic audit (Phase 5)', () => {
       ['search.results', 'PASSED'],
       ['cart.add_to_cart', 'PASSED'],
       ['cart.page_line', 'PASSED'],
+      ['cart.persistence', 'PASSED'],
+      ['cart.quantity', 'PASSED'],
+      ['cart.subtotal', 'PASSED'],
+      ['cart.free_shipping', 'PASSED'],
+      ['cart.discount_invalid', 'PASSED'],
+      ['cart.remove', 'PASSED'],
+      ['cart.drawer', 'PASSED'],
       ['checkout.reachable', 'PASSED'],
       ['variant.matrix', 'PASSED'],
       ['variant.price', 'PASSED'],
@@ -100,14 +107,14 @@ describe('UX Basic audit (Phase 5)', () => {
       await owner.agent.get(`${API}/test-runs/${healthy}/results/UX`).set(org()).expect(200)
     ).body as ModuleResultsDto;
     expect(card.card.state).toBe('SCORED');
-    expect(card.facts[0]).toMatchObject({ kind: 'UX', tests: 14, passed: 14, failed: 0 });
+    expect(card.facts[0]).toMatchObject({ kind: 'UX', tests: 21, passed: 21, failed: 0 });
     expect([...shop.carts.values()].every((items) => items.length === 0)).toBe(true);
     const exported = await owner.agent
       .get(`${API}/test-runs/${healthy}/ux-results/export`)
       .set(org())
       .buffer(true)
       .expect(200);
-    expect(String(exported.text).trimEnd().split('\r\n')).toHaveLength(15);
+    expect(String(exported.text).trimEnd().split('\r\n')).toHaveLength(22);
 
     shop.setFaults({ cart: true, mobileMenu: true });
     try {
@@ -136,6 +143,6 @@ describe('UX Basic audit (Phase 5)', () => {
     } finally {
       shop.setFaults({ cart: false, mobileMenu: false });
     }
-    // Two full browser audits: ~30 s on an idle machine, so the default timeout is too tight.
-  }, 120_000);
+    // Two full browser audits: ~45 s each on an idle machine, so the default timeout is too tight.
+  }, 240_000);
 });
