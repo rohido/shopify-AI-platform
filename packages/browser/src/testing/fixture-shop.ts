@@ -53,6 +53,7 @@ const ROUTES = {
   images: '/images/',
   image: (file: string) => `/images/${file}`,
   product: (handle: string) => `/products/${handle}`,
+  productJson: (handle: string) => `/products/${handle}.js`,
   goAbout: '/go-about',
   goAway: '/go-away',
 } as const;
@@ -62,7 +63,31 @@ const PRODUCTS = [
   { handle: 'canvas-tote', title: 'Canvas Tote', variants: [51], price: '24.00' },
   { handle: 'wool-beanie', title: 'Wool Beanie', variants: [61], price: '19.00' },
   { handle: 'broken-layout', title: 'Broken Layout Tee', variants: [71], price: '30.00' },
+  { handle: 'trail-sneaker', title: 'Trail Sneaker', variants: [81, 82, 83], price: '89.00' },
 ];
+
+/** Listed in “All products” only, so the home page stays as the layout checks expect. */
+const COLLECTION_ONLY = new Set(['broken-layout', 'trail-sneaker']);
+
+/**
+ * The product with a variant picker (P9-01): two options, a price per variant, a sold-out
+ * variant and a variant with its own photo. Selecting updates price, stock, photo and the link.
+ */
+const SNEAKER = {
+  handle: 'trail-sneaker',
+  options: ['Color', 'Size'],
+  variants: [
+    { id: 81, options: ['Black', '42'], price: '89.00', available: true, image: 'trail-sneaker' },
+    { id: 82, options: ['Black', '43'], price: '89.00', available: false, image: 'trail-sneaker' },
+    {
+      id: 83,
+      options: ['Sand', '42'],
+      price: '94.00',
+      available: true,
+      image: 'trail-sneaker-sand',
+    },
+  ],
+} as const;
 
 const CSS = `
 *{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#1a1a1a}
@@ -73,6 +98,8 @@ header .logo{font-weight:700;font-size:20px;color:inherit;text-decoration:none}
 .drawer{position:fixed;top:0;left:0;bottom:0;width:280px;background:#fff;box-shadow:2px 0 12px #0003;transform:translateX(-100%);padding:24px;z-index:20}
 .drawer.open{transform:none}.drawer a{display:block;padding:12px 0;color:inherit;font-size:18px}
 main{max-width:1100px;margin:0 auto;padding:24px}
+.variant-option{border:0;padding:0;margin:12px 0}.variant-option label{display:inline-block;min-width:44px;min-height:44px;padding:10px 14px;margin:4px 4px 0 0;border:1px solid #ccc;border-radius:6px;cursor:pointer}
+.variant-option input:checked+label{border-color:#111;font-weight:600}.btn:disabled{background:#6b7280;cursor:not-allowed}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:20px}
 .card{display:block;border:1px solid #eee;border-radius:8px;padding:12px;color:inherit;text-decoration:none}
 .card img,.product-media img{width:100%;height:auto;aspect-ratio:1/1;object-fit:cover;border-radius:6px}
@@ -96,12 +123,24 @@ export interface FixtureFaults {
   search: boolean;
   /** Every page answers 429 with a bot-challenge page, like a storefront throttling a client. */
   rateLimit: boolean;
+  /** The variant picker leaves the price as it was. */
+  variantPrice: boolean;
+  /** The add-to-cart button stays enabled for a sold-out variant. */
+  variantStock: boolean;
+  /** Selecting doesn't update `?variant=`, and a `?variant=` link isn't preselected. */
+  variantUrl: boolean;
+  /** The photo stays the same whatever variant is selected. */
+  variantImage: boolean;
 }
 const NO_FAULTS: FixtureFaults = {
   cart: false,
   mobileMenu: false,
   search: false,
   rateLimit: false,
+  variantPrice: false,
+  variantStock: false,
+  variantUrl: false,
+  variantImage: false,
 };
 
 /** What a throttled storefront serves instead of the page (Cloudflare-style challenge). */
@@ -178,9 +217,17 @@ function productJsonLd(p: (typeof PRODUCTS)[number], origin: string): string {
   return `<script type="application/ld+json">${JSON.stringify(data)}</script>`;
 }
 
-function productPage(p: (typeof PRODUCTS)[number], origin: string): string {
+function productPage(
+  p: (typeof PRODUCTS)[number],
+  origin: string,
+  selectedId: number | null = null,
+): string {
+  // A `?variant=` link preselects that variant, like a theme does.
   const options = p.variants
-    .map((id, i) => `<option value="${id}">${['Small', 'Large'][i] ?? 'Default'}</option>`)
+    .map(
+      (id, i) =>
+        `<option value="${id}"${id === selectedId ? ' selected' : ''}>${['Small', 'Large'][i] ?? 'Default'}</option>`,
+    )
     .join('');
   const defects =
     p.handle === 'broken-layout'
@@ -210,8 +257,110 @@ function productPage(p: (typeof PRODUCTS)[number], origin: string): string {
 <script>
 document.querySelector('.product-form').addEventListener('submit',function(e){e.preventDefault();
 ${addToCart}});
+document.getElementById('variant').addEventListener('change',function(){history.replaceState(null,'',location.pathname+'?variant='+this.value);});
 </script>`,
   );
+}
+
+type PickerVariant = (typeof SNEAKER.variants)[number];
+
+/** Client script of the picker page: what selecting a variant updates (unless a fault is on). */
+function pickerScript(): string {
+  const srcsets = Object.fromEntries(
+    SNEAKER.variants.map((variant) => [variant.image, srcset(variant.image)]),
+  );
+  const flags = {
+    price: faults.variantPrice,
+    stock: faults.variantStock,
+    url: faults.variantUrl,
+    image: faults.variantImage,
+  };
+  return [
+    `var VARIANTS=${JSON.stringify(SNEAKER.variants)};`,
+    `var SRCSETS=${JSON.stringify(srcsets)};`,
+    `var FAULTS=${JSON.stringify(flags)};`,
+    "var form=document.querySelector('.product-form');",
+    'function selected(){',
+    "  var values=Array.prototype.map.call(form.querySelectorAll('fieldset'),function(f){var c=f.querySelector('input:checked');return c?c.value:null;});",
+    '  return VARIANTS.find(function(v){return v.options.every(function(o,i){return o===values[i];});})||null;',
+    '}',
+    'function render(v){',
+    "  form.querySelector('[name=\"id\"]').value=v?String(v.id):'';",
+    '  var button=form.querySelector(\'[name="add"]\');',
+    "  if(!FAULTS.stock){button.disabled=!v||!v.available;button.textContent=v&&v.available?'Add to cart':(v?'Sold out':'Unavailable');}",
+    "  if(!FAULTS.price&&v){document.querySelector('.price').textContent='$'+v.price;}",
+    `  if(!FAULTS.image&&v){var img=document.querySelector('.main-image');img.srcset=SRCSETS[v.image];img.src='${ROUTES.images}'+v.image+'-800.png';}`,
+    "  if(!FAULTS.url&&v){history.replaceState(null,'',location.pathname+'?variant='+v.id);}",
+    '}',
+    "form.addEventListener('change',function(){render(selected());});",
+    "form.addEventListener('submit',function(e){e.preventDefault();",
+    `  fetch('${ROUTES.cartAdd}',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id:Number(form.querySelector('[name="id"]').value),quantity:1})}).then(function(){location.href='${ROUTES.cart}';});`,
+    '});',
+  ].join('\n');
+}
+
+/** The picker product page, with `selectedId` preselected (a `?variant=` link) or the first variant. */
+function pickerPage(p: (typeof PRODUCTS)[number], selectedId: number | null): string {
+  const linked = faults.variantUrl
+    ? undefined
+    : SNEAKER.variants.find((variant) => variant.id === selectedId);
+  const chosen: PickerVariant = linked ?? SNEAKER.variants[0];
+  const fieldsets = SNEAKER.options
+    .map((name, index) => {
+      const values = [...new Set(SNEAKER.variants.map((variant) => variant.options[index] ?? ''))];
+      const inputs = values
+        .map((value) => {
+          const id = `option-${name}-${value}`.toLowerCase();
+          const checked = chosen.options[index] === value ? ' checked' : '';
+          return `<input class="visually-hidden" type="radio" id="${id}" name="${name}" value="${value}"${checked}><label for="${id}">${value}</label>`;
+        })
+        .join('');
+      return `<fieldset class="variant-option"><legend>${name}</legend>${inputs}</fieldset>`;
+    })
+    .join('');
+  const image = faults.variantImage ? SNEAKER.variants[0].image : chosen.image;
+  const button = chosen.available
+    ? '<button class="btn" type="submit" name="add">Add to cart</button>'
+    : '<button class="btn" type="submit" name="add" disabled>Sold out</button>';
+  return layout(
+    p.title,
+    'product',
+    `<div class="grid"><div class="product-media"><img class="main-image" src="${productImage(image, 800)}" srcset="${srcset(image)}" sizes="(min-width: 700px) 600px, 100vw" width="600" height="600" alt="${p.title}"></div>
+<div><p class="price">$${chosen.price}</p><form action="${ROUTES.cartAddForm}" method="post" class="product-form">${fieldsets}
+<input type="hidden" name="id" value="${chosen.id}"><input type="hidden" name="quantity" value="1">
+<p>${button}</p></form>
+<p>Grippy soles for muddy trails.</p></div></div>
+<script>window.Shopify={currency:{active:'USD',rate:'1.0'}};
+${pickerScript()}</script>`,
+  );
+}
+
+/** What Shopify's `/products/<handle>.js` returns: prices in cents, each variant's photo. */
+function productJson(p: (typeof PRODUCTS)[number]): string {
+  const variants =
+    p.handle === SNEAKER.handle
+      ? SNEAKER.variants.map((variant) => ({ ...variant, options: [...variant.options] }))
+      : p.variants.map((id, index) => ({
+          id,
+          options: [['Small', 'Large'][index] ?? 'Default Title'],
+          price: p.price,
+          available: true,
+          image: p.handle,
+        }));
+  return JSON.stringify({
+    handle: p.handle,
+    title: p.title,
+    options: p.handle === SNEAKER.handle ? SNEAKER.options : ['Size'],
+    featured_image: productImage(p.handle, 1200),
+    variants: variants.map((variant) => ({
+      id: variant.id,
+      title: variant.options.join(' / '),
+      options: variant.options,
+      price: Math.round(Number(variant.price) * 100),
+      available: variant.available,
+      featured_image: { src: productImage(variant.image, 1200) },
+    })),
+  });
 }
 
 async function images(): Promise<Record<string, Buffer>> {
@@ -226,9 +375,21 @@ async function images(): Promise<Record<string, Buffer>> {
         async (size) =>
           [
             size === 1200 ? `${p.handle}.png` : `${p.handle}-${size}.png`,
-            await solid(size, size, ['#c7d2fe', '#bbf7d0', '#fecaca', '#fde68a'][i] ?? '#ddd'),
+            await solid(
+              size,
+              size,
+              ['#c7d2fe', '#bbf7d0', '#fecaca', '#fde68a', '#1f2937'][i] ?? '#ddd',
+            ),
           ] as const,
       ),
+    ),
+    // The sneaker's “Sand” variant has its own photo (P9-01).
+    ...SIZES.map(
+      async (size) =>
+        [
+          size === 1200 ? 'trail-sneaker-sand.png' : `trail-sneaker-sand-${size}.png`,
+          await solid(size, size, '#e7d3b0'),
+        ] as const,
     ),
     (async () => ['wide.png', await solid(400, 200, '#a5b4fc')] as const)(),
     (async () => ['tiny.png', await solid(100, 100, '#f9a8d4')] as const)(),
@@ -398,7 +559,7 @@ ${q ? `<p class="results-count">${found.length} results</p><div class="grid sear
       );
     }
     if (path === ROUTES.home || path === ROUTES.all) {
-      const visible = PRODUCTS.filter((p) => p.handle !== 'broken-layout' || path === ROUTES.all);
+      const visible = PRODUCTS.filter((p) => !COLLECTION_ONLY.has(p.handle) || path === ROUTES.all);
       return send(
         200,
         layout(
@@ -408,9 +569,18 @@ ${q ? `<p class="results-count">${found.length} results</p><div class="grid sear
         ),
       );
     }
+    const json = PRODUCTS.find((p) => path === ROUTES.productJson(p.handle));
+    if (json) {
+      return send(200, productJson(json), 'application/json');
+    }
     const product = PRODUCTS.find((p) => path === ROUTES.product(p.handle));
     if (product) {
-      return send(200, productPage(product, origin));
+      return send(
+        200,
+        product.handle === SNEAKER.handle
+          ? pickerPage(product, Number(url.searchParams.get('variant')) || null)
+          : productPage(product, origin, Number(url.searchParams.get('variant')) || null),
+      );
     }
     if (path === ROUTES.about || path === ROUTES.refunds) {
       return send(

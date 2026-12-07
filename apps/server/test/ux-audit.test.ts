@@ -72,22 +72,42 @@ describe('UX Basic audit (Phase 5)', () => {
       ['cart.add_to_cart', 'PASSED'],
       ['cart.page_line', 'PASSED'],
       ['checkout.reachable', 'PASSED'],
+      ['variant.matrix', 'PASSED'],
+      ['variant.price', 'PASSED'],
+      ['variant.availability', 'PASSED'],
+      ['variant.url', 'PASSED'],
+      ['variant.image', 'PASSED'],
       ['cart.empty_state', 'PASSED'],
     ]);
-    expect(first.every((result) => result.hasScreenshot)).toBe(true);
+    // The variant aspects share the matrix test's screenshot.
+    expect(
+      first
+        .filter((result) => !/^variant\.(price|availability|url|image)$/.test(result.testId))
+        .every((result) => result.hasScreenshot),
+    ).toBe(true);
+    // P9-01: the sampled product with variants was picked through, variant by variant.
+    const matrix = first.find((result) => result.testId === 'variant.matrix')?.variantMatrix;
+    expect(matrix?.rows.length).toBeGreaterThan(1);
+    expect(
+      matrix?.rows.every(
+        (row) => !Object.values(row.checks).includes('FAIL') && row.admin === null,
+      ),
+    ).toBe(true);
+    expect(matrix?.deepLinks.every((link) => link.preselected)).toBe(true);
+    expect(first.find((result) => result.testId === 'variant.price')?.variantMatrix).toBeNull();
     expect(await t.prisma.issue.count({ where: { projectId: project.id, module: 'UX' } })).toBe(0);
     const card = (
       await owner.agent.get(`${API}/test-runs/${healthy}/results/UX`).set(org()).expect(200)
     ).body as ModuleResultsDto;
     expect(card.card.state).toBe('SCORED');
-    expect(card.facts[0]).toMatchObject({ kind: 'UX', tests: 9, passed: 9, failed: 0 });
+    expect(card.facts[0]).toMatchObject({ kind: 'UX', tests: 14, passed: 14, failed: 0 });
     expect([...shop.carts.values()].every((items) => items.length === 0)).toBe(true);
     const exported = await owner.agent
       .get(`${API}/test-runs/${healthy}/ux-results/export`)
       .set(org())
       .buffer(true)
       .expect(200);
-    expect(String(exported.text).trimEnd().split('\r\n')).toHaveLength(10);
+    expect(String(exported.text).trimEnd().split('\r\n')).toHaveLength(15);
 
     shop.setFaults({ cart: true, mobileMenu: true });
     try {

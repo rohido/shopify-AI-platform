@@ -8,6 +8,7 @@ import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useUxResults } from '@/lib/api/ux';
 import { UxResultDetail, UxStatusBadge } from './ux-result-detail';
+import { VariantMatrix } from './variant-matrix';
 
 function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   return (
@@ -94,6 +95,11 @@ export function UxDashboard({ results }: { results: ModuleResultsDto }) {
           </ul>
         )}
       </section>
+      {tests.data?.map((result) =>
+        result.variantMatrix ? (
+          <VariantMatrix key={`matrix-${result.id}`} matrix={result.variantMatrix} />
+        ) : null,
+      )}
     </div>
   );
 }

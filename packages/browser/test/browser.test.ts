@@ -245,6 +245,10 @@ describe('UX Basic tests', () => {
     searchTerm: 'linen',
     desktop: DESKTOP,
     mobile: MOBILE,
+    variantProducts: [
+      { url: `http://${HOST}/products/trail-sneaker`, admin: null },
+      { url: `http://${HOST}/products/linen-shirt`, admin: null },
+    ],
   };
   const run = () =>
     runUxTests(browser, plan, {
@@ -280,6 +284,11 @@ describe('UX Basic tests', () => {
       'cart.add_to_cart': 'PASSED',
       'cart.page_line': 'PASSED',
       'checkout.reachable': 'PASSED',
+      'variant.matrix': 'PASSED',
+      'variant.price': 'PASSED',
+      'variant.availability': 'PASSED',
+      'variant.url': 'PASSED',
+      'variant.image': 'PASSED',
       'cart.empty_state': 'PASSED',
     });
     const add = results.find((result) => result.testId === 'cart.add_to_cart');
@@ -287,7 +296,12 @@ describe('UX Basic tests', () => {
     expect(results.find((result) => result.testId === 'checkout.reachable')?.actual).toMatch(
       /^Stopped at .*\/checkouts\//,
     );
-    expect(results.every((result) => result.screenshot !== null)).toBe(true);
+    // The variant aspects share the matrix test's screenshot.
+    expect(
+      results
+        .filter((result) => !/^variant\.(price|availability|url|image)$/.test(result.testId))
+        .every((result) => result.screenshot !== null),
+    ).toBe(true);
     // Every cart the tests created was emptied again.
     expect([...shop.carts.values()].every((items) => items.length === 0)).toBe(true);
   });
@@ -311,6 +325,11 @@ describe('UX Basic tests', () => {
         'cart.add_to_cart': 'ERRORED',
         'cart.page_line': 'SKIPPED',
         'checkout.reachable': 'SKIPPED',
+        'variant.matrix': 'ERRORED',
+        'variant.price': 'ERRORED',
+        'variant.availability': 'ERRORED',
+        'variant.url': 'ERRORED',
+        'variant.image': 'ERRORED',
         'cart.empty_state': 'ERRORED',
       });
       expect(results.find((result) => result.testId === 'nav.mobile_menu')).toMatchObject({

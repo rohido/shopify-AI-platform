@@ -28,11 +28,13 @@ import type {
   VerificationMethod,
   VerificationStatus,
 } from './enums.js';
+
 import type { EvidenceItem } from './evidence.js';
 import type { ModuleFacts } from './job-results.js';
 import type { AuditConfiguration, RuleOverride } from './schemas.js';
 import type { ShopInfo, StoreDataCounts } from './store-models.js';
 import type { ContentBlock, StructuredData } from './structured-data.js';
+import type { VariantMatrixDto } from './variant-matrix.js';
 
 /**
  * Response contracts of the HTTP API. The server types its return values with these and the web
@@ -627,6 +629,8 @@ export interface UxResultDto {
   durationMs: number;
   hasScreenshot: boolean;
   details: string[];
+  /** The variant matrix (P9-01), on the `variant.matrix` result only. */
+  variantMatrix: VariantMatrixDto | null;
 }
 
 // ---------- comparison, reports, sharing, schedules, invitations (Phase 6) ----------

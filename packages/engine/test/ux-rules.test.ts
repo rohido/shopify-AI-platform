@@ -73,4 +73,31 @@ describe('UX rules', () => {
       durationMs: 9000,
     });
   });
+
+  it('report each way a product page fails to follow the picked variant (P9-01)', () => {
+    const data = {
+      now: '2026-12-07T10:00:00Z',
+      results: [
+        // The matrix carries the table; the rules judge one respect each.
+        result('variant.matrix', 'FAILED'),
+        result('variant.price', 'FAILED', {
+          details: ['Sand / 42 (variant 83): shows “$89.00”, expected 94.00 USD'],
+        }),
+        result('variant.availability', 'PASSED'),
+        result('variant.url', 'FAILED'),
+        result('variant.image', 'SKIPPED'),
+      ],
+    };
+    const outcome = runRules(UX_RULES, data);
+    expect(
+      outcome.findings.map((f) => [f.rule.id, f.finding.entityKey, f.severity]).sort(),
+    ).toEqual([
+      ['ux.variant.price', 'ux:variant.price@desktop', 'HIGH'],
+      ['ux.variant.url', 'ux:variant.url@desktop', 'MEDIUM'],
+    ]);
+    const status = (id: string) => outcome.executions.find((e) => e.rule.id === id)?.status;
+    expect(status('ux.variant.availability')).toBe('EXECUTED');
+    expect(status('ux.variant.image')).toBe('NOT_APPLICABLE');
+    expect(UX_RULES.some((rule) => rule.id === 'ux.variant.matrix')).toBe(false);
+  });
 });

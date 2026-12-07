@@ -9,3 +9,4 @@ export * from './probe.js';
 export * from './session.js';
 export * from './stabilize.js';
 export * from './ux.js';
+export * from './variants.js';

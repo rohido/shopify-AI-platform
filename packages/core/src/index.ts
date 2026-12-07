@@ -13,3 +13,4 @@ export * from './store-models.js';
 export * from './structured-data.js';
 export * from './ui-models.js';
 export * from './url.js';
+export * from './variant-matrix.js';

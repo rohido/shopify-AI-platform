@@ -8,7 +8,7 @@ import {
   StreamableFile,
   UseGuards,
 } from '@nestjs/common';
-import { idParamSchema, type UxResultDto } from '@qa/core';
+import { idParamSchema, type UxResultDto, variantMatrixSchema } from '@qa/core';
 import { AppError } from '../../common/errors/app-error.js';
 import { csvFile } from '../../common/http/csv.js';
 import { CurrentOrg, type OrgContext } from '../../common/http/request-context.js';
@@ -46,6 +46,8 @@ export class UxResultsService {
       durationMs: row.durationMs,
       hasScreenshot: row.screenshotKey !== null,
       details: row.details,
+      variantMatrix:
+        row.matrix === null ? null : (variantMatrixSchema.safeParse(row.matrix).data ?? null),
     }));
   }
 

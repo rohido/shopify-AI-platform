@@ -3,6 +3,7 @@ import { runUxTests, toWebp, type UxTestResult } from '@qa/browser';
 import { QUEUES } from '@qa/core';
 import { searchTermFrom, UX_RULES, type UxAuditInput, type UxResult, uxFacts } from '@qa/engine';
 import type { Job } from 'bullmq';
+import { toJsonValue } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
 import type { QueueHandler } from '../../worker/queue-handler.js';
@@ -10,6 +11,7 @@ import { type ModuleJobOutcome, ModuleJobRunner } from '../orchestrator/module-j
 import { RuleAuditService } from '../rule-engine/rule-audit.service.js';
 import { BrowserPool } from './browser-pool.service.js';
 import { type StorefrontSession, StorefrontSessionService } from './storefront-session.service.js';
+import { VariantProductsLoader } from './variant-products.loader.js';
 
 const DESKTOP = { name: 'desktop', width: 1440, height: 900 };
 const MOBILE = { name: 'mobile', width: 390, height: 844 };
@@ -47,6 +49,7 @@ export class UxAuditHandler implements QueueHandler {
     private readonly audit: RuleAuditService,
     private readonly browsers: BrowserPool,
     private readonly storefront: StorefrontSessionService,
+    private readonly variantProducts: VariantProductsLoader,
     @Inject(ARTIFACT_STORAGE) private readonly storage: ArtifactStorage,
   ) {}
 
@@ -59,6 +62,12 @@ export class UxAuditHandler implements QueueHandler {
     const session = await this.storefront.open(testRunId);
     try {
       const browser = await this.browsers.get();
+      const variantProducts = await this.variantProducts.load(
+        testRunId,
+        session.projectId,
+        session.origin,
+        session.sample.filter((page) => page.pageType === 'PRODUCT').map((page) => page.url),
+      );
       const results = await runUxTests(
         browser,
         {
@@ -66,6 +75,7 @@ export class UxAuditHandler implements QueueHandler {
           pages: session.sample.map((page) => ({ url: page.url, pageType: page.pageType })),
           searchTerm: searchTermFrom(session.crawled),
           ...journeyViewports(session),
+          variantProducts,
         },
         {
           fetcher: session.fetcher,
@@ -117,6 +127,7 @@ export class UxAuditHandler implements QueueHandler {
       failureReason: result.failureReason,
       durationMs: result.durationMs,
       details: result.details,
+      ...(result.matrix ? { matrix: toJsonValue(result.matrix) } : {}),
     };
     const row = await this.prisma.uxTestResult.upsert({
       where: {
@@ -136,12 +147,13 @@ export class UxAuditHandler implements QueueHandler {
       });
       hasScreenshot = true;
     }
+    const { matrix: _matrix, ...fields } = data;
     return {
       id: row.id,
       testRunId,
       testId: result.testId,
       viewport: result.viewport,
-      ...data,
+      ...fields,
       hasScreenshot,
     };
   }

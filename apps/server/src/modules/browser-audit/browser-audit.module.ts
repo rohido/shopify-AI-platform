@@ -6,11 +6,18 @@ import { BrowserPool } from './browser-pool.service.js';
 import { StorefrontSessionService } from './storefront-session.service.js';
 import { UiAuditHandler } from './ui-audit.handler.js';
 import { UxAuditHandler } from './ux-audit.handler.js';
+import { VariantProductsLoader } from './variant-products.loader.js';
 
 /** Worker side of the browser modules: UI Basic and UX Basic. */
 @Module({
   imports: [OrchestratorModule, CrawlerNetworkModule, RuleEngineModule],
-  providers: [BrowserPool, StorefrontSessionService, UiAuditHandler, UxAuditHandler],
+  providers: [
+    BrowserPool,
+    StorefrontSessionService,
+    UiAuditHandler,
+    UxAuditHandler,
+    VariantProductsLoader,
+  ],
   exports: [UiAuditHandler, UxAuditHandler, BrowserPool, StorefrontSessionService],
 })
 export class BrowserAuditModule {}

@@ -154,3 +154,53 @@ export const emptyCart = uxTestRule({
   description: 'Visitors with an empty cart should see a message and a way back to shopping.',
   recommendation: 'Add an empty-cart message with a “Continue shopping” link.',
 });
+
+// ---------- variant matrix (P9-01) ----------
+
+export const variantPrice = uxTestRule({
+  testId: 'variant.price',
+  id: 'ux.variant.price',
+  severity: 'HIGH',
+  findingType: 'DEFECT',
+  title: 'Picked variant shows another price',
+  description:
+    'After picking a variant, the product page still shows a different price than that variant costs (compared with what the platform serves for the variant in the same currency), so shoppers find a surprise in the cart.',
+  recommendation:
+    'Fix the theme’s variant script or price block so it updates when a variant is picked; check apps that rewrite prices.',
+});
+
+export const variantAvailability = uxTestRule({
+  testId: 'variant.availability',
+  id: 'ux.variant.availability',
+  severity: 'HIGH',
+  findingType: 'DEFECT',
+  title: 'Add to cart doesn’t follow the variant’s stock',
+  description:
+    'For the picked variant, add to cart is disabled although it is in stock (lost sales), or enabled although it is sold out (failed adds and disappointed shoppers).',
+  recommendation:
+    'Fix the theme’s variant script so the button follows the picked variant’s availability, and check inventory apps that hide or show it.',
+});
+
+export const variantUrl = uxTestRule({
+  testId: 'variant.url',
+  id: 'ux.variant.url',
+  severity: 'MEDIUM',
+  findingType: 'DEFECT',
+  title: 'Variant links don’t work',
+  description:
+    'Picking a variant doesn’t update the page link (`?variant=`), or a link to a variant opens another one. Shared links, ads and shopping feeds then land on the wrong variant.',
+  recommendation:
+    'Make the theme write the picked variant into the URL and preselect the variant a `?variant=` link names.',
+});
+
+export const variantImage = uxTestRule({
+  testId: 'variant.image',
+  id: 'ux.variant.image',
+  severity: 'MEDIUM',
+  findingType: 'WARNING',
+  title: 'Variant photo doesn’t show',
+  description:
+    'The picked variant has its own photo, but the product page keeps showing another one, so shoppers can’t see the colour or style they chose.',
+  recommendation:
+    'Attach the photo to the variant in the admin and make the theme switch the main photo when a variant is picked.',
+});

@@ -776,3 +776,30 @@ protected) found problems no fixture showed:
   token request now says so.
 - **Limit:** a store's bot protection can still stop browser checks after a while. The audit then
   reports that it was blocked instead of reporting defects; the next audit retries.
+
+### D-044 · Variant matrix: what a product page must do when a variant is picked (Phase 9) · 2026-12-07
+
+- **Reference is the platform's own product data, in the session.** Per product the browser reads
+  `/products/<handle>.js` (Shopify's product JSON: variants, prices in cents, availability, each
+  variant's photo) in the same session as the page. It is generated from the admin data, not by
+  the theme, and it is already in the visitor's market currency. A real store showed why:
+  admin ₹699.95, storefront $8.00 through Shopify Markets — comparing the page with the admin
+  price would call every international store wrong. Admin values (when the store is connected and
+  synced in this audit) pick the products and stand next to each row for reference; admin vs
+  platform data is P8-01's reconciliation.
+- **Bounded:** up to 3 products — the sampled product pages first, then live products with the
+  most variants — and up to 8 variants each (the first, sold-out ones, other photos, other prices).
+  One page load per product; picking a variant happens in that page.
+- **Picking like a shopper:** a radio/swatch (clicking its label) or a dropdown per option, or the
+  theme's single variant dropdown; the pick counts once the product form's `id` is the variant's.
+  A variant that can't be picked is noted, not judged.
+- **Checks per variant:** the price shown in the product block contains the variant's price
+  (currency-aware parsing: `$1,299.00`, `1.299,00 €`, `₹1,29,999`); the link carries
+  `?variant=<id>` (not for the variant already selected on load); add to cart is enabled exactly
+  when the variant is available (disabled, `aria-disabled` or “sold out” text count as off); a
+  variant with its own photo shows it as the largest photo near the top (same file, allowing the
+  theme's size suffix and CDN parameters). Plus one `?variant=` deep link per product must open
+  with that variant selected and its price shown — ads and shopping feeds land there.
+- **Results:** a `variant.matrix` UX result carries the whole matrix (JSON column on the UX
+  result) for the dashboard table; four results — price (HIGH), add to cart vs stock (HIGH),
+  links (MEDIUM), photo (MEDIUM) — feed one rule each, with a line per wrong variant.

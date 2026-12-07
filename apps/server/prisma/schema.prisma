@@ -1058,6 +1058,8 @@ model UxTestResult {
   durationMs    Int          @map("duration_ms")
   screenshotKey String?      @map("screenshot_key")
   details       String[]
+  /// The variant matrix (P9-01) on the `variant.matrix` result; null elsewhere.
+  matrix        Json?
   createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
 
   testRun TestRun @relation(fields: [testRunId], references: [id], onDelete: Cascade)

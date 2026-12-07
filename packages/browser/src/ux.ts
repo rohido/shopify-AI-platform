@@ -5,6 +5,14 @@ import { gotoUnblocked, StoreBlockedError } from './blocked.js';
 import type { HostGate } from './host-gate.js';
 import { openSession, type PageSession, type SessionLog, type ViewportSpec } from './session.js';
 import { dismissOverlays, stabilize, waitForQuietNetwork } from './stabilize.js';
+import {
+  checkProductVariants,
+  MAX_VARIANT_PRODUCTS,
+  type VariantCheck,
+  type VariantMatrix,
+  type VariantProductPlan,
+  type VariantRow,
+} from './variants.js';
 
 /** PRD §4.7 result of one UX test: the business outcome, not "the click didn't throw". */
 export interface UxTestResult {
@@ -24,6 +32,8 @@ export interface UxTestResult {
   screenshot: Buffer | null;
   /** Up to 20 supporting lines (broken links, console messages, failed requests). */
   details: string[];
+  /** The variant matrix behind the `variant.*` tests (P9-01), on `variant.matrix` only. */
+  matrix?: VariantMatrix | null;
 }
 
 export type UxTestId =
@@ -35,7 +45,12 @@ export type UxTestId =
   | 'cart.add_to_cart'
   | 'cart.page_line'
   | 'cart.empty_state'
-  | 'checkout.reachable';
+  | 'checkout.reachable'
+  | 'variant.matrix'
+  | 'variant.price'
+  | 'variant.availability'
+  | 'variant.url'
+  | 'variant.image';
 
 export interface UxPlan {
   origin: string;
@@ -44,6 +59,8 @@ export interface UxPlan {
   searchTerm: string;
   desktop: ViewportSpec;
   mobile: ViewportSpec;
+  /** Products whose variants are picked one by one (P9-01), with admin truth when connected. */
+  variantProducts?: VariantProductPlan[];
 }
 
 export interface UxRunOptions {
@@ -266,9 +283,13 @@ async function linksResolve(ctx: Ctx): Promise<UxTestResult> {
         return skipped('Header/footer links on the home page', 'No header or footer links found');
       }
       const broken: string[] = [];
+      const { gate } = ctx.options;
       for (const href of internal) {
-        const status = await ctx.options.fetcher
-          .fetch(href, { readBody: false })
+        // Each link is a page request to the store: paced like the browser's page loads.
+        const host = new URL(href).hostname;
+        await gate?.navigation(host);
+        const request = () => ctx.options.fetcher.fetch(href, { readBody: false });
+        const status = await (gate ? gate.run(host, request) : request())
           .then((r) => r.status)
           .catch(() => 0);
         if (status === 0 || status >= 400) {
@@ -565,6 +586,161 @@ async function cartJourney(ctx: Ctx): Promise<UxTestResult[]> {
   return [add, line, checkout];
 }
 
+const variantName = (row: VariantRow) => `${row.variant} (variant ${row.variantId})`;
+
+/** What went wrong for one variant in one respect, for the test's detail lines. */
+function variantProblem(row: VariantRow, key: keyof VariantRow['checks']): string {
+  const shown = row.shown;
+  switch (key) {
+    case 'price':
+      return `${variantName(row)}: shows “${shown?.price ?? 'no price'}”, expected ${row.expected.price}${row.expected.currency ? ` ${row.expected.currency}` : ''}`;
+    case 'availability':
+      return row.expected.available
+        ? `${variantName(row)}: add to cart is disabled, but the variant is in stock`
+        : `${variantName(row)}: add to cart is enabled, but the variant is sold out`;
+    case 'url':
+      return `${variantName(row)}: the link stays ${shown?.url ?? '—'} (no ?variant=${row.variantId})`;
+    default:
+      return `${variantName(row)}: shows ${shown?.image?.split('?')[0]?.split('/').pop() ?? 'no photo'}, expected ${row.expected.image?.split('?')[0]?.split('/').pop() ?? '—'}`;
+  }
+}
+
+/**
+ * Variant matrix (P9-01): picks each variant of a few products like a shopper and checks that the
+ * page follows; one result carries the matrix, one per respect (price, stock, link, photo) feeds
+ * the rules.
+ */
+async function variantJourneys(ctx: Ctx): Promise<UxTestResult[]> {
+  const plans = (ctx.plan.variantProducts ?? []).slice(0, MAX_VARIANT_PRODUCTS);
+  const matrix: VariantMatrix = { rows: [], deepLinks: [], skipped: [] };
+  const overall = await inSession(
+    ctx,
+    ctx.plan.desktop,
+    'variant.matrix',
+    'Picking a variant shows that variant',
+    async ({ page }) => {
+      if (plans.length === 0) {
+        return skipped(
+          'A product page with several variants',
+          'No product with several variants was sampled',
+        );
+      }
+      for (const plan of plans) {
+        const result = await checkProductVariants(page, plan, {
+          open: (target, url) => open(ctx, target, url),
+        });
+        matrix.rows.push(...result.rows);
+        if (result.deepLink) {
+          matrix.deepLinks.push(result.deepLink);
+        }
+        if (result.skipped) {
+          matrix.skipped.push({ productUrl: plan.url, reason: result.skipped });
+        }
+      }
+      const failing = matrix.rows.filter((row) => Object.values(row.checks).includes('FAIL'));
+      const badLinks = matrix.deepLinks.filter(
+        (link) => !link.preselected || link.price === 'FAIL',
+      );
+      const judged = matrix.rows.filter((row) => row.shown !== null);
+      return {
+        status:
+          judged.length === 0
+            ? 'SKIPPED'
+            : failing.length + badLinks.length > 0
+              ? 'FAILED'
+              : 'PASSED',
+        preconditions: `${plans.length} product pages, up to 8 variants each`,
+        pageUrl: plans[0]?.url ?? null,
+        target: 'variant picker',
+        action: 'Pick each variant like a shopper; open a ?variant= link',
+        expected: 'Price, link, stock state and photo follow the picked variant',
+        actual:
+          judged.length === 0
+            ? (matrix.skipped[0]?.reason ?? 'No variant could be picked')
+            : `${failing.length} of ${judged.length} variants and ${badLinks.length} of ${matrix.deepLinks.length} links wrong`,
+        failureReason:
+          failing.length + badLinks.length > 0
+            ? 'The product page doesn’t follow the selected variant'
+            : null,
+        details: [
+          ...matrix.skipped.map((entry) => `${entry.productUrl}: ${entry.reason}`),
+          ...matrix.rows.flatMap((row) => (row.note ? [`${variantName(row)}: ${row.note}`] : [])),
+        ],
+      };
+    },
+  );
+  const aspect = (
+    testId: UxTestId,
+    name: string,
+    key: keyof VariantRow['checks'],
+    expected: string,
+    failureReason: string,
+  ): UxTestResult => {
+    const judged = matrix.rows.filter((row) => row.checks[key] !== 'NA');
+    const failed = judged.filter((row) => row.checks[key] === ('FAIL' satisfies VariantCheck));
+    const details = failed.map((row) => variantProblem(row, key));
+    let total = judged.length;
+    if (key === 'url') {
+      // A shared or advertised `?variant=` link must open on that variant.
+      total += matrix.deepLinks.length;
+      for (const link of matrix.deepLinks.filter((entry) => !entry.preselected)) {
+        details.push(`?variant=${link.variantId} (${link.variant}) opens another variant`);
+      }
+    }
+    const status: UxTestResult['status'] =
+      overall.status === 'ERRORED'
+        ? 'ERRORED'
+        : total === 0
+          ? 'SKIPPED'
+          : details.length > 0
+            ? 'FAILED'
+            : 'PASSED';
+    return {
+      ...overall,
+      testId,
+      name,
+      status,
+      expected,
+      actual: status === 'ERRORED' ? overall.actual : `${details.length} of ${total} checks wrong`,
+      failureReason: status === 'FAILED' ? failureReason : overall.failureReason,
+      screenshot: null,
+      details: details.slice(0, DETAILS),
+      matrix: null,
+    };
+  };
+  return [
+    { ...overall, matrix: matrix.rows.length + matrix.skipped.length > 0 ? matrix : null },
+    aspect(
+      'variant.price',
+      'Variant price is shown',
+      'price',
+      'The price shown is the picked variant’s',
+      'The page shows another price than the variant costs',
+    ),
+    aspect(
+      'variant.availability',
+      'Add to cart follows stock',
+      'availability',
+      'Add to cart is enabled for variants in stock and disabled for sold-out ones',
+      'Add to cart doesn’t match the variant’s stock',
+    ),
+    aspect(
+      'variant.url',
+      'Variant links work',
+      'url',
+      'The link follows the picked variant, and a ?variant= link opens that variant',
+      'Links don’t follow the selected variant',
+    ),
+    aspect(
+      'variant.image',
+      'Variant photo is shown',
+      'image',
+      'A variant with its own photo shows it when picked',
+      'The photo doesn’t change to the picked variant’s',
+    ),
+  ];
+}
+
 async function emptyCart(ctx: Ctx): Promise<UxTestResult> {
   return inSession(
     ctx,
@@ -614,6 +790,7 @@ export async function runUxTests(
     await mobileMenu(ctx),
     await searchResults(ctx),
     ...(await cartJourney(ctx)),
+    ...(await variantJourneys(ctx)),
     await emptyCart(ctx),
   ];
 }
