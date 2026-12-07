@@ -3,6 +3,7 @@ export * from './constants.js';
 export * from './enums.js';
 export * from './errors.js';
 export * from './evidence.js';
+export * from './fingerprint.js';
 export * from './job-results.js';
 export * from './performance.js';
 export * from './queues.js';

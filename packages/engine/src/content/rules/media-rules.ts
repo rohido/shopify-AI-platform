@@ -1,5 +1,6 @@
-import { evidenceList } from '@qa/core';
+import { evidenceList, hexDistance } from '@qa/core';
 import { z } from 'zod';
+import { linkedGroups } from '../../rules/helpers.js';
 import type { Finding, Rule } from '../../types.js';
 import { defineRule } from '../../types.js';
 import { productRule } from '../factories.js';
@@ -388,16 +389,6 @@ export const imageBlurry = imageRule({
   },
 });
 
-function hashDistance(a: string, b: string): number {
-  let bits = BigInt(`0x${a}`) ^ BigInt(`0x${b}`);
-  let count = 0;
-  while (bits > 0n) {
-    count += Number(bits & 1n);
-    bits >>= 1n;
-  }
-  return count;
-}
-
 function colorDistance(a: readonly number[], b: readonly number[]): number {
   let largest = 0;
   for (let cell = 0; cell + 2 < Math.min(a.length, b.length); cell += 3) {
@@ -414,9 +405,7 @@ function colorDistance(a: readonly number[], b: readonly number[]): number {
 }
 
 const sameImage = (a: ImageAnalysis, b: ImageAnalysis): boolean =>
-  /^[0-9a-f]{16}$/.test(a.hash) &&
-  /^[0-9a-f]{16}$/.test(b.hash) &&
-  hashDistance(a.hash, b.hash) <= HASH_DISTANCE &&
+  hexDistance(a.hash, b.hash) <= HASH_DISTANCE &&
   colorDistance(a.colors, b.colors) <= COLOR_DISTANCE;
 
 /** Groups of near-identical measured product images (each group has at least two). */
@@ -427,30 +416,7 @@ function duplicateGroups(input: StoreAuditInput): Measured[][] {
     return cached;
   }
   const items = measured(input).filter(({ image }) => image.owner === 'Product');
-  const parent = items.map((_, index) => index);
-  const root = (index: number): number => {
-    let current = index;
-    while (parent[current] !== current) {
-      current = parent[current] ?? current;
-    }
-    return current;
-  };
-  for (let i = 0; i < items.length; i += 1) {
-    for (let j = i + 1; j < items.length; j += 1) {
-      const a = items[i];
-      const b = items[j];
-      if (a && b && sameImage(a.signals, b.signals)) {
-        parent[root(j)] = root(i);
-      }
-    }
-  }
-  const groups = new Map<number, Measured[]>();
-  items.forEach((item, index) => {
-    const group = groups.get(root(index)) ?? [];
-    group.push(item);
-    groups.set(root(index), group);
-  });
-  const result = [...groups.values()].filter((group) => group.length > 1);
+  const result = linkedGroups(items, (a, b) => sameImage(a.signals, b.signals));
   imageGroups.set(input, result);
   return result;
 }

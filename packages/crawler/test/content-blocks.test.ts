@@ -1,6 +1,7 @@
+import { simhash, wordsOf } from '@qa/core';
 import { load } from 'cheerio';
 import { describe, expect, it } from 'vitest';
-import { contentBlocks, simhash, wordsOf } from '../src/index.js';
+import { contentBlocks } from '../src/index.js';
 
 const hamming = (a: string, b: string): number => {
   let distance = 0;

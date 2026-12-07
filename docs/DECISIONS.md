@@ -668,3 +668,44 @@ P3-01 re-check of D-005 against Shopify's current docs. What changed and what we
   800-px file picked at 2× reports 400), so the layout probe now decodes each image file again
   from the cache to record its real pixels — the P5 “upscaled” check misread responsive images on
   real themes. The demo shop now serves srcset images like a theme.
+
+### D-041 · Similar products, title naming and measurement units (Phase 8) · 2026-12-07
+
+- **One product split into several.** Live products of one vendor and type whose titles share a
+  name and differ only in a trailing option — after a dash, pipe or slash, in brackets, or a size
+  (“Shampoo 250 ml” / “Shampoo 500 ml”) — are reported as one product split into several
+  (recommendation, confidence 0.7). Not a split: a suffix longer than the name (“Acme – Linen
+  Shirt” is a brand prefix), a name that is the vendor’s own, copy markers (“– Copy”), and products
+  whose descriptions are about different things (more than 24 of 64 SimHash bits apart).
+- **Duplicates beyond identical titles.** Two live products look like one item listed twice when
+  their titles have the same words regardless of order, punctuation, case, a plural “s” and copy
+  markers (“Copy of …”, also in a few admin languages) without being identical (identical titles
+  are the duplicate-title rule’s), and their descriptions match: at most 16 of 64 SimHash bits apart
+  for 30+ words (one changed word flips up to ~13 bits, measured on the mock catalogue), identical
+  for shorter ones. Titles that differ in any word — a number, a colour — name different products,
+  so templated catalogues (“Print No. 1”, “Print No. 2”) are not duplicates. No fuzzy title
+  matching: one-letter differences are often real products (“Mini” / “Midi” dress).
+- **Naming (PRD §6.3 E “similar products with inconsistent naming”).** A term written several ways
+  across titles — the same letters of one to three words with different hyphens, spaces or
+  apostrophes (“T-Shirt”, “Tshirt”, “T Shirt”); case-only differences and terms with digits don’t
+  count. Per product type, titles that break the capitalisation most of the type uses (ALL CAPS,
+  all lowercase, Title Case, Sentence case; at least 3 classifiable titles, 60% for the
+  convention, confidence 0.7). Titles the classifier can’t read (brand casing such as “iPhone”,
+  mixed styles, too short) are skipped rather than guessed.
+- **Units.** A small parser in the engine reads lengths, weights and volumes (mm cm m in ft yd ·
+  mg g kg oz lb · ml cl l fl oz qt gal) from titles, descriptions and option values: decimal
+  commas and thousands, fractions (1/2, 11 3/4, ½), compact, hyphenated and inch-mark forms,
+  dimensions (“30 x 20 x 10 cm”, lengths only — “2 x 500 ml” is a pack count) and ranges
+  (“15–18 cm”). Bare “in” counts as inches only before punctuation, the end, “x”/“by” or a
+  dimension word (“3 in 1”, “10 in stock” are prepositions); single-letter units stay lowercase
+  (3M, 5G, size M are not measurements); ounces next to a volume are fluid ounces.
+  - A value written next to its conversion (“30 cm (11.8 in)”, value by value for dimensions and
+    ranges) is wrong when the two differ by more than both rounding steps and 5% — a MEDIUM
+    warning, since shoppers get the wrong size.
+  - Per product type (at least 3 products with units), products that give a dimension only in the
+    other system than the rest are listed.
+  - Metric and imperial mixed within one product is opt-in (off by default): screens, wheels and
+    bike frames mix systems by convention.
+- **Shared building blocks:** SimHash and hex distance moved to `@qa/core` (`fingerprint.ts`) for
+  page text (crawler), product descriptions and image hashes; `linkedGroups` (groups of linked
+  pairs) is shared by the image and product duplicate rules.

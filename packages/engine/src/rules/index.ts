@@ -4,6 +4,8 @@ import * as contentCollection from '../content/rules/collection-rules.js';
 import * as contentInventory from '../content/rules/inventory-rules.js';
 import * as contentMedia from '../content/rules/media-rules.js';
 import * as contentProduct from '../content/rules/product-rules.js';
+import * as contentProductSimilarity from '../content/rules/product-similarity-rules.js';
+import * as contentProductUnits from '../content/rules/product-unit-rules.js';
 import type { StoreAuditInput } from '../content/types.js';
 import * as performanceRules from '../performance/rules.js';
 import type { PerformanceAuditInput } from '../performance/types.js';
@@ -42,7 +44,11 @@ export const SECURITY_RULES: readonly Rule<CrawlAuditInput>[] = [
 
 /** Content & Store Data rule packs, one per sub-module job (MODULE_JOBS.CONTENT). */
 export const CONTENT_RULES_BY_JOB = {
-  'product-audit': rulesIn<StoreAuditInput>(contentProduct),
+  'product-audit': [
+    ...rulesIn<StoreAuditInput>(contentProduct),
+    ...rulesIn<StoreAuditInput>(contentProductSimilarity),
+    ...rulesIn<StoreAuditInput>(contentProductUnits),
+  ],
   'inventory-audit': rulesIn<StoreAuditInput>(contentInventory),
   'collection-audit': rulesIn<StoreAuditInput>(contentCollection),
   'blog-audit': rulesIn<StoreAuditInput>(contentBlog),

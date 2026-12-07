@@ -45,11 +45,11 @@ export interface MockCatalog {
 const gid = (type: string, id: number) => `gid://shopify/${type}/${id}`;
 const ONLINE_STORE = { id: gid('Publication', 1), catalog: { title: 'Online Store' } };
 
-/** Unique, complete product copy (≥ 30 words). */
+/** Unique, complete product copy (≥ 30 words); product 2 states a wrong conversion (P8-05). */
 const describe = (n: number): string =>
   `<p>Demo product ${n} is a soft, breathable piece made from organic cotton with reinforced seams. ` +
   'It keeps its shape after washing, layers easily under jackets and comes in relaxed sizing for everyday wear. ' +
-  'Care: machine wash cold, tumble dry low and iron on the reverse side when needed.</p>';
+  `Care: machine wash cold, tumble dry low and iron on the reverse side when needed.${n === 2 ? ' Length 70 cm (24 in).' : ''}</p>`;
 
 /** Article 1: short, an extra H1, an image without alt, links to a draft product and a missing collection. */
 const SHORT_ARTICLE =
@@ -100,6 +100,9 @@ export const MOCK_EXPECTED_CONTENT_FINDINGS: readonly (readonly [string, string]
   ['content.media.alt_missing', gid('MediaImage', 100)],
   ['content.inventory.zero_available', gid('ProductVariant', 1101)],
   ['content.product.title_duplicate', '*'],
+  // P8-05: a conversion that doesn't add up, and an ALL CAPS title among Title Case accessories.
+  ['content.product.unit_conversion_wrong', gid('Product', 2)],
+  ['content.product.title_case_inconsistent', '*'],
   ['content.product.compare_at_not_higher', gid('ProductVariant', 1201)],
   ['content.product.compare_at_not_higher', gid('ProductVariant', 1202)],
   ['content.media.aspect_inconsistent', gid('Product', 12)],
@@ -149,7 +152,8 @@ export function createMockCatalog(options: MockCatalogOptions = {}): MockCatalog
     const updatedAt = at(n);
     const product: Line = {
       id: productId,
-      title: `Demo Product ${n === 12 ? 11 : n}`,
+      // 11 breaks the Accessories' Title Case (P8-05); 12 repeats 11's title.
+      title: n === 11 ? 'DEMO PRODUCT 11' : `Demo Product ${n === 12 ? 11 : n}`,
       handle: `demo-product-${n}`,
       descriptionHtml: n === 3 ? '' : describe(n),
       vendor: n === 9 ? 'DEMO CO.' : 'Demo Co',

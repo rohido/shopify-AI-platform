@@ -98,6 +98,35 @@ export function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<s
   return groups;
 }
 
+/**
+ * Groups of two or more items connected by `linked` pairs (A~B and B~C put A, B and C together),
+ * in input order. Compares every pair: callers keep the item lists small (one bucket at a time).
+ */
+export function linkedGroups<T>(items: readonly T[], linked: (a: T, b: T) => boolean): T[][] {
+  const parent = items.map((_, index) => index);
+  const root = (index: number): number => {
+    let current = index;
+    while (parent[current] !== current) {
+      current = parent[current] ?? current;
+    }
+    return current;
+  };
+  for (let i = 0; i < items.length; i += 1) {
+    for (let j = i + 1; j < items.length; j += 1) {
+      if (root(i) !== root(j) && linked(items[i] as T, items[j] as T)) {
+        parent[root(j)] = root(i);
+      }
+    }
+  }
+  const groups = new Map<number, T[]>();
+  items.forEach((item, index) => {
+    const group = groups.get(root(index)) ?? [];
+    group.push(item);
+    groups.set(root(index), group);
+  });
+  return [...groups.values()].filter((group) => group.length > 1);
+}
+
 export const pageEvidence = (page: AuditPage): EvidenceItem => ({
   kind: 'url',
   label: 'Page',
