@@ -204,4 +204,6 @@ docs/           PLAN.md (status), DECISIONS.md (why)
 
 - Commit locally at the end of every phase (and at verified milestones), only with `pnpm check` green —
   Aditya asked for this on 2026-11-30. Never push or open PRs unless he asks.
+- No CI/CD: no GitHub Actions or other pipelines (Aditya, 2026-12-08). `pnpm check` on the
+  developer's machine before every commit is the only gate. Don't add workflows back.
 - **Never** add `Co-Authored-By` or any AI attribution to commits or PRs.

@@ -918,3 +918,11 @@ checks.
 - **Modules:** `ux-session.ts` (sessions, safety policy), `cart-state.ts` (`/cart.js`),
   `cart-page.ts` (this journey and its pure judges), `cart.ts` (add, drawer, checkout, empty
   cart); `ux.ts` keeps the other journeys and the runner.
+
+### D-048 · No CI/CD pipeline · 2026-12-08 · _supersedes the CI part of P0-13_
+
+Aditya doesn't want CI/CD for this project. The GitHub Actions workflow (Biome, typecheck, tests
+with Postgres/Valkey services, build on every push) is removed; its first run started with the
+first push to GitHub. The gate stays the same: `pnpm check` green on the developer's machine
+before every commit (CLAUDE.md). No deploy pipeline either: the server and web Dockerfiles stay,
+for building the production images by hand (Phase 13).

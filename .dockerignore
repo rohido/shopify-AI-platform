@@ -8,6 +8,5 @@
 **/.env.*
 apps/server/src/generated
 .git
-.github
 docs
 infra/terraform
