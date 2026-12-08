@@ -74,6 +74,23 @@ describe('UX rules', () => {
     });
   });
 
+  it('report broken collection filters, sorting and pagination (P9-03)', () => {
+    const outcome = runRules(UX_RULES, {
+      now: '2026-12-08T10:00:00Z',
+      results: [
+        result('collection.filter', 'FAILED', { actual: '2 problems' }),
+        result('collection.sort', 'PASSED'),
+        result('collection.pagination', 'SKIPPED'),
+      ],
+    });
+    expect(outcome.findings.map((f) => [f.rule.id, f.severity, f.finding.detail])).toEqual([
+      ['ux.collection.filter', 'HIGH', '2 problems'],
+    ]);
+    const status = (id: string) => outcome.executions.find((e) => e.rule.id === id)?.status;
+    expect(status('ux.collection.sort')).toBe('EXECUTED');
+    expect(status('ux.collection.pagination')).toBe('NOT_APPLICABLE');
+  });
+
   it('report each way the cart page goes wrong, and only what was checked (P9-02)', () => {
     const data = {
       now: '2026-12-07T10:00:00Z',

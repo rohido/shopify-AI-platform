@@ -1,12 +1,14 @@
 import type { Browser, Page } from 'playwright-core';
 import { gotoUnblocked, StoreBlockedError } from './blocked.js';
 import { openSession, type PageSession, type ViewportSpec } from './session.js';
-import { dismissOverlays, waitForQuietNetwork } from './stabilize.js';
+import { dismissOverlays, PAGE_FETCH_MS, waitForQuietNetwork } from './stabilize.js';
 import type { UxPlan, UxRunOptions, UxTestId, UxTestResult } from './ux-types.js';
 
 /** How the UX journeys run: isolated sessions, outcome-checked, never past the checkout redirect. */
 
 export const DETAILS = 20;
+/** How long one journey session may run before it is closed and its unfinished steps reported. */
+const SESSION_MS = 4 * 60_000;
 export const CHECKOUT = /\/checkouts?(\/|$|\?)|checkout\.shopify\.com|\/cart\/checkout/i;
 /**
  * What journeys may POST to: cart endpoints, and the Storefront API that themes and the platform's
@@ -71,6 +73,23 @@ function unfinished(error: unknown, pageUrl: string | null): Outcome {
 const screenshotOf = (page: Page): Promise<Buffer | null> =>
   page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide' }).catch(() => null);
 
+/**
+ * Ends a journey that runs past `SESSION_MS`: closing its page makes whatever it waits on fail,
+ * so one stuck page can't hold the UX job forever.
+ */
+function withDeadline<T>(work: Promise<T>, session: PageSession): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      reject(
+        new Error(`The journey took longer than ${SESSION_MS / 60_000} minutes and was stopped`),
+      );
+      void session.page.close().catch(() => undefined);
+    }, SESSION_MS);
+  });
+  return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
+}
+
 /** A fresh journey session; whatever happens, its cart is emptied and it is closed. */
 async function withSession<T>(
   ctx: Ctx,
@@ -108,7 +127,7 @@ export function inSession(
   return withSession(ctx, viewport, async (session) => {
     let outcome: Outcome;
     try {
-      outcome = await body(session);
+      outcome = await withDeadline(body(session), session);
     } catch (error) {
       outcome = unfinished(error, session.page.url() || null);
     }
@@ -161,7 +180,7 @@ export function inSessionSteps(
     };
     let stopped: Outcome | null = null;
     try {
-      await body(session, record);
+      await withDeadline(body(session, record), session);
     } catch (error) {
       stopped = unfinished(error, session.page.url() || null);
     }
@@ -192,9 +211,9 @@ async function clearCart(session: PageSession, origin: string): Promise<void> {
   if (new URL(session.page.url()).origin !== origin) {
     await session.page.goto(`${origin}/cart.js`, { waitUntil: 'commit' });
   }
-  await session.page.evaluate(async () => {
-    await fetch('/cart/clear.js', { method: 'POST' });
-  });
+  await session.page.evaluate(async (timeoutMs) => {
+    await fetch('/cart/clear.js', { method: 'POST', signal: AbortSignal.timeout(timeoutMs) });
+  }, PAGE_FETCH_MS);
 }
 
 /** Loads a page like a shopper; throws `StoreBlockedError` when the store blocks it. */

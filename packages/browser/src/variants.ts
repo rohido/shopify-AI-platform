@@ -1,6 +1,6 @@
 import type { Page } from 'playwright-core';
 import { currencyDecimals, showsAmount } from './money.js';
-import { waitForQuietNetwork } from './stabilize.js';
+import { PAGE_FETCH_MS, waitForQuietNetwork } from './stabilize.js';
 
 /**
  * Variant matrix (P9-01): a shopper picks each variant on the product page; the page must then
@@ -360,8 +360,14 @@ export async function checkProductVariants(
   const product = parseProductJson(
     await page
       .evaluate(
-        async (url) => (await fetch(url, { headers: { accept: 'application/json' } })).json(),
-        path,
+        async ({ url, timeoutMs }) =>
+          (
+            await fetch(url, {
+              headers: { accept: 'application/json' },
+              signal: AbortSignal.timeout(timeoutMs),
+            })
+          ).json(),
+        { url: path, timeoutMs: PAGE_FETCH_MS },
       )
       .catch(() => null),
   );

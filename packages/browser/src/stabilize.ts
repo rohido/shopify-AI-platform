@@ -4,6 +4,12 @@ const FREEZE_CSS = `*,*::before,*::after{animation-duration:0s!important;animati
 animation-iteration-count:1!important;transition-duration:0s!important;transition-delay:0s!important;
 caret-color:transparent!important;scroll-behavior:auto!important}`;
 
+/**
+ * How long a request made from the page (`/cart.js`, product JSON, link checks) may take. Without
+ * a limit one stuck request would hold its journey, and the whole UX job, forever.
+ */
+export const PAGE_FETCH_MS = 15_000;
+
 interface Traffic {
   inFlight: Set<Request>;
   lastActivity: number;

@@ -134,6 +134,43 @@ export const cartLine = uxTestRule({
   recommendation: 'Fix the cart template.',
 });
 
+// ---------- collections (P9-03) ----------
+
+export const collectionFilter = uxTestRule({
+  testId: 'collection.filter',
+  id: 'ux.collection.filter',
+  severity: 'HIGH',
+  findingType: 'DEFECT',
+  title: 'Filters show products that don’t match',
+  description:
+    'After choosing a filter on a collection page, products that don’t meet it were still listed (checked against each product’s own data), or the filter changed nothing. Shoppers can’t narrow down the catalogue.',
+  recommendation:
+    'Check the filter setup in Search & Discovery and the theme’s filter form (the values it sends and the results it renders).',
+});
+
+export const collectionSort = uxTestRule({
+  testId: 'collection.sort',
+  id: 'ux.collection.sort',
+  severity: 'MEDIUM',
+  findingType: 'DEFECT',
+  title: 'Sorting by price puts products out of order',
+  description:
+    'With “Price, low to high” chosen, the collection lists products that cost more before cheaper ones (sold-out products listed last are allowed).',
+  recommendation:
+    'Fix the theme’s sort control or the prices its product cards show; check apps that reorder collections.',
+});
+
+export const collectionPagination = uxTestRule({
+  testId: 'collection.pagination',
+  id: 'ux.collection.pagination',
+  severity: 'HIGH',
+  findingType: 'DEFECT',
+  title: 'Shoppers can’t reach the rest of the collection',
+  description:
+    'The collection holds more products than its first page shows, but the next page, “Load more” or infinite scroll brings no new products, or repeats the first page.',
+  recommendation: 'Fix the collection’s pagination or infinite scroll in the theme.',
+});
+
 // ---------- the cart page (P9-02) ----------
 
 export const cartPersistence = uxTestRule({

@@ -5,6 +5,7 @@ import {
   addFromPage,
   CART_LINES,
   type CartState,
+  cartSettles,
   formatMoney,
   isRecord,
   quantityOf,
@@ -12,7 +13,7 @@ import {
   textOf,
 } from './cart-state.js';
 import { amountsIn, currencyDecimals, showsAmount } from './money.js';
-import { waitForQuietNetwork } from './stabilize.js';
+import { PAGE_FETCH_MS, waitForQuietNetwork } from './stabilize.js';
 import {
   type Ctx,
   inSessionSteps,
@@ -46,8 +47,6 @@ const APPLY_MARK = 'data-qa-apply';
 /** How the platform or theme says a code didn't work. */
 const INVALID_CODE =
   /invalid|not valid|isn[’']t valid|can[’']?t be (applied|used)|cannot be (applied|used)|couldn[’']t be (applied|used)|does(n[’']t| not) exist|not (found|recogni[sz]ed|applicable|eligible|available)|isn[’']t (available|eligible)|unavailable|unable to apply|enter a valid|expired/i;
-/** How long a cart change may take to show in the platform's cart. */
-const SETTLE_MS = 5_000;
 /** How a store says the quantity is capped (stock, purchase limits). */
 const QUANTITY_CAP = /only \d+|not enough|maximum|limit|no more|in stock|available/i;
 
@@ -262,23 +261,6 @@ export function judgeFreeShipping(states: readonly { label: string; view: CartVi
 }
 
 /** Changes the marked line's quantity by one, with its +/− button or by typing. */
-/**
- * Waits (bounded) until the platform's cart shows the change an action started: themes debounce
- * quantity clicks or send them late, and then re-render the cart.
- */
-async function cartSettles(page: Page, done: (cart: CartState) => boolean): Promise<void> {
-  const deadline = Date.now() + SETTLE_MS;
-  for (;;) {
-    await waitForQuietNetwork(page, 400, 10_000);
-    if (done(await readCart(page)) || Date.now() > deadline) {
-      break;
-    }
-    await page.waitForTimeout(500);
-  }
-  // The theme re-renders the cart once the change is in.
-  await waitForQuietNetwork(page, 400, 5_000);
-}
-
 async function stepQuantity(
   page: Page,
   by: 1 | -1,
@@ -435,13 +417,14 @@ async function tryInvalidCode(page: Page, before: CartState): Promise<Outcome> {
   const messages = (await messagesNear(field)).filter((text) => !earlier.includes(text));
   // Take the made-up code off the cart again.
   await page
-    .evaluate(async () => {
+    .evaluate(async (timeoutMs) => {
       await fetch('/cart/update.js', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ discount: '' }),
+        signal: AbortSignal.timeout(timeoutMs),
       });
-    })
+    }, PAGE_FETCH_MS)
     .catch(() => undefined);
   // The most specific message: the error itself, not the block around it.
   const explained = messages

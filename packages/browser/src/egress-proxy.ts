@@ -32,6 +32,8 @@ export interface EgressProxyOptions {
   maxConnections?: number;
   /** Bytes relayed in both directions over the proxy's lifetime. */
   maxBytes?: number;
+  /** How long a tunnel may sit idle before both sides are closed (default 60 s). */
+  idleTimeoutMs?: number;
 }
 
 export type EgressBlockReason =
@@ -118,6 +120,7 @@ export async function startEgressProxy(options: EgressProxyOptions): Promise<Egr
   const allowPrivate = options.allowPrivateNetworks ?? false;
   const maxConnections = options.maxConnections ?? 1_000;
   const maxBytes = options.maxBytes ?? 100 * 1024 * 1024;
+  const idleTimeoutMs = options.idleTimeoutMs ?? IDLE_TIMEOUT_MS;
   const guardedLookup = createGuardedLookup({
     allowPrivateNetworks: allowPrivate,
     lookup: options.lookup,
@@ -217,10 +220,16 @@ export async function startEgressProxy(options: EgressProxyOptions): Promise<Egr
         }
         hold(client);
         hold(upstream);
-        upstream.setTimeout(IDLE_TIMEOUT_MS, () => upstream.destroy());
-        // A normal end flows through the pipes (buffered bytes still reach the browser); errors
-        // and a vanished browser tear both sides down.
+        upstream.setTimeout(idleTimeoutMs, () => upstream.destroy());
+        // A normal end flows through the pipes (buffered bytes still reach the browser). Any other
+        // end of the upstream (idle timeout, error) closes the browser's side too: a tunnel left
+        // open without an upstream swallows the browser's next request, which then waits forever.
         upstream.on('error', () => client.destroy());
+        upstream.on('close', () => {
+          if (!upstream.readableEnded) {
+            client.destroy();
+          }
+        });
         client.on('close', () => upstream.destroy());
         client.write('HTTP/1.1 200 Connection Established\r\n\r\n');
         if (head.length > 0) {

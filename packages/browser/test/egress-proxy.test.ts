@@ -183,6 +183,33 @@ describe('egress proxy', () => {
     );
   });
 
+  it('closes the browser’s side of a tunnel whose upstream went idle', async () => {
+    // A tunnel left open without its upstream swallows the browser's next request for good.
+    const idle = await startEgressProxy(options({ idleTimeoutMs: 200 }));
+    try {
+      const closed = await new Promise<boolean>((resolve) => {
+        const socket = connect(proxyPort(idle), LOOPBACK);
+        const timer = setTimeout(() => {
+          socket.destroy();
+          resolve(false);
+        }, 3_000);
+        socket.on('connect', () =>
+          socket.write(`CONNECT ${TUNNEL}:443 HTTP/1.1\r\nHost: ${TUNNEL}:443\r\n\r\n`),
+        );
+        socket.on('close', () => {
+          clearTimeout(timer);
+          resolve(true);
+        });
+        socket.on('error', () => undefined);
+        // Read the proxy's answer: a paused socket never reports the end.
+        socket.resume();
+      });
+      expect(closed).toBe(true);
+    } finally {
+      await idle.close();
+    }
+  });
+
   it('caps connections and bytes per run', async () => {
     const counted = await startEgressProxy(options({ maxConnections: 1 }));
     try {

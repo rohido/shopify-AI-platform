@@ -881,6 +881,14 @@ checks.
   same meaning in HTTP list syntax). Fixtures speak HTTP/1.1, where Chromium joins with commas
   itself, so the test puts such a copy in the cache directly.
 
+- **Nothing may wait forever** (added 2026-12-08, after a UX job hung for 40 minutes on the real
+  store). The egress proxy closed an idle upstream after 60 s but left the browser's side of the
+  tunnel open, so Chromium sent its next request into a dead tunnel and waited for good. Any end
+  of the upstream other than a normal one now closes the browser's side too. On top of that,
+  requests made from the page (`/cart.js`, product JSON, link checks) give up after 15 s
+  (`PAGE_FETCH_MS`; a timed-out cart read is tried once more), and a journey session is stopped
+  after 4 minutes with its unfinished steps reported, never the job held.
+
 ### D-047 · Cart journeys: the cart page step by step (Phase 9) · 2026-12-07
 
 - **One session, one item, a test per step.** The product the add-to-cart test managed to add is
@@ -926,3 +934,34 @@ with Postgres/Valkey services, build on every push) is removed; its first run st
 first push to GitHub. The gate stays the same: `pnpm check` green on the developer's machine
 before every commit (CLAUDE.md). No deploy pipeline either: the server and web Dockerfiles stay,
 for building the production images by hand (Phase 13).
+
+### D-049 · Collection journeys: filters, price sort, pagination (Phase 9) · 2026-12-08
+
+- **One session on the biggest sampled collection.** Candidates are the sampled collection pages
+  and `/collections/all`; the platform's `/collections/<handle>/products.json` says how many
+  products each holds. About four page loads and at most 28 small JSON requests per audit.
+- **Filters are checked against the product data.** Shopify's storefront filters (`filter.*`
+  URL parameters, set up in Search & Discovery) are offered by the theme. The journey picks one
+  the product JSON (`/products/<handle>.js`) can confirm: availability (in stock), product type,
+  vendor, a variant option or a tag. Price ranges and metafield filters can't be confirmed and
+  are never picked. A filter whose shown count proves it narrows the list goes first. It is
+  chosen like a shopper would: the dropdown or accordion opened, the label clicked, “Apply”
+  pressed when the theme waits for it. Every product then shown (up to 12) must meet it. A filter
+  that changes nothing although its count says it should is a defect too.
+- **Price sort.** “Price, low to high” is chosen from the theme's sort control (dropdown, radio
+  list or link). The order is checked by each product's lowest variant price from its product
+  JSON, which is what Shopify sorts by: on the real store the ski wax card shows its first
+  variant (₹24.95) while its cheapest variant costs ₹9.95, so judging by card prices called a
+  correct sort wrong. Card prices (lowest amount on the card, `Shopify.currency.active`) are the
+  fallback when the product JSON is missing. No product may cost less than the one before it.
+  Sold-out products listed last (a Search & Discovery setting) are checked as their own run.
+- **Pagination only when it's needed.** When the collection holds more products than the first
+  page shows, a next page (`rel="next"`), a “Load more” button or infinite scroll must bring new
+  products, none repeated from the first page. No way past the first page is a defect.
+- **The grid, not the address, says when a choice took effect.** Horizon writes the parameter
+  into the address first and fetches the new grid about a second later, so the journey waits for
+  the grid to change before reading it. When the theme's control doesn't respond to the click
+  (Horizon's “In stock” label didn't tick its checkbox for us), the choice is applied through the
+  page address — exactly what the control sends, since Shopify's filters and sorting are URL
+  parameters — and the result says so. The finding is about the products shown, not the click.
+- **Rules:** filters and pagination are HIGH defects, price sort MEDIUM.

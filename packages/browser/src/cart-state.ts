@@ -1,5 +1,6 @@
 import type { Page } from 'playwright-core';
 import { currencyDecimals } from './money.js';
+import { PAGE_FETCH_MS, waitForQuietNetwork } from './stabilize.js';
 
 /** The cart as the platform reports it (`/cart.js`), shared by the cart journeys. */
 
@@ -60,7 +61,20 @@ export function parseCart(value: unknown): CartState {
 }
 
 export async function readCart(page: Page): Promise<CartState> {
-  const raw: unknown = await page.evaluate(async () => (await fetch('/cart.js')).json());
+  const read = (): Promise<unknown> =>
+    page.evaluate(
+      async (timeoutMs) =>
+        (await fetch('/cart.js', { signal: AbortSignal.timeout(timeoutMs) })).json(),
+      PAGE_FETCH_MS,
+    );
+  // A store busy with the cart (a change still running, throttling) can hold one read past the
+  // limit; the next one usually gets through.
+  const raw = await read().catch((error: unknown) => {
+    if (error instanceof Error && /TimeoutError|timed out/.test(error.message)) {
+      return read();
+    }
+    throw error;
+  });
   return parseCart(raw);
 }
 
@@ -72,11 +86,35 @@ export const formatMoney = (cents: number, cart: CartState): string =>
 
 /** Puts one unit of the variant in this session's cart, as a theme's script would. */
 export async function addFromPage(page: Page, variantId: number): Promise<void> {
-  await page.evaluate(async (id) => {
-    await fetch('/cart/add.js', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ id, quantity: 1 }),
-    });
-  }, variantId);
+  await page.evaluate(
+    async ({ id, timeoutMs }) => {
+      await fetch('/cart/add.js', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ id, quantity: 1 }),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    },
+    { id: variantId, timeoutMs: PAGE_FETCH_MS },
+  );
+}
+
+/** How long a cart change may take to show in the platform's cart. */
+const SETTLE_MS = 5_000;
+
+/**
+ * Waits (bounded) until the platform's cart shows the change an action started: themes send
+ * add-to-cart and quantity requests late or debounce them, and then re-render the cart.
+ */
+export async function cartSettles(page: Page, done: (cart: CartState) => boolean): Promise<void> {
+  const deadline = Date.now() + SETTLE_MS;
+  for (;;) {
+    await waitForQuietNetwork(page, 400, 10_000);
+    if (done(await readCart(page)) || Date.now() > deadline) {
+      break;
+    }
+    await page.waitForTimeout(500);
+  }
+  // The theme re-renders the cart once the change is in.
+  await waitForQuietNetwork(page, 400, 5_000);
 }

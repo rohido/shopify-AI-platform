@@ -39,6 +39,7 @@ const SCHEMA_ORG = 'https://schema.org';
 const ROUTES = {
   home: '/',
   all: '/collections/all',
+  allJson: '/collections/all/products.json',
   about: '/pages/about',
   refunds: '/policies/refund-policy',
   search: '/search',
@@ -66,12 +67,54 @@ const ROUTES = {
 } as const;
 
 const PRODUCTS = [
-  { handle: 'linen-shirt', title: 'Linen Shirt', variants: [41, 42], price: '48.00' },
-  { handle: 'canvas-tote', title: 'Canvas Tote', variants: [51], price: '24.00' },
-  { handle: 'wool-beanie', title: 'Wool Beanie', variants: [61], price: '19.00' },
-  { handle: 'broken-layout', title: 'Broken Layout Tee', variants: [71], price: '30.00' },
-  { handle: 'trail-sneaker', title: 'Trail Sneaker', variants: [81, 82, 83], price: '89.00' },
+  {
+    handle: 'linen-shirt',
+    title: 'Linen Shirt',
+    variants: [41, 42],
+    price: '48.00',
+    vendor: 'Fixture Mills',
+    type: 'Shirts',
+    tags: ['linen', 'summer'],
+  },
+  {
+    handle: 'canvas-tote',
+    title: 'Canvas Tote',
+    variants: [51],
+    price: '24.00',
+    vendor: 'Fixture Mills',
+    type: 'Bags',
+    tags: ['canvas'],
+  },
+  {
+    handle: 'wool-beanie',
+    title: 'Wool Beanie',
+    variants: [61],
+    price: '19.00',
+    vendor: 'North Knits',
+    type: 'Hats',
+    tags: ['wool', 'winter'],
+  },
+  {
+    handle: 'broken-layout',
+    title: 'Broken Layout Tee',
+    variants: [71],
+    price: '30.00',
+    vendor: 'Fixture Mills',
+    type: 'Shirts',
+    tags: ['cotton'],
+  },
+  {
+    handle: 'trail-sneaker',
+    title: 'Trail Sneaker',
+    variants: [81, 82, 83],
+    price: '89.00',
+    vendor: 'Trail Co',
+    type: 'Shoes',
+    tags: ['outdoor'],
+  },
 ];
+/** “All products” shows this many per page, like a theme's pagination setting. */
+const COLLECTION_PAGE_SIZE = 3;
 
 /** Listed in “All products” only, so the home page stays as the layout checks expect. */
 const COLLECTION_ONLY = new Set(['broken-layout', 'trail-sneaker']);
@@ -123,6 +166,9 @@ header .logo{font-weight:700;font-size:20px;color:inherit;text-decoration:none}
 .qty-input{width:64px;min-height:44px;font-size:16px;text-align:center}.cart-item__remove{min-height:44px;padding:8px 12px;font-size:16px;background:none;border:0;text-decoration:underline;cursor:pointer}
 .cart-discount summary{display:block;min-height:44px;padding:10px 0;cursor:pointer}.cart-discount input{min-height:44px;font-size:16px;padding:8px}
 .cart-discount__error{color:#b91c1c}
+.facets{display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-bottom:16px}.facet summary{display:block;min-height:44px;padding:10px 0;cursor:pointer}
+.facet ul{list-style:none;padding:0;margin:0}.facet label{display:block;min-height:44px;padding:10px 0}
+.pagination a{display:inline-block;min-height:44px;padding:10px 16px;margin-top:16px}
 .drawer{position:fixed;top:0;left:0;bottom:0;width:280px;background:#fff;box-shadow:2px 0 12px #0003;transform:translateX(-100%);padding:24px;z-index:20}
 .drawer.open{transform:none}.drawer a{display:block;padding:12px 0;color:inherit;font-size:18px}
 main{max-width:1100px;margin:0 auto;padding:24px}
@@ -175,6 +221,12 @@ export interface FixtureFaults {
   discountMessage: boolean;
   /** The header's cart button opens nothing. */
   cartDrawer: boolean;
+  /** “Price, low to high” orders by title instead. */
+  collectionSort: boolean;
+  /** The product type filter is ignored. */
+  collectionFilter: boolean;
+  /** Page 2 of a collection repeats page 1. */
+  collectionPages: boolean;
 }
 const SLOW_CART_MS = 1_500;
 const NO_FAULTS: FixtureFaults = {
@@ -194,6 +246,9 @@ const NO_FAULTS: FixtureFaults = {
   freeShipping: false,
   discountMessage: false,
   cartDrawer: false,
+  collectionSort: false,
+  collectionFilter: false,
+  collectionPages: false,
 };
 
 /** What a throttled storefront serves instead of the page (Cloudflare-style challenge). */
@@ -317,7 +372,65 @@ const srcset = (handle: string) =>
   SIZES.map((size) => `${productImage(handle, size)} ${size}w`).join(', ');
 
 const card = (p: (typeof PRODUCTS)[number]) =>
-  `<a class="card" href="${ROUTES.product(p.handle)}"><img src="${productImage(p.handle, 400)}" srcset="${srcset(p.handle)}" sizes="(min-width: 700px) 280px, 100vw" width="600" height="600" alt="${p.title}"><h3>${p.title}</h3><p>$${p.price}</p></a>`;
+  `<a class="card" href="${ROUTES.product(p.handle)}"><img src="${productImage(p.handle, 400)}" srcset="${srcset(p.handle)}" sizes="(min-width: 700px) 280px, 100vw" width="600" height="600" alt="${p.title}"><h3>${p.title}</h3><p class="price">${p.handle === SNEAKER.handle ? 'From ' : ''}$${p.price}</p></a>`;
+
+const SORTS = [
+  ['manual', 'Featured'],
+  ['price-ascending', 'Price, low to high'],
+  ['price-descending', 'Price, high to low'],
+  ['title-ascending', 'Alphabetically, A-Z'],
+] as const;
+const lowestPrice = (p: (typeof PRODUCTS)[number]) =>
+  Math.min(...p.variants.map((id) => VARIANT_PRICES.get(id) ?? 0));
+
+/**
+ * “All products” (P9-03): storefront filters (product type, availability), sorting and
+ * pagination, answered by the server like Shopify's collection template; the form submits itself
+ * when a filter or the sort changes.
+ */
+function collectionPage(params: URLSearchParams): string {
+  const types = params.getAll('filter.p.product_type');
+  const filtered = PRODUCTS.filter(
+    (p) => types.length === 0 || faults.collectionFilter || types.includes(p.type),
+  );
+  const sort = params.get('sort_by') ?? 'manual';
+  const byTitle = (a: (typeof PRODUCTS)[number], b: (typeof PRODUCTS)[number]) =>
+    a.title.localeCompare(b.title);
+  const sorted = [...filtered].sort((a, b) => {
+    if (sort === 'price-ascending') {
+      return faults.collectionSort ? byTitle(a, b) : lowestPrice(a) - lowestPrice(b);
+    }
+    if (sort === 'price-descending') {
+      return lowestPrice(b) - lowestPrice(a);
+    }
+    return sort === 'title-ascending' ? byTitle(a, b) : 0;
+  });
+  const pages = Math.max(1, Math.ceil(sorted.length / COLLECTION_PAGE_SIZE));
+  const page = Math.min(pages, Math.max(1, Number(params.get('page')) || 1));
+  const start = faults.collectionPages ? 0 : (page - 1) * COLLECTION_PAGE_SIZE;
+  const shown = sorted.slice(start, start + COLLECTION_PAGE_SIZE);
+  const next = new URLSearchParams(params);
+  next.set('page', String(page + 1));
+  const typeOptions = [...new Set(PRODUCTS.map((p) => p.type))]
+    .map(
+      (type) =>
+        `<li><label><input type="checkbox" name="filter.p.product_type" value="${type}"${types.includes(type) ? ' checked' : ''}> ${type} (${PRODUCTS.filter((p) => p.type === type).length})</label></li>`,
+    )
+    .join('');
+  const sortOptions = SORTS.map(
+    ([value, label]) =>
+      `<option value="${value}"${value === sort ? ' selected' : ''}>${label}</option>`,
+  ).join('');
+  const inStock = params.get('filter.v.availability') === '1' ? ' checked' : '';
+  return `<form class="facets" action="${ROUTES.all}" method="get">
+<details class="facet"><summary>Product type</summary><ul>${typeOptions}</ul></details>
+<details class="facet"><summary>Availability</summary><ul><li><label><input type="checkbox" name="filter.v.availability" value="1"${inStock}> In stock (${PRODUCTS.length})</label></li></ul></details>
+<label for="sort-by">Sort by</label><select id="sort-by" name="sort_by">${sortOptions}</select></form>
+<p class="collection-count">${sorted.length} products</p>
+<div class="grid">${shown.map(card).join('')}</div>
+${page < pages ? `<nav class="pagination" aria-label="Pagination"><a rel="next" href="${ROUTES.all}?${next}">Next page</a></nav>` : ''}
+<script>document.querySelector('.facets').addEventListener('change',function(event){event.currentTarget.submit();});</script>`;
+}
 
 /**
  * Product JSON-LD the way Shopify themes print it, with absolute URLs on the shop's own origin
@@ -485,6 +598,10 @@ function productJson(p: (typeof PRODUCTS)[number]): string {
   return JSON.stringify({
     handle: p.handle,
     title: p.title,
+    vendor: p.vendor,
+    type: p.type,
+    tags: p.tags,
+    available: variants.some((variant) => variant.available),
     options: p.handle === SNEAKER.handle ? SNEAKER.options : ['Size'],
     featured_image: productImage(p.handle, 1200),
     variants: variants.map((variant) => ({
@@ -783,16 +900,24 @@ ${q ? `<p class="results-count">${found.length} results</p><div class="grid sear
         ),
       );
     }
-    if (path === ROUTES.home || path === ROUTES.all) {
-      const visible = PRODUCTS.filter((p) => !COLLECTION_ONLY.has(p.handle) || path === ROUTES.all);
+    if (path === ROUTES.home) {
+      const visible = PRODUCTS.filter((p) => !COLLECTION_ONLY.has(p.handle));
       return send(
         200,
-        layout(
-          path === ROUTES.home ? 'Fixture Shop' : 'All products',
-          path === ROUTES.home ? 'index' : 'collection',
-          `<div class="grid">${visible.map(card).join('')}</div>`,
-        ),
+        layout('Fixture Shop', 'index', `<div class="grid">${visible.map(card).join('')}</div>`),
       );
+    }
+    if (path === ROUTES.all) {
+      return send(200, layout('All products', 'collection', collectionPage(url.searchParams)));
+    }
+    if (path === ROUTES.allJson) {
+      const products = PRODUCTS.map((p) => ({
+        handle: p.handle,
+        title: p.title,
+        vendor: p.vendor,
+        product_type: p.type,
+      }));
+      return send(200, JSON.stringify({ products }), 'application/json');
     }
     const json = PRODUCTS.find((p) => path === ROUTES.productJson(p.handle));
     if (json) {

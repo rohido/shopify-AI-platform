@@ -1,8 +1,9 @@
 import type { Browser } from 'playwright-core';
 import { gotoUnblocked, StoreBlockedError } from './blocked.js';
 import { cartJourneys, emptyCart } from './cart.js';
+import { collectionJourneys } from './collection.js';
 import type { SessionLog } from './session.js';
-import { dismissOverlays, stabilize } from './stabilize.js';
+import { dismissOverlays, PAGE_FETCH_MS, stabilize } from './stabilize.js';
 import { type Ctx, DETAILS, inSession, open, skipped } from './ux-session.js';
 import type { UxPlan, UxRunOptions, UxTestId, UxTestResult } from './ux-types.js';
 import {
@@ -120,9 +121,14 @@ async function linksResolve(ctx: Ctx): Promise<UxTestResult> {
         // Asked from the page, like a shopper's browser (D-046), and paced like page loads.
         await ctx.options.gate?.navigation(new URL(href).hostname);
         const status = await page.evaluate(
-          async ({ url, leavesStore }) => {
+          async ({ url, leavesStore, timeoutMs }) => {
             const ask = (method: string, redirect: RequestRedirect) =>
-              fetch(url, { method, redirect, credentials: 'include' });
+              fetch(url, {
+                method,
+                redirect,
+                credentials: 'include',
+                signal: AbortSignal.timeout(timeoutMs),
+              });
             try {
               let response = await ask('HEAD', 'manual');
               if (response.type === 'opaqueredirect') {
@@ -141,7 +147,7 @@ async function linksResolve(ctx: Ctx): Promise<UxTestResult> {
               return 0;
             }
           },
-          { url: href, leavesStore: LEAVES_STORE },
+          { url: href, leavesStore: LEAVES_STORE, timeoutMs: PAGE_FETCH_MS },
         );
         if (status === LEAVES_STORE) {
           leaving.push(href);
@@ -446,6 +452,7 @@ export async function runUxTests(
     await linksResolve(ctx),
     await mobileMenu(ctx),
     await searchResults(ctx),
+    ...(await collectionJourneys(ctx)),
     ...(await cartJourneys(ctx)),
     ...(await variantJourneys(ctx)),
     await emptyCart(ctx),

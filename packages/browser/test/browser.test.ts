@@ -395,6 +395,9 @@ describe('UX Basic tests', () => {
       'nav.links_resolve': 'PASSED',
       'nav.mobile_menu': 'PASSED',
       'search.results': 'PASSED',
+      'collection.filter': 'PASSED',
+      'collection.sort': 'PASSED',
+      'collection.pagination': 'PASSED',
       'cart.add_to_cart': 'PASSED',
       'cart.page_line': 'PASSED',
       'cart.persistence': 'PASSED',
@@ -413,6 +416,13 @@ describe('UX Basic tests', () => {
       'cart.empty_state': 'PASSED',
     });
     const by = (id: string) => results.find((result) => result.testId === id);
+    // The collection journeys (P9-03).
+    expect(by('collection.filter')).toMatchObject({
+      action: 'Filter by “Shirts”',
+      actual: '2 products shown, all match (checked 2)',
+    });
+    expect(by('collection.sort')?.actual).toBe('3 products in price order');
+    expect(by('collection.pagination')?.actual).toBe('The next page added 2 products');
     expect(by('cart.add_to_cart')?.actual).toBe('item count 0 → 1; variants in cart: 41');
     // The cart page journey, step by step (P9-02).
     expect(by('cart.quantity')?.actual).toBe('1 → 2 → 1 in the cart and on the page');
@@ -472,6 +482,9 @@ describe('UX Basic tests', () => {
         'nav.links_resolve': 'ERRORED',
         'nav.mobile_menu': 'ERRORED',
         'search.results': 'ERRORED',
+        'collection.filter': 'ERRORED',
+        'collection.sort': 'ERRORED',
+        'collection.pagination': 'ERRORED',
         'cart.add_to_cart': 'ERRORED',
         'cart.page_line': 'SKIPPED',
         'cart.persistence': 'SKIPPED',
@@ -552,6 +565,45 @@ describe('UX Basic tests', () => {
       },
       { proxyUrl: proxy.url, isAllowedHost: (host) => host === HOST, userAgent: 'QA' },
     );
+
+  it('catches a filter that lets everything through, a wrong price sort and a repeated page', async () => {
+    shop.setFaults({ collectionSort: true, collectionFilter: true, collectionPages: true });
+    try {
+      const results = await runUxTests(
+        browser,
+        {
+          ...plan,
+          pages: [{ url: `http://${HOST}/collections/all`, pageType: 'COLLECTION' }],
+          variantProducts: [],
+        },
+        { proxyUrl: proxy.url, isAllowedHost: (host) => host === HOST, userAgent: 'QA' },
+      );
+      const by = (id: string) => results.find((result) => result.testId === id);
+      expect(by('collection.filter')).toMatchObject({
+        status: 'FAILED',
+        details: [
+          '“Canvas Tote” doesn’t match “Shirts”',
+          '“Wool Beanie” doesn’t match “Shirts”',
+          'Filtering by “Shirts” changed nothing (2 of 5 products match)',
+        ],
+      });
+      expect(by('collection.sort')).toMatchObject({
+        status: 'FAILED',
+        details: ['“Broken Layout Tee” (30.00) is listed before “Canvas Tote” (24.00)'],
+      });
+      expect(by('collection.pagination')).toMatchObject({
+        status: 'FAILED',
+        details: [
+          'The next page showed no new products',
+          '“Linen Shirt” is on the first page too',
+          '“Canvas Tote” is on the first page too',
+          '“Wool Beanie” is on the first page too',
+        ],
+      });
+    } finally {
+      shop.setFaults({ collectionSort: false, collectionFilter: false, collectionPages: false });
+    }
+  });
 
   it('catches a stale total, wrong free-shipping math, a silent discount and a dead drawer', async () => {
     shop.setFaults({

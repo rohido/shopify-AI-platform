@@ -69,6 +69,9 @@ describe('UX Basic audit (Phase 5)', () => {
       ['nav.links_resolve', 'PASSED'],
       ['nav.mobile_menu', 'PASSED'],
       ['search.results', 'PASSED'],
+      ['collection.filter', 'PASSED'],
+      ['collection.sort', 'PASSED'],
+      ['collection.pagination', 'PASSED'],
       ['cart.add_to_cart', 'PASSED'],
       ['cart.page_line', 'PASSED'],
       ['cart.persistence', 'PASSED'],
@@ -107,14 +110,14 @@ describe('UX Basic audit (Phase 5)', () => {
       await owner.agent.get(`${API}/test-runs/${healthy}/results/UX`).set(org()).expect(200)
     ).body as ModuleResultsDto;
     expect(card.card.state).toBe('SCORED');
-    expect(card.facts[0]).toMatchObject({ kind: 'UX', tests: 21, passed: 21, failed: 0 });
+    expect(card.facts[0]).toMatchObject({ kind: 'UX', tests: 24, passed: 24, failed: 0 });
     expect([...shop.carts.values()].every((items) => items.length === 0)).toBe(true);
     const exported = await owner.agent
       .get(`${API}/test-runs/${healthy}/ux-results/export`)
       .set(org())
       .buffer(true)
       .expect(200);
-    expect(String(exported.text).trimEnd().split('\r\n')).toHaveLength(22);
+    expect(String(exported.text).trimEnd().split('\r\n')).toHaveLength(25);
 
     shop.setFaults({ cart: true, mobileMenu: true });
     try {

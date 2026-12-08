@@ -1,7 +1,13 @@
 import type { Locator, Page } from 'playwright-core';
 import { CART_PAGE_STEPS, cartPageJourney } from './cart-page.js';
-import { type AddedItem, addFromPage, CART_LINES, quantityOf, readCart } from './cart-state.js';
-import { waitForQuietNetwork } from './stabilize.js';
+import {
+  type AddedItem,
+  addFromPage,
+  CART_LINES,
+  cartSettles,
+  quantityOf,
+  readCart,
+} from './cart-state.js';
 import { CHECKOUT, type Ctx, inSession, open, skipped } from './ux-session.js';
 import type { UxTestResult } from './ux-types.js';
 
@@ -81,9 +87,9 @@ async function addToCart(
       const before = await readCart(page);
       await page.locator(ADD_BUTTON).first().click();
       // The theme may navigate (cart page) or update a drawer; either way the cart is the truth.
-      // Real stores can take seconds to answer the add request the click started.
+      // Real stores can take seconds to send and answer the add request the click started.
       await page.waitForLoadState('load').catch(() => undefined);
-      await waitForQuietNetwork(page, 400, 10_000);
+      await cartSettles(page, (cart) => cart.itemCount > before.itemCount);
       const cart = await readCart(page);
       const inCart =
         variantId === null
