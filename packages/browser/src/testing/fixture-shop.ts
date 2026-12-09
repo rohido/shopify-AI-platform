@@ -154,7 +154,15 @@ const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 const CSS = `
 *{box-sizing:border-box}body{margin:0;font:16px/1.5 system-ui,sans-serif;color:#1a1a1a}
-header{display:flex;align-items:center;justify-content:space-between;padding:16px 24px;border-bottom:1px solid #eee}
+header{display:flex;align-items:center;justify-content:space-between;padding:16px 24px;border-bottom:1px solid #eee;position:sticky;top:0;background:#fff;z-index:10}
+.nav-dropdown{display:inline-block;position:relative;margin-left:20px}.nav-dropdown summary{display:inline-block;min-height:44px;padding:10px 4px;cursor:pointer}
+.nav-dropdown__panel{position:absolute;top:100%;left:0;min-width:200px;padding:8px 16px;background:#fff;border:1px solid #eee;z-index:20}.nav-dropdown__panel a{display:block;margin:0;padding:10px 0}
+.drawer summary{display:block;min-height:44px;padding:12px 0;font-size:18px;cursor:pointer}
+.nav-hover{display:inline-block;position:relative}.nav-hover__disclosure{min-width:24px;min-height:24px;border:0;background:none;cursor:pointer}
+.nav-hover__panel{visibility:hidden;position:absolute;top:100%;left:0;min-width:200px;padding:8px 16px;background:#fff;border:1px solid #eee;z-index:20}.nav-hover__panel a{display:block;margin:0;padding:10px 0}
+.drawer-panel{position:absolute;inset:0;background:#fff;padding:24px;z-index:1}.drawer-panel__title{font-weight:600;margin:0 0 8px}
+.drawer-panel__back-button{min-width:44px;min-height:44px;border:0;background:none;cursor:pointer}
+.breadcrumbs ol{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0 0 12px;padding:0;font-size:14px}.breadcrumbs a{display:inline-block;min-height:44px;padding:12px 0;color:inherit}
 header .logo{font-weight:700;font-size:20px;color:inherit;text-decoration:none}
 .desktop-nav a{margin-left:20px;color:inherit;text-decoration:none;padding:10px 4px;display:inline-block}
 .menu-toggle{display:none;min-width:44px;min-height:44px;border:1px solid #ccc;background:#fff;border-radius:6px}
@@ -169,6 +177,7 @@ header .logo{font-weight:700;font-size:20px;color:inherit;text-decoration:none}
 .facets{display:flex;flex-wrap:wrap;gap:16px;align-items:center;margin-bottom:16px}.facet summary{display:block;min-height:44px;padding:10px 0;cursor:pointer}
 .facet ul{list-style:none;padding:0;margin:0}.facet label{display:block;min-height:44px;padding:10px 0}
 .pagination a{display:inline-block;min-height:44px;padding:10px 16px;margin-top:16px}
+.story{min-height:1200px;padding-top:24px}
 .drawer{position:fixed;top:0;left:0;bottom:0;width:280px;background:#fff;box-shadow:2px 0 12px #0003;transform:translateX(-100%);padding:24px;z-index:20}
 .drawer.open{transform:none}.drawer a{display:block;padding:12px 0;color:inherit;font-size:18px}
 main{max-width:1100px;margin:0 auto;padding:24px}
@@ -188,6 +197,11 @@ footer{border-top:1px solid #eee;padding:24px;margin-top:40px}footer a{margin-ri
 footer details summary{display:block;min-height:44px;padding:10px 0;cursor:pointer}
 @media (max-width:700px){.desktop-nav{display:none}.menu-toggle{display:inline-block}}
 `;
+
+const CARET =
+  '<svg aria-hidden="true" focusable="false" width="10" height="6" viewBox="0 0 10 6"><path d="m1 1 4 4 4-4" fill="none" stroke="currentColor"/></svg>';
+const CARET_BACK =
+  '<svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 16 16"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor"/></svg>';
 
 let activeTheme: 'default' | 'sale' = 'default';
 
@@ -227,6 +241,14 @@ export interface FixtureFaults {
   collectionFilter: boolean;
   /** Page 2 of a collection repeats page 1. */
   collectionPages: boolean;
+  /** The header's “Shop” dropdown doesn't open, and its “Help” hover menu never shows. */
+  megaMenu: boolean;
+  /** The mobile menu leaves out “Canvas tote”, which the desktop menu has. */
+  mobileMenuItem: boolean;
+  /** The “All products” breadcrumb leads to the about page. */
+  breadcrumbs: boolean;
+  /** The sticky header leaves no room above where in-page links land. */
+  stickyCover: boolean;
 }
 const SLOW_CART_MS = 1_500;
 const NO_FAULTS: FixtureFaults = {
@@ -249,6 +271,10 @@ const NO_FAULTS: FixtureFaults = {
   collectionSort: false,
   collectionFilter: false,
   collectionPages: false,
+  megaMenu: false,
+  mobileMenuItem: false,
+  breadcrumbs: false,
+  stickyCover: false,
 };
 
 /** What a throttled storefront serves instead of the page (Cloudflare-style challenge). */
@@ -267,16 +293,25 @@ function layout(title: string, template: string, body: string): string {
     activeTheme === 'sale'
       ? '<div class="sale-banner" style="background:#dc2626;color:#fff;padding:24px;text-align:center;font-size:20px">Winter sale — 30% off everything</div>'
       : '';
-  const nav = `<a href="${ROUTES.all}">Shop all</a><a href="${ROUTES.product('linen-shirt')}">Linen shirt</a><a href="${ROUTES.about}">About</a><a href="${ROUTES.cart}">Cart</a>`;
+  const shirts = `<a href="${ROUTES.all}">Shop all</a><a href="${ROUTES.product('linen-shirt')}">Linen shirt</a>`;
+  const tote = `<a href="${ROUTES.product('canvas-tote')}">Canvas tote</a>`;
+  const refunds = `<a href="${ROUTES.refunds}">Refund policy</a>`;
+  // Desktop: a dropdown, and a hover menu like Horizon's (a hidden panel and a disclosure button).
+  const desktopNav = `<details class="nav-dropdown"><summary>Shop</summary><div class="nav-dropdown__panel">${shirts}${tote}</div></details><span class="nav-hover"><a href="${ROUTES.refunds}">Help</a><button class="nav-hover__disclosure" type="button" aria-controls="help-menu" aria-expanded="false"><span class="visually-hidden">Show Help menu</span>${CARET}</button><div class="nav-hover__panel" id="help-menu">${refunds}</div></span><a href="${ROUTES.about}">About</a><a href="${ROUTES.cart}">Cart</a>`;
+  // Phone: an accordion, and submenus that slide over the list with an icon “back” button (Horizon).
+  const drill = (title: string, links: string) =>
+    `<details class="drawer-drill"><summary>${title}</summary><div class="drawer-panel"><button class="drawer-panel__back-button" type="button" aria-label="Back to main menu">${CARET_BACK}</button><p class="drawer-panel__title">${title}</p>${links}</div></details>`;
+  const drawerNav = `<details class="drawer-group"><summary>Shop</summary><div>${shirts}</div></details>${drill('Help', refunds)}${drill('Bags', faults.mobileMenuItem ? '' : tote)}<a href="${ROUTES.about}">About</a><a href="${ROUTES.cart}">Cart</a><a href="${ROUTES.search}">Search</a>`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} — Fixture Shop</title>
-<style>${CSS}</style><script src="${ROUTES.themeScript}" defer></script></head><body class="template-${template}">${banner}
+<style>${CSS}</style>${faults.stickyCover ? '' : '<style>html{scroll-padding-top:96px}</style>'}${faults.megaMenu ? '' : '<style>.nav-hover:hover>.nav-hover__panel,.nav-hover__disclosure[aria-expanded="true"]+.nav-hover__panel{visibility:visible}</style>'}<script src="${ROUTES.themeScript}" defer></script></head><body class="template-${template}">
+<a class="visually-hidden" href="#main">Skip to content</a>${banner}
 <header><a class="logo" href="${ROUTES.home}">Fixture Shop</a>
-<nav class="desktop-nav" aria-label="Main">${nav}</nav>
+<nav class="desktop-nav" aria-label="Main">${desktopNav}</nav>
 <button class="cart-toggle" type="button" aria-label="Open cart" aria-controls="cart-drawer" aria-haspopup="dialog">Cart</button>
 <button class="menu-toggle" aria-label="Open menu" aria-controls="drawer" aria-expanded="false">☰</button></header>
-<nav id="drawer" class="drawer" aria-label="Mobile">${nav}</nav>
-<main><h1>${title}</h1>${body}</main>
+<nav id="drawer" class="drawer" aria-label="Mobile">${drawerNav}</nav>
+<main id="main"><h1>${title}</h1>${body}</main>
 <footer><h2 class="visually-hidden">Footer navigation</h2><a href="${ROUTES.about}">About us</a><a href="${ROUTES.search}">Search</a><a href="${ROUTES.refunds}">Refunds</a>
 <div class="accordion"><button class="accordion-toggle" type="button" aria-expanded="false">Help</button><div class="accordion-panel"><a href="${ROUTES.about}">Shipping</a><a href="${ROUTES.refunds}">Returns</a></div></div>
 <details><summary>More</summary><a href="${ROUTES.about}">Careers</a></details>${accountLink}</footer>
@@ -285,6 +320,9 @@ function layout(title: string, template: string, body: string): string {
 <script>
 ${faults.cartDrawer ? '' : `document.querySelector('.cart-toggle').addEventListener('click',function(){fetch('${ROUTES.cartJs}').then(function(r){return r.json()}).then(function(cart){var d=document.getElementById('cart-drawer');d.querySelector('.cart-drawer__body').innerHTML='<h2>Your cart</h2>'+(cart.items.length?'<ul>'+cart.items.map(function(i){return '<li class="cart-drawer__line">'+i.product_title+' × '+i.quantity+'</li>'}).join('')+'</ul>':'<p>Your cart is empty.</p>')+'<p><a class="btn" href="${ROUTES.cart}">View cart</a></p>';d.showModal();});});`}
 document.querySelector('.cart-drawer__close').addEventListener('click',function(){document.getElementById('cart-drawer').close();});
+${faults.megaMenu ? "document.querySelector('.nav-dropdown summary').addEventListener('click',function(event){event.preventDefault();});" : ''}
+document.querySelectorAll('.nav-hover__disclosure').forEach(function(b){b.addEventListener('click',function(){b.setAttribute('aria-expanded',String(b.getAttribute('aria-expanded')!=='true'));});});
+document.querySelectorAll('.drawer-panel__back-button').forEach(function(b){b.addEventListener('click',function(){b.closest('details').open=false;});});
 ${faults.mobileMenu ? '' : "document.querySelector('.menu-toggle').addEventListener('click',function(){var d=document.getElementById('drawer');var o=d.classList.toggle('open');this.setAttribute('aria-expanded',String(o));});"}
 var c=document.querySelector('.cookie');if(document.cookie.indexOf('consent=1')>=0){c.remove();}
 c&&c.querySelector('button').addEventListener('click',function(){document.cookie='consent=1;path=/';c.remove();});
@@ -465,6 +503,11 @@ function productJsonLd(p: (typeof PRODUCTS)[number], origin: string): string {
   return `<script type="application/ld+json">${JSON.stringify(data)}</script>`;
 }
 
+/** The product pages' trail (P9-04); the fault points “All products” at the about page. */
+function breadcrumbs(title: string): string {
+  return `<nav class="breadcrumbs" aria-label="Breadcrumb"><ol><li><a href="${ROUTES.home}">Home</a></li><li><a href="${faults.breadcrumbs ? ROUTES.about : ROUTES.all}">All products</a></li><li aria-current="page">${title}</li></ol></nav>`;
+}
+
 function productPage(
   p: (typeof PRODUCTS)[number],
   origin: string,
@@ -497,7 +540,8 @@ function productPage(
   return layout(
     p.title,
     'product',
-    `<div class="grid"><div class="product-media"><img src="${productImage(p.handle, 800)}" srcset="${srcset(p.handle)}" sizes="(min-width: 700px) 600px, 100vw" width="600" height="600" alt="${p.title}"></div>
+    `${breadcrumbs(p.title)}
+<div class="grid"><div class="product-media"><img src="${productImage(p.handle, 800)}" srcset="${srcset(p.handle)}" sizes="(min-width: 700px) 600px, 100vw" width="600" height="600" alt="${p.title}"></div>
 <div><p class="price">$${p.price}</p><form action="${ROUTES.cartAddForm}" method="post" class="product-form">
 <label for="variant">Size</label><select id="variant" name="id">${options}</select>
 <input type="hidden" name="quantity" value="1"><p><button class="btn" type="submit" name="add">Add to cart</button></p></form>
@@ -573,7 +617,8 @@ function pickerPage(p: (typeof PRODUCTS)[number], selectedId: number | null): st
   return layout(
     p.title,
     'product',
-    `<div class="grid"><div class="product-media"><img class="main-image" src="${productImage(image, 800)}" srcset="${srcset(image)}" sizes="(min-width: 700px) 600px, 100vw" width="600" height="600" alt="${p.title}"></div>
+    `${breadcrumbs(p.title)}
+<div class="grid"><div class="product-media"><img class="main-image" src="${productImage(image, 800)}" srcset="${srcset(image)}" sizes="(min-width: 700px) 600px, 100vw" width="600" height="600" alt="${p.title}"></div>
 <div><p class="price">$${chosen.price}</p><form action="${ROUTES.cartAddForm}" method="post" class="product-form">${fieldsets}
 <input type="hidden" name="id" value="${chosen.id}"><input type="hidden" name="quantity" value="1">
 <p>${button}</p></form>
@@ -904,7 +949,12 @@ ${q ? `<p class="results-count">${found.length} results</p><div class="grid sear
       const visible = PRODUCTS.filter((p) => !COLLECTION_ONLY.has(p.handle));
       return send(
         200,
-        layout('Fixture Shop', 'index', `<div class="grid">${visible.map(card).join('')}</div>`),
+        layout(
+          'Fixture Shop',
+          'index',
+          `<p>New here? <a href="#story">Read our story</a> before you shop.</p><div class="grid">${visible.map(card).join('')}</div>
+<section id="story" class="story"><h2>Our story</h2><p>We make everyday clothing from natural fibres, in small runs.</p></section>`,
+        ),
       );
     }
     if (path === ROUTES.all) {

@@ -10,6 +10,7 @@ import type { QueueHandler } from '../../worker/queue-handler.js';
 import { type ModuleJobOutcome, ModuleJobRunner } from '../orchestrator/module-job.runner.js';
 import { RuleAuditService } from '../rule-engine/rule-audit.service.js';
 import { BrowserPool } from './browser-pool.service.js';
+import { MenuLoader } from './menu.loader.js';
 import { type StorefrontSession, StorefrontSessionService } from './storefront-session.service.js';
 import { VariantProductsLoader } from './variant-products.loader.js';
 
@@ -50,6 +51,7 @@ export class UxAuditHandler implements QueueHandler {
     private readonly browsers: BrowserPool,
     private readonly storefront: StorefrontSessionService,
     private readonly variantProducts: VariantProductsLoader,
+    private readonly menus: MenuLoader,
     @Inject(ARTIFACT_STORAGE) private readonly storage: ArtifactStorage,
   ) {}
 
@@ -76,6 +78,7 @@ export class UxAuditHandler implements QueueHandler {
           searchTerm: searchTermFrom(session.crawled),
           ...journeyViewports(session),
           variantProducts,
+          menu: await this.menus.load(testRunId, session.projectId),
         },
         {
           proxyUrl: session.proxyUrl,

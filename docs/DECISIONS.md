@@ -965,3 +965,43 @@ for building the production images by hand (Phase 13).
   page address — exactly what the control sends, since Shopify's filters and sorting are URL
   parameters — and the result says so. The finding is about the products shown, not the click.
 - **Rules:** filters and pagination are HIGH defects, price sort MEDIUM.
+
+### D-050 · Navigation journeys: menus, sticky header, breadcrumbs (Phase 9) · 2026-12-09
+
+- **Every menu item must be reachable on a phone** (`nav.mobile_reach`). At phone width the
+  journey opens the menu and marks the smallest element holding the links that appeared. It then
+  works depth first: every submenu toggle a shopper can tap (`summary`, `aria-expanded="false"`,
+  `aria-haspopup` buttons; shown and not covered, at most 15) is opened once, and when none is
+  left it backs out of the open submenu. Drill-down menus slide the submenu over the list, so the
+  toggles below it can't be tapped until then. The way back is a button named or classed “back”
+  (Horizon's is an icon labelled “Back to main menu”), else an expanded button (Dawn's shows the
+  parent's title); never a link (it would leave the page) or a “close” button. Search, cart,
+  account and close controls aren't submenus. The theme's animations are awaited before links
+  are read (at most 1.5 s): Horizon keeps each drawer item hidden until its turn, 0.1 s after the
+  previous one. Only header and menu links count, never the page's content.
+- **What must be reached.** The merchant's main menu (`main-menu`, from the store sync in the
+  same audit; leaves only, since themes often render parents as toggles) when the page shows at
+  least half of it, because a theme may be set to another menu; else the desktop menu the page
+  carries hidden at phone width; else the menu's own links. Cart, account and search links are
+  tools, not items. The result names its source. A menu that doesn't open is left to
+  `nav.mobile_menu` (not applicable here).
+- **Header submenus open and show their links** (`nav.mega_menu`, desktop). Submenus are found in
+  the header: `details`/`summary`, `aria-haspopup`/`aria-expanded` buttons with the panel they
+  control (Horizon's disclosure buttons), and list items holding a nested list (hover menus), at
+  most 6. Each is hovered first, then clicked when it's a toggle; a top-level link is never
+  clicked, because it would leave the page. A closed panel is often only hidden
+  (`visibility: hidden` in Horizon) or transparent, so such links don't count as shown. A
+  submenu that shows none of its links is a defect.
+- **A sticky header must not cover where in-page links land** (`nav.sticky_header`). After a
+  scroll, the element at the top of the window with a sticky or fixed ancestor is the header.
+  Each in-page link whose target exists (skip links, “jump to reviews”; at most 4) is followed;
+  more than 4 px of the target's first text under the header means the theme lacks
+  `scroll-margin-top`/`scroll-padding-top`. Not applicable without a sticky header or such links.
+- **Breadcrumbs lead where they say** (`nav.breadcrumbs`), on the first sampled product page,
+  else collection page. Every crumb's page is fetched from the page (one GET each): it must answer
+  and its title must carry most of the crumb's words (Home exempt), and the last crumb must name
+  the page. Themes without breadcrumbs (Horizon has none): not applicable.
+- **Rules:** unreachable menu items are a HIGH defect, submenus that don't open and wrong
+  breadcrumbs MEDIUM, a covering sticky header a LOW warning.
+- **One phone session and one desktop session** (`inSessionSteps`, a screenshot per step): about
+  four more page loads per audit, plus one GET per crumb.

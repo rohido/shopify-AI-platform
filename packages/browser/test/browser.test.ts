@@ -374,9 +374,13 @@ describe('UX Basic tests', () => {
 
   beforeAll(async () => {
     shop = await startFixtureShop({ publicHost: HOST, offsiteUrl: `${OFFSITE}/landing` });
+    // One proxy serves a dozen full UX runs here: lift its lifetime caps (a real session gets one
+    // proxy per audit).
     proxy = await startEgressProxy({
       isAllowedHost: (host) => host === HOST,
       connectOverrides: { [HOST]: { host: shop.address, port: shop.port } },
+      maxConnections: 50_000,
+      maxBytes: 4 * 1024 * 1024 * 1024,
     });
     browser = await launchBrowser();
   });
@@ -394,6 +398,10 @@ describe('UX Basic tests', () => {
       'page.failed_requests': 'PASSED',
       'nav.links_resolve': 'PASSED',
       'nav.mobile_menu': 'PASSED',
+      'nav.mobile_reach': 'PASSED',
+      'nav.mega_menu': 'PASSED',
+      'nav.sticky_header': 'PASSED',
+      'nav.breadcrumbs': 'PASSED',
       'search.results': 'PASSED',
       'collection.filter': 'PASSED',
       'collection.sort': 'PASSED',
@@ -416,6 +424,16 @@ describe('UX Basic tests', () => {
       'cart.empty_state': 'PASSED',
     });
     const by = (id: string) => results.find((result) => result.testId === id);
+    // Navigation (P9-04): without the admin menu, the desktop menu is what the phone must reach,
+    // through an accordion and two submenus that slide over the list (“Bags” only after “back”).
+    expect(by('nav.mobile_reach')).toMatchObject({
+      actual: 'All 5 menu items reachable',
+      preconditions: '5 menu items, from the desktop header’s menu',
+    });
+    // A dropdown and a hover menu whose closed panel is only hidden.
+    expect(by('nav.mega_menu')?.actual).toBe('All 2 submenus open');
+    expect(by('nav.sticky_header')?.actual).toBe('All 2 jump targets visible');
+    expect(by('nav.breadcrumbs')?.actual).toBe('2 crumbs lead where they say');
     // The collection journeys (P9-03).
     expect(by('collection.filter')).toMatchObject({
       action: 'Filter by “Shirts”',
@@ -481,6 +499,10 @@ describe('UX Basic tests', () => {
         'page.failed_requests': 'ERRORED',
         'nav.links_resolve': 'ERRORED',
         'nav.mobile_menu': 'ERRORED',
+        'nav.mobile_reach': 'ERRORED',
+        'nav.mega_menu': 'ERRORED',
+        'nav.sticky_header': 'ERRORED',
+        'nav.breadcrumbs': 'ERRORED',
         'search.results': 'ERRORED',
         'collection.filter': 'ERRORED',
         'collection.sort': 'ERRORED',
@@ -565,6 +587,69 @@ describe('UX Basic tests', () => {
       },
       { proxyUrl: proxy.url, isAllowedHost: (host) => host === HOST, userAgent: 'QA' },
     );
+
+  it('catches a dead submenu, a phone menu missing items, a wrong breadcrumb and a covering header', async () => {
+    shop.setFaults({ megaMenu: true, mobileMenuItem: true, breadcrumbs: true, stickyCover: true });
+    try {
+      const results = await runUxTests(
+        browser,
+        {
+          ...plan,
+          pages: [
+            { url: `http://${HOST}/`, pageType: 'HOME' },
+            { url: `http://${HOST}/products/linen-shirt`, pageType: 'PRODUCT' },
+          ],
+          variantProducts: [],
+          // The admin's main menu also lists a page the theme never shows.
+          menu: [
+            { title: 'Shop', url: '/collections/all', depth: 0, leaf: false },
+            { title: 'Shop all', url: '/collections/all', depth: 1, leaf: true },
+            { title: 'Linen shirt', url: '/products/linen-shirt', depth: 1, leaf: true },
+            { title: 'Canvas tote', url: '/products/canvas-tote', depth: 1, leaf: true },
+            { title: 'Lookbook', url: '/pages/lookbook', depth: 0, leaf: true },
+          ],
+        },
+        { proxyUrl: proxy.url, isAllowedHost: (host) => host === HOST, userAgent: 'QA' },
+      );
+      const by = (id: string) => results.find((result) => result.testId === id);
+      expect(by('nav.mobile_reach')).toMatchObject({
+        status: 'FAILED',
+        preconditions: '4 menu items, from the main menu in the store admin',
+        details: [
+          '“Canvas tote” (/products/canvas-tote) never appears in the menu',
+          '“Lookbook” (/pages/lookbook) never appears in the menu',
+        ],
+      });
+      expect(by('nav.mega_menu')).toMatchObject({
+        status: 'FAILED',
+        details: [
+          '“Shop” doesn’t open (0 of 3 links shown)',
+          '“Show Help menu” doesn’t open (0 of 1 links shown)',
+        ],
+      });
+      expect(by('nav.breadcrumbs')).toMatchObject({
+        status: 'FAILED',
+        details: [`“All products” leads to “About us — Fixture Shop”: http://${HOST}/pages/about`],
+      });
+      const sticky = by('nav.sticky_header');
+      expect(sticky?.status).toBe('FAILED');
+      expect(sticky?.details).toEqual([
+        expect.stringMatching(
+          /^“Skip to content” \(#main\): \d+ px of “Fixture Shop” is under the header$/,
+        ),
+        expect.stringMatching(
+          /^“Read our story” \(#story\): \d+ px of “Our story” is under the header$/,
+        ),
+      ]);
+    } finally {
+      shop.setFaults({
+        megaMenu: false,
+        mobileMenuItem: false,
+        breadcrumbs: false,
+        stickyCover: false,
+      });
+    }
+  });
 
   it('catches a filter that lets everything through, a wrong price sort and a repeated page', async () => {
     shop.setFaults({ collectionSort: true, collectionFilter: true, collectionPages: true });

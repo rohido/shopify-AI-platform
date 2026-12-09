@@ -134,6 +134,54 @@ export const cartLine = uxTestRule({
   recommendation: 'Fix the cart template.',
 });
 
+// ---------- navigation (P9-04) ----------
+
+export const mobileReach = uxTestRule({
+  testId: 'nav.mobile_reach',
+  id: 'ux.nav.mobile_reach',
+  severity: 'HIGH',
+  findingType: 'DEFECT',
+  title: 'Menu items can’t be reached on phones',
+  description:
+    'Opening the mobile menu and every submenu in it never showed some menu items (from the main menu in the store admin, or the desktop menu). Phone shoppers can’t browse to those pages.',
+  recommendation:
+    'Show every menu level in the mobile menu (accordions or drill-down panels), and check the theme uses the same menu on both widths.',
+});
+
+export const megaMenu = uxTestRule({
+  testId: 'nav.mega_menu',
+  id: 'ux.nav.mega_menu',
+  severity: 'MEDIUM',
+  findingType: 'DEFECT',
+  title: 'Header submenus don’t open',
+  description:
+    'Hovering or clicking a submenu in the desktop header didn’t show its links, so the pages under it can’t be reached from the menu.',
+  recommendation: 'Fix the header’s dropdown or mega-menu script and styles.',
+});
+
+export const stickyHeader = uxTestRule({
+  testId: 'nav.sticky_header',
+  id: 'ux.nav.sticky_header',
+  severity: 'LOW',
+  findingType: 'WARNING',
+  title: 'Sticky header covers where in-page links jump to',
+  description:
+    'The header stays on screen, but in-page links (skip links, “jump to” links) land behind it: the start of the target is hidden, keyboard users lose their place (WCAG 2.4.11).',
+  recommendation:
+    'Leave room for the header: `scroll-padding-top` on the page (or `scroll-margin-top` on targets) equal to the header’s height.',
+});
+
+export const breadcrumbs = uxTestRule({
+  testId: 'nav.breadcrumbs',
+  id: 'ux.nav.breadcrumbs',
+  severity: 'MEDIUM',
+  findingType: 'DEFECT',
+  title: 'Breadcrumbs lead to wrong or broken pages',
+  description:
+    'A breadcrumb leads to an error or to a page that isn’t the one it names, or the last crumb isn’t the current page.',
+  recommendation: 'Fix the breadcrumb links in the theme (collection and parent page URLs).',
+});
+
 // ---------- collections (P9-03) ----------
 
 export const collectionFilter = uxTestRule({

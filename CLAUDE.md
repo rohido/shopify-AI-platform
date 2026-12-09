@@ -138,7 +138,15 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   POSTs (`isForbiddenUx`).
 - Locators re-resolve on every call: after an action that navigates, a locator for an element
   marked on the old page (`data-qa-*`) waits the session's 20 s default in `isChecked()`,
-  `evaluate()` and friends. Give such follow-up calls a short timeout.
+  `evaluate()` and friends. Give such follow-up calls a short timeout. A locator whose selector
+  skips marked elements (`:not([data-qa-…])`) points at the _next_ element once you mark the
+  current one: take an `elementHandle()` before marking and act on that.
+- The fixture shop's pages serve both the UI and the UX suites: an element added for a journey
+  can add UI findings (a lone small link is a tap-target defect). Run the server `ui-audit` test
+  after fixture changes.
+- One egress proxy shared by a whole test suite keeps counting toward its lifetime caps
+  (`maxConnections`, `maxBytes`): once they run out, later tests see refused requests and report
+  SKIPPED or blocked. Suite-wide proxies get large caps.
 - Browser screenshots are stored at device resolution (2× on mobile) but every box and stored
   size is in CSS px. Measure element boxes with the _current_ scroll offset (the probe scrolls).
 - shadcn `SheetContent` widths need the side variant (`data-[side=right]:sm:max-w-xl`); a plain

@@ -2,8 +2,9 @@ import type { Browser } from 'playwright-core';
 import { gotoUnblocked, StoreBlockedError } from './blocked.js';
 import { cartJourneys, emptyCart } from './cart.js';
 import { collectionJourneys } from './collection.js';
+import { linksResolve, mobileMenu, navigationJourneys } from './navigation.js';
 import type { SessionLog } from './session.js';
-import { dismissOverlays, PAGE_FETCH_MS, stabilize } from './stabilize.js';
+import { dismissOverlays, stabilize } from './stabilize.js';
 import { type Ctx, DETAILS, inSession, open, skipped } from './ux-session.js';
 import type { UxPlan, UxRunOptions, UxTestId, UxTestResult } from './ux-types.js';
 import {
@@ -15,16 +16,7 @@ import {
 } from './variants.js';
 
 export { isForbiddenUx } from './ux-session.js';
-export type { UxPlan, UxRunOptions, UxTestId, UxTestResult } from './ux-types.js';
-
-const MENU_TOGGLES = [
-  'header summary[aria-label*="menu" i]',
-  'header button[aria-label*="menu" i]',
-  'header [aria-controls][aria-expanded]',
-  'header [class*="menu-toggle" i]',
-  'header [class*="hamburger" i]',
-  'button[aria-label*="menu" i]',
-];
+export type { MenuItemPlan, UxPlan, UxRunOptions, UxTestId, UxTestResult } from './ux-types.js';
 
 /** Visits the sampled templates once and judges console errors and failed requests from it. */
 async function pageHealth(ctx: Ctx): Promise<UxTestResult[]> {
@@ -90,164 +82,6 @@ async function pageHealth(ctx: Ctx): Promise<UxTestResult[]> {
     details: failed.slice(0, DETAILS),
   };
   return [visit, requests];
-}
-
-/** A link check's answer for links that redirect off the hosts this audit may load. */
-const LEAVES_STORE = -1;
-
-async function linksResolve(ctx: Ctx): Promise<UxTestResult> {
-  return inSession(
-    ctx,
-    ctx.plan.desktop,
-    'nav.links_resolve',
-    'Header and footer links work',
-    async ({ page }) => {
-      await open(ctx, page, `${ctx.plan.origin}/`);
-      const hrefs = await page.$$eval('header a[href], footer a[href]', (links) =>
-        [...new Set(links.map((a) => (a as HTMLAnchorElement).href))].filter((href) =>
-          href.startsWith('http'),
-        ),
-      );
-      const internal = hrefs
-        .filter((href) => ctx.options.isAllowedHost(new URL(href).hostname))
-        .slice(0, 30);
-      if (internal.length === 0) {
-        return skipped('Header/footer links on the home page', 'No header or footer links found');
-      }
-      const broken: string[] = [];
-      const leaving: string[] = [];
-      let throttled = 0;
-      for (const href of internal) {
-        // Asked from the page, like a shopper's browser (D-046), and paced like page loads.
-        await ctx.options.gate?.navigation(new URL(href).hostname);
-        const status = await page.evaluate(
-          async ({ url, leavesStore, timeoutMs }) => {
-            const ask = (method: string, redirect: RequestRedirect) =>
-              fetch(url, {
-                method,
-                redirect,
-                credentials: 'include',
-                signal: AbortSignal.timeout(timeoutMs),
-              });
-            try {
-              let response = await ask('HEAD', 'manual');
-              if (response.type === 'opaqueredirect') {
-                try {
-                  response = await ask('HEAD', 'follow');
-                } catch {
-                  // The redirect leaves the hosts this audit may load (e.g. the platform's sign-in).
-                  return leavesStore;
-                }
-              }
-              // Some servers don't answer HEAD: ask for the page then.
-              return response.status === 405
-                ? (await ask('GET', 'follow')).status
-                : response.status;
-            } catch {
-              return 0;
-            }
-          },
-          { url: href, leavesStore: LEAVES_STORE, timeoutMs: PAGE_FETCH_MS },
-        );
-        if (status === LEAVES_STORE) {
-          leaving.push(href);
-        } else if (status === 429) {
-          throttled += 1;
-        } else if (status === 0 || status >= 400) {
-          broken.push(`${status || 'network error'} ${href}`);
-        }
-      }
-      // Links the store refused to answer weren't checked: say so rather than call them broken.
-      if (throttled > 0 && broken.length === 0) {
-        throw new StoreBlockedError(
-          `rate limited, HTTP 429 for ${throttled} of ${internal.length} links`,
-        );
-      }
-      return {
-        status: broken.length === 0 ? 'PASSED' : 'FAILED',
-        preconditions: 'Home page header and footer',
-        pageUrl: `${ctx.plan.origin}/`,
-        target: 'header a, footer a',
-        action: `Follow ${internal.length} internal navigation links`,
-        expected: 'Every link resolves (status below 400)',
-        actual:
-          (broken.length === 0
-            ? `${internal.length - leaving.length} links resolve`
-            : `${broken.length} of ${internal.length} broken`) +
-          (leaving.length > 0 ? `; ${leaving.length} lead off the store (not followed)` : ''),
-        failureReason: broken.length === 0 ? null : 'Navigation links lead to errors',
-        details: [...broken, ...leaving.map((href) => `leads off the store: ${href}`)],
-      };
-    },
-  );
-}
-
-async function mobileMenu(ctx: Ctx): Promise<UxTestResult> {
-  return inSession(
-    ctx,
-    ctx.plan.mobile,
-    'nav.mobile_menu',
-    'Mobile menu opens and lists links',
-    async ({ page }) => {
-      await open(ctx, page, `${ctx.plan.origin}/`);
-      const visibleLinks = () =>
-        page.$$eval(
-          'a[href]',
-          (links) =>
-            links.filter((a) => {
-              const r = a.getBoundingClientRect();
-              const s = getComputedStyle(a);
-              return (
-                r.width > 0 &&
-                r.height > 0 &&
-                r.right > 0 &&
-                r.left < window.innerWidth &&
-                s.visibility !== 'hidden' &&
-                Number(s.opacity) > 0
-              );
-            }).length,
-        );
-      let toggle = null;
-      let selector: string | null = null;
-      for (const candidate of MENU_TOGGLES) {
-        const locator = page.locator(candidate).first();
-        if (await locator.isVisible().catch(() => false)) {
-          toggle = locator;
-          selector = candidate;
-          break;
-        }
-      }
-      if (!toggle) {
-        return {
-          status: 'FAILED',
-          preconditions: 'Home page at mobile width',
-          pageUrl: `${ctx.plan.origin}/`,
-          target: MENU_TOGGLES.join(', '),
-          action: 'Look for the menu button',
-          expected: 'A visible menu button in the header',
-          actual: 'No menu button found',
-          failureReason: 'Shoppers on phones have no way to open the navigation',
-          details: [],
-        };
-      }
-      const before = await visibleLinks();
-      await toggle.click();
-      await page.waitForTimeout(400);
-      const after = await visibleLinks();
-      const opened = after >= before + 2;
-      return {
-        status: opened ? 'PASSED' : 'FAILED',
-        preconditions: 'Home page at mobile width',
-        pageUrl: `${ctx.plan.origin}/`,
-        target: selector,
-        action: 'Tap the menu button',
-        expected: 'The menu opens and shows navigation links',
-        actual: `${before} visible links before, ${after} after`,
-        failureReason: opened ? null : 'Tapping the menu button did not reveal navigation links',
-        details: [],
-      };
-    },
-  );
 }
 
 async function searchResults(ctx: Ctx): Promise<UxTestResult> {
@@ -451,6 +285,7 @@ export async function runUxTests(
     ...(await pageHealth(ctx)),
     await linksResolve(ctx),
     await mobileMenu(ctx),
+    ...(await navigationJourneys(ctx)),
     await searchResults(ctx),
     ...(await collectionJourneys(ctx)),
     ...(await cartJourneys(ctx)),

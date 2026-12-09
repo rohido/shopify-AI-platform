@@ -3,6 +3,7 @@ import { CrawlerNetworkModule } from '../../common/crawler/crawler-network.modul
 import { OrchestratorModule } from '../orchestrator/orchestrator.module.js';
 import { RuleEngineModule } from '../rule-engine/rule-engine.module.js';
 import { BrowserPool } from './browser-pool.service.js';
+import { MenuLoader } from './menu.loader.js';
 import { StorefrontSessionService } from './storefront-session.service.js';
 import { UiAuditHandler } from './ui-audit.handler.js';
 import { UxAuditHandler } from './ux-audit.handler.js';
@@ -17,6 +18,7 @@ import { VariantProductsLoader } from './variant-products.loader.js';
     UiAuditHandler,
     UxAuditHandler,
     VariantProductsLoader,
+    MenuLoader,
   ],
   exports: [UiAuditHandler, UxAuditHandler, BrowserPool, StorefrontSessionService],
 })

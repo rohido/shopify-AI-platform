@@ -30,6 +30,10 @@ export type UxTestId =
   | 'page.failed_requests'
   | 'nav.links_resolve'
   | 'nav.mobile_menu'
+  | 'nav.mobile_reach'
+  | 'nav.mega_menu'
+  | 'nav.sticky_header'
+  | 'nav.breadcrumbs'
   | 'search.results'
   | 'collection.filter'
   | 'collection.sort'
@@ -60,6 +64,18 @@ export interface UxPlan {
   mobile: ViewportSpec;
   /** Products whose variants are picked one by one (P9-01), with admin truth when connected. */
   variantProducts?: VariantProductPlan[];
+  /** The store's main menu from the admin (P9-04), when the store is synced in this audit. */
+  menu?: MenuItemPlan[] | null;
+}
+
+/** One item of the store's main menu, flattened with its depth. */
+export interface MenuItemPlan {
+  title: string;
+  /** As the platform stores it: a path, or an absolute URL. */
+  url: string;
+  depth: number;
+  /** Has no children: shoppers must be able to reach it (parents are often just toggles). */
+  leaf: boolean;
 }
 
 export interface UxRunOptions {

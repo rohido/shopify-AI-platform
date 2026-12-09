@@ -74,6 +74,32 @@ describe('UX rules', () => {
     });
   });
 
+  it('report unreachable menu items, closed submenus, covering headers and bad crumbs (P9-04)', () => {
+    const outcome = runRules(UX_RULES, {
+      now: '2026-12-09T10:00:00Z',
+      results: [
+        result('nav.mobile_reach', 'FAILED', {
+          actual: '1 of 4 menu items unreachable',
+          viewport: 'mobile',
+        }),
+        result('nav.mega_menu', 'PASSED'),
+        result('nav.sticky_header', 'FAILED', {
+          actual: '1 of 2 jump targets start under the header',
+        }),
+        result('nav.breadcrumbs', 'SKIPPED'),
+      ],
+    });
+    expect(
+      outcome.findings.map((f) => [f.rule.id, f.severity, f.finding.entityKey]).sort(),
+    ).toEqual([
+      ['ux.nav.mobile_reach', 'HIGH', 'ux:nav.mobile_reach@mobile'],
+      ['ux.nav.sticky_header', 'LOW', 'ux:nav.sticky_header@desktop'],
+    ]);
+    const status = (id: string) => outcome.executions.find((e) => e.rule.id === id)?.status;
+    expect(status('ux.nav.mega_menu')).toBe('EXECUTED');
+    expect(status('ux.nav.breadcrumbs')).toBe('NOT_APPLICABLE');
+  });
+
   it('report broken collection filters, sorting and pagination (P9-03)', () => {
     const outcome = runRules(UX_RULES, {
       now: '2026-12-08T10:00:00Z',
