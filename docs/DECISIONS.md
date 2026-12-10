@@ -761,6 +761,8 @@ protected) found problems no fixture showed:
   limiting or bot protection” without layout or screenshot (UI rules skip it, `ui.capture.failed`
   reports it as INFO), and UX tests end ERRORED (INFO), not FAILED. Before, the challenge page's
   small text and missing menu became UI and UX defects. All checks navigate with `gotoUnblocked`.
+  The same goes for the journeys' cart reads: a `/cart.js` answered with the 429 page instead of
+  JSON is a blocked store (2026-12-10; before, the journey ended “could not finish”).
 - **Our own blocks aren't the store's errors.** Requests the guard refuses log
   `net::ERR_BLOCKED_BY_CLIENT`; they no longer count as console errors.
 - **Shopify quirks:**
@@ -1005,3 +1007,42 @@ for building the production images by hand (Phase 13).
   breadcrumbs MEDIUM, a covering sticky header a LOW warning.
 - **One phone session and one desktop session** (`inSessionSteps`, a screenshot per step): about
   four more page loads per audit, plus one GET per crumb.
+
+### D-051 · Form journeys: validation through submissions the store must refuse (Phase 9) · 2026-12-10
+
+- **Which forms.** The platform's own newsletter signup (`form_type=customer`) and contact form
+  (`form_type=contact`). The signup sits in every page's footer, so the contact page (the admin
+  menu's contact item, else `/pages/contact`) usually serves both; without a contact form there,
+  the home page's signup and its contact links are used. Search forms are covered by
+  `search.results`. Account forms are left out: with Shopify's new customer accounts they live on
+  Shopify's own sign-in domain, off the store, and classic accounts are legacy. App forms
+  (Klaviyo, Shopify Forms) post to their own services, which the browser never reaches.
+- **Two probes per form:** the required fields left empty, then an email without an “@”
+  (`qa-invalid-email`) with the other required fields given an obvious filler, so the email is
+  the only thing wrong. The shopper must be told: the browser stops the submission (its message
+  is quoted, from the `invalid` event), the theme shows a message, or the store answers with its
+  error (`form.errors`). Horizon's contact email is only `aria-required`, so its empty email goes
+  to the store, which says “Email can't be blank”. A success state (`contact_posted=true`,
+  `customer_posted=true` or a success message) or no message at all is a defect.
+- **Never a successful submission (PRD §4.5).** The session's guard lets a form POST reach the
+  store only when the platform is sure to refuse it: to `/contact`, as a plain urlencoded form of
+  type `contact` or `customer`, with every email field empty or without an “@”. Anything else
+  stays in the browser (refused, and the probe is not judged). Shopify requires a valid email for
+  both forms, so nothing reaches the merchant, nobody is subscribed and no email goes out. The
+  fixture store records what reached it, and the tests check that no submission with an address
+  ever does.
+- **Bot protection is not judged.** A store answering with its captcha page (`/challenge`), or a
+  page whose forms use a captcha this audit doesn't load (hCaptcha isn't an allowed host), leaves
+  the probe not applicable unless the browser or the theme already answered. So does another
+  required field stopping the form before the email is checked.
+- **The helper page sends the form's page as referrer.** `submitFromPage` (D-046) replays a form
+  POST from a helper page. Its `fetch` sent the helper's address as `Referer`, and stores send the
+  shopper back to the referrer after a contact or newsletter submission, so the journey landed on
+  a page that doesn't exist. Now the original page goes along (same site only).
+- **Market language prefixes.** Cart endpoints and the form endpoint are matched under a prefix
+  (`/fr/cart/add.js`, `/en-ca/contact`), as theme routes carry it.
+- **Rules:** each probe is a MEDIUM defect.
+- **Cost and order.** One desktop session, usually one page load (the contact page), plus one per
+  submission that reaches the store. The forms run after the cart and variant journeys, so a
+  store that starts throttling mid-audit (Rohido did on 2026-12-10) costs the lighter checks
+  first.

@@ -98,6 +98,30 @@ describe('journey safety', () => {
     expect(forbidden('/api/2026-01/other.json')).toBe(true);
   });
 
+  it('lets a form submission through only when the platform is sure to refuse it (P9-05)', () => {
+    const post = (path: string, body: string) =>
+      isForbiddenUx(new URL(path, 'https://shop.test'), 'POST', new URLSearchParams(body));
+    // The contact form and the newsletter signup with the email empty or without an “@”.
+    expect(post('/contact', 'form_type=contact&contact%5Bemail%5D=&contact%5Bbody%5D=Hi')).toBe(
+      false,
+    );
+    expect(post('/contact', 'form_type=customer&contact%5Bemail%5D=qa-invalid-email')).toBe(false);
+    expect(post('/fr/contact', 'form_type=customer&contact%5Bemail%5D=')).toBe(false);
+    // Anything the store could accept, or not one of its own forms, stays in the browser.
+    expect(post('/contact', 'form_type=contact&contact%5Bemail%5D=a%40b.co')).toBe(true);
+    expect(post('/contact', 'form_type=customer&contact%5Bemail%5D=&email2=a%40b.co')).toBe(true);
+    expect(post('/contact', 'form_type=contact&contact%5Bbody%5D=Hi')).toBe(true);
+    expect(post('/contact', 'form_type=create_customer&customer%5Bemail%5D=')).toBe(true);
+    expect(post('/account', 'form_type=customer&contact%5Bemail%5D=')).toBe(true);
+    expect(forbidden('/contact')).toBe(true);
+  });
+
+  it('follows the cart under a market’s language prefix', () => {
+    expect(forbidden('/fr/cart/add.js')).toBe(false);
+    expect(forbidden('/en-ca/cart/change')).toBe(false);
+    expect(forbidden('/fr/account/login')).toBe(true);
+  });
+
   it('never goes to checkout or payment', () => {
     expect(forbidden('/checkouts/cn/abc', 'GET')).toBe(true);
     expect(forbidden('/checkout', 'GET')).toBe(true);

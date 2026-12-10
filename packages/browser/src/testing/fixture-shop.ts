@@ -10,6 +10,8 @@ export interface FixtureShop {
   address: string;
   port: number;
   carts: Map<string, { variantId: number; quantity: number }[]>;
+  /** Contact and newsletter submissions that reached the store (only refusable ones may). */
+  formPosts: { formType: string; email: string }[];
   /** How often the theme asset was downloaded (browser cache checks). */
   themeScriptRequests(): number;
   /** How often a path was requested, any method (page cache checks). */
@@ -41,6 +43,9 @@ const ROUTES = {
   all: '/collections/all',
   allJson: '/collections/all/products.json',
   about: '/pages/about',
+  contact: '/pages/contact',
+  /** Where the platform's contact and newsletter forms post. */
+  contactForm: '/contact',
   refunds: '/policies/refund-policy',
   search: '/search',
   cart: '/cart',
@@ -162,6 +167,9 @@ header{display:flex;align-items:center;justify-content:space-between;padding:16p
 .nav-hover__panel{visibility:hidden;position:absolute;top:100%;left:0;min-width:200px;padding:8px 16px;background:#fff;border:1px solid #eee;z-index:20}.nav-hover__panel a{display:block;margin:0;padding:10px 0}
 .drawer-panel{position:absolute;inset:0;background:#fff;padding:24px;z-index:1}.drawer-panel__title{font-weight:600;margin:0 0 8px}
 .drawer-panel__back-button{min-width:44px;min-height:44px;border:0;background:none;cursor:pointer}
+.newsletter{margin:16px 0}.newsletter label,.contact-form label{display:block;margin:12px 0 4px}
+.newsletter input,.contact-form input,.contact-form textarea{min-height:44px;font-size:16px;padding:8px;width:min(100%,360px)}
+.contact-form__error,.newsletter__message{color:#b91c1c;margin:8px 0}.contact-form__success,.newsletter__success{color:#166534;margin:8px 0}
 .breadcrumbs ol{display:flex;flex-wrap:wrap;gap:8px;list-style:none;margin:0 0 12px;padding:0;font-size:14px}.breadcrumbs a{display:inline-block;min-height:44px;padding:12px 0;color:inherit}
 header .logo{font-weight:700;font-size:20px;color:inherit;text-decoration:none}
 .desktop-nav a{margin-left:20px;color:inherit;text-decoration:none;padding:10px 4px;display:inline-block}
@@ -211,6 +219,8 @@ export interface FixtureFaults {
   search: boolean;
   /** Every page answers 429 with a bot-challenge page, like a storefront throttling a client. */
   rateLimit: boolean;
+  /** Only `/cart.js` is throttled: it answers with the 429 page instead of the cart. */
+  cartRateLimit: boolean;
   /** The variant picker leaves the price as it was. */
   variantPrice: boolean;
   /** The add-to-cart button stays enabled for a sold-out variant. */
@@ -249,6 +259,11 @@ export interface FixtureFaults {
   breadcrumbs: boolean;
   /** The sticky header leaves no room above where in-page links land. */
   stickyCover: boolean;
+  /**
+   * The forms check nothing: the newsletter signup claims success whatever is typed, the contact
+   * page drops the store's error message.
+   */
+  formErrors: boolean;
 }
 const SLOW_CART_MS = 1_500;
 const NO_FAULTS: FixtureFaults = {
@@ -256,6 +271,7 @@ const NO_FAULTS: FixtureFaults = {
   mobileMenu: false,
   search: false,
   rateLimit: false,
+  cartRateLimit: false,
   variantPrice: false,
   variantStock: false,
   variantUrl: false,
@@ -275,6 +291,7 @@ const NO_FAULTS: FixtureFaults = {
   mobileMenuItem: false,
   breadcrumbs: false,
   stickyCover: false,
+  formErrors: false,
 };
 
 /** What a throttled storefront serves instead of the page (Cloudflare-style challenge). */
@@ -288,7 +305,71 @@ let faults: FixtureFaults = { ...NO_FAULTS };
  */
 let accountLink = '';
 
-function layout(title: string, template: string, body: string): string {
+/** What the store says after a contact or newsletter submission (read from where it redirects). */
+interface FormNotice {
+  formType: string;
+  error: string | null;
+  posted: boolean;
+}
+
+/** The platform's messages for the email it requires. */
+const FORM_ERRORS: Record<string, string> = {
+  blank: 'Email can’t be blank.',
+  invalid: 'Email is invalid.',
+};
+
+function formNotice(params: URLSearchParams): FormNotice | null {
+  if (params.get('contact_posted') === 'true') {
+    return { formType: 'contact', error: null, posted: true };
+  }
+  if (params.get('customer_posted') === 'true') {
+    return { formType: 'customer', error: null, posted: true };
+  }
+  const formType = params.get('form_type');
+  const error = params.get('form_error');
+  return formType && error
+    ? { formType, error: FORM_ERRORS[error] ?? 'Something went wrong.', posted: false }
+    : null;
+}
+
+/** The footer signup, like Horizon's: a required email field (unless the fault drops the checks). */
+function newsletterForm(notice: FormNotice | null): string {
+  const mine = notice?.formType === 'customer' && !faults.formErrors ? notice : null;
+  const message = mine?.error
+    ? `<p class="newsletter__message" id="newsletter-error" role="alert">${mine.error}</p>`
+    : mine?.posted
+      ? '<p class="newsletter__success">Thanks for subscribing!</p>'
+      : '';
+  return `<form method="post" action="${ROUTES.contactForm}#newsletter" class="newsletter" id="newsletter"${faults.formErrors ? ' novalidate' : ''}>
+<input type="hidden" name="form_type" value="customer"><input type="hidden" name="utf8" value="✓"><input type="hidden" name="contact[tags]" value="newsletter">
+<label for="NewsletterEmail">Join our email list</label><input id="NewsletterEmail" type="email" name="contact[email]" autocomplete="email" placeholder="Email"${faults.formErrors ? '' : ' required'}${mine?.error ? ' aria-invalid="true" aria-describedby="newsletter-error"' : ''}>
+<button type="submit" class="btn">Sign up</button>${message}</form>`;
+}
+
+/** The contact page's form, like Horizon's: the email is only `aria-required`, the store checks it. */
+function contactPage(notice: FormNotice | null): string {
+  const mine = notice?.formType === 'contact' && !faults.formErrors ? notice : null;
+  const message = mine?.error
+    ? `<div class="contact-form__error" id="ContactForm-email-error">${mine.error}</div>`
+    : mine?.posted
+      ? '<div class="contact-form__success">Thanks for contacting us.</div>'
+      : '';
+  return `<form method="post" action="${ROUTES.contactForm}#ContactForm" id="ContactForm" class="contact-form"${faults.formErrors ? ' novalidate' : ''}>
+<input type="hidden" name="form_type" value="contact"><input type="hidden" name="utf8" value="✓">${message}
+<label for="ContactForm-name">Name</label><input id="ContactForm-name" type="text" name="contact[name]" autocomplete="name">
+<label for="ContactForm-email">Email <span aria-hidden="true">*</span></label><input id="ContactForm-email" type="email" name="contact[email]" autocomplete="email" aria-required="true"${mine?.error ? ' aria-invalid="true" aria-describedby="ContactForm-email-error"' : ''}>
+<label for="ContactForm-phone">Phone number</label><input id="ContactForm-phone" type="tel" name="contact[phone]" autocomplete="tel" pattern="[0-9\\-]*">
+<label for="ContactForm-body">Comment</label><textarea id="ContactForm-body" name="contact[body]" rows="5"></textarea>
+<p><button type="submit" class="btn">Send</button></p></form>`;
+}
+
+/** Store notices show on the home and contact pages, where the form journeys submit. */
+function layout(
+  title: string,
+  template: string,
+  body: string,
+  notice: FormNotice | null = null,
+): string {
   const banner =
     activeTheme === 'sale'
       ? '<div class="sale-banner" style="background:#dc2626;color:#fff;padding:24px;text-align:center;font-size:20px">Winter sale — 30% off everything</div>'
@@ -312,9 +393,9 @@ function layout(title: string, template: string, body: string): string {
 <button class="menu-toggle" aria-label="Open menu" aria-controls="drawer" aria-expanded="false">☰</button></header>
 <nav id="drawer" class="drawer" aria-label="Mobile">${drawerNav}</nav>
 <main id="main"><h1>${title}</h1>${body}</main>
-<footer><h2 class="visually-hidden">Footer navigation</h2><a href="${ROUTES.about}">About us</a><a href="${ROUTES.search}">Search</a><a href="${ROUTES.refunds}">Refunds</a>
+<footer><h2 class="visually-hidden">Footer navigation</h2><a href="${ROUTES.about}">About us</a><a href="${ROUTES.search}">Search</a><a href="${ROUTES.refunds}">Refunds</a><a href="${ROUTES.contact}">Contact</a>
 <div class="accordion"><button class="accordion-toggle" type="button" aria-expanded="false">Help</button><div class="accordion-panel"><a href="${ROUTES.about}">Shipping</a><a href="${ROUTES.refunds}">Returns</a></div></div>
-<details><summary>More</summary><a href="${ROUTES.about}">Careers</a></details>${accountLink}</footer>
+<details><summary>More</summary><a href="${ROUTES.about}">Careers</a></details>${accountLink}${newsletterForm(notice)}</footer>
 <div class="cookie" role="dialog" aria-label="Cookie consent"><span>We use cookies.</span><button type="button">Accept</button></div>
 <dialog id="cart-drawer" class="cart-drawer" aria-label="Your cart"><div class="cart-drawer__body"></div><button type="button" class="cart-drawer__close">Close</button></dialog>
 <script>
@@ -323,6 +404,7 @@ document.querySelector('.cart-drawer__close').addEventListener('click',function(
 ${faults.megaMenu ? "document.querySelector('.nav-dropdown summary').addEventListener('click',function(event){event.preventDefault();});" : ''}
 document.querySelectorAll('.nav-hover__disclosure').forEach(function(b){b.addEventListener('click',function(){b.setAttribute('aria-expanded',String(b.getAttribute('aria-expanded')!=='true'));});});
 document.querySelectorAll('.drawer-panel__back-button').forEach(function(b){b.addEventListener('click',function(){b.closest('details').open=false;});});
+${faults.formErrors ? "document.querySelector('.newsletter').addEventListener('submit',function(e){e.preventDefault();var m=document.createElement('p');m.className='newsletter__success';m.textContent='Thanks for subscribing!';this.appendChild(m);});" : ''}
 ${faults.mobileMenu ? '' : "document.querySelector('.menu-toggle').addEventListener('click',function(){var d=document.getElementById('drawer');var o=d.classList.toggle('open');this.setAttribute('aria-expanded',String(o));});"}
 var c=document.querySelector('.cookie');if(document.cookie.indexOf('consent=1')>=0){c.remove();}
 c&&c.querySelector('button').addEventListener('click',function(){document.cookie='consent=1;path=/';c.remove();});
@@ -699,6 +781,7 @@ export async function startFixtureShop(options: FixtureShopOptions = {}): Promis
   accountLink = options.offsiteUrl ? `<a href="${ROUTES.goAway}">Account</a>` : '';
   const files = await images();
   const carts = new Map<string, { variantId: number; quantity: number }[]>();
+  const formPosts: FixtureShop['formPosts'] = [];
   /** Discount codes entered per cart (none is valid in this shop). */
   const codes = new Map<string, string[]>();
   /** Cart page visits per cart (the `cartPersistence` fault empties it on the second). */
@@ -815,7 +898,7 @@ export async function startFixtureShop(options: FixtureShopOptions = {}): Promis
         'cache-control': 'public, max-age=31536000, immutable',
       });
     }
-    if (faults.rateLimit) {
+    if (faults.rateLimit || (faults.cartRateLimit && path === ROUTES.cartJs)) {
       return send(429, CHALLENGE_PAGE, 'text/html; charset=utf-8', { 'retry-after': '1' });
     }
     // Redirect fixtures: one stays on the store, one tries to leave it.
@@ -917,6 +1000,30 @@ export async function startFixtureShop(options: FixtureShopOptions = {}): Promis
       }
       return send(200, cartJson(), 'application/json');
     }
+    if (path === ROUTES.contactForm && req.method === 'POST') {
+      // Like the platform: the email is required and checked, then back to the form's page.
+      const form = new URLSearchParams(await readBody());
+      const formType = form.get('form_type') ?? '';
+      const email = (form.get('contact[email]') ?? '').trim();
+      formPosts.push({ formType, email });
+      const error = !email ? 'blank' : /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) ? null : 'invalid';
+      const back = new URL(req.headers.referer ?? ROUTES.home, origin);
+      const target = new URL(back.pathname, origin);
+      if (error) {
+        target.searchParams.set('form_type', formType);
+        target.searchParams.set('form_error', error);
+      } else {
+        target.searchParams.set(
+          formType === 'contact' ? 'contact_posted' : 'customer_posted',
+          'true',
+        );
+      }
+      return send(302, '', 'text/plain', { location: `${target.pathname}${target.search}` });
+    }
+    if (path === ROUTES.contact) {
+      const notice = formNotice(url.searchParams);
+      return send(200, layout('Contact', 'page', contactPage(notice), notice));
+    }
     if (path === ROUTES.cart && req.method === 'POST') {
       // Shopify sends the checkout button here; it redirects to the checkout.
       return send(302, '', 'text/plain', { location: ROUTES.checkout(token ?? 'empty') });
@@ -954,6 +1061,7 @@ ${q ? `<p class="results-count">${found.length} results</p><div class="grid sear
           'index',
           `<p>New here? <a href="#story">Read our story</a> before you shop.</p><div class="grid">${visible.map(card).join('')}</div>
 <section id="story" class="story"><h2>Our story</h2><p>We make everyday clothing from natural fibres, in small runs.</p></section>`,
+          formNotice(url.searchParams),
         ),
       );
     }
@@ -1008,6 +1116,7 @@ ${q ? `<p class="results-count">${found.length} results</p><div class="grid sear
     address: LOOPBACK,
     port,
     carts,
+    formPosts,
     themeScriptRequests: () => themeScriptRequests,
     requestCount: (path) => requestCounts.get(path) ?? 0,
     setTheme: (theme) => {

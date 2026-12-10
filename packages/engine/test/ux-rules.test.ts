@@ -100,6 +100,25 @@ describe('UX rules', () => {
     expect(status('ux.nav.breadcrumbs')).toBe('NOT_APPLICABLE');
   });
 
+  it('report forms that say nothing or claim success, and only the forms checked (P9-05)', () => {
+    const outcome = runRules(UX_RULES, {
+      now: '2026-12-10T10:00:00Z',
+      results: [
+        result('form.newsletter_required', 'FAILED', { actual: 'The form reported success' }),
+        result('form.newsletter_email', 'PASSED'),
+        result('form.contact_required', 'FAILED', { actual: 'No message' }),
+        result('form.contact_email', 'SKIPPED'),
+      ],
+    });
+    expect(outcome.findings.map((f) => [f.rule.id, f.severity, f.finding.detail]).sort()).toEqual([
+      ['ux.form.contact_required', 'MEDIUM', 'No message'],
+      ['ux.form.newsletter_required', 'MEDIUM', 'The form reported success'],
+    ]);
+    const status = (id: string) => outcome.executions.find((e) => e.rule.id === id)?.status;
+    expect(status('ux.form.newsletter_email')).toBe('EXECUTED');
+    expect(status('ux.form.contact_email')).toBe('NOT_APPLICABLE');
+  });
+
   it('report broken collection filters, sorting and pagination (P9-03)', () => {
     const outcome = runRules(UX_RULES, {
       now: '2026-12-08T10:00:00Z',

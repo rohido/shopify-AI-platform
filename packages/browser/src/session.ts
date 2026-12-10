@@ -60,10 +60,11 @@ export interface SessionOptions {
   /** Hosts the page may load from (store + platform CDN); everything else is refused here too. */
   isAllowedHost: (host: string) => boolean;
   /**
-   * Requests to refuse even on allowed hosts (payment, checkout completion…). With it, form
-   * submissions are sent from the page and their redirect is checked before it is followed.
+   * Requests to refuse even on allowed hosts (payment, checkout completion…); a POST's fields come
+   * along when it sends a plain form. With it, form submissions are sent from the page and their
+   * redirect is checked before it is followed.
    */
-  isForbidden?: (url: URL, method: string) => boolean;
+  isForbidden?: (url: URL, method: string, fields?: URLSearchParams | null) => boolean;
   userAgent: string;
   /** Cookies to start with (e.g. the storefront-password unlock cookie). */
   cookies?: { name: string; value: string; url: string }[];
@@ -267,7 +268,7 @@ async function decide(route: Route, options: SessionOptions, log: SessionLog): P
   ) {
     return refuse('NOT_ALLOWED');
   }
-  if (options.isForbidden?.(url, method)) {
+  if (options.isForbidden?.(url, method, method === 'POST' ? formFieldsOf(request) : null)) {
     return refuse('FORBIDDEN');
   }
   const navigation = isDocument(request);
@@ -296,6 +297,15 @@ async function decide(route: Route, options: SessionOptions, log: SessionLog): P
     await options.gate?.navigation(url.hostname);
   }
   await route.continue();
+}
+
+/** A POST's body as form fields when it is a plain HTML form (urlencoded); null otherwise. */
+function formFieldsOf(request: Request): URLSearchParams | null {
+  const body = request.postData();
+  const type = request.headers()['content-type'] ?? '';
+  return body !== null && /^application\/x-www-form-urlencoded\b/i.test(type)
+    ? new URLSearchParams(body)
+    : null;
 }
 
 /** How long a session waits for another one's download of the same file or page. */
@@ -380,11 +390,13 @@ async function submitFromPage(
     const redirect = redirectOf(cdp, url);
     await cdp.send('Network.enable');
     const submitted: Submitted = await helper.evaluate(
-      async ({ target, body, contentType, timeoutMs }) => {
+      async ({ target, body, contentType, referrer, timeoutMs }) => {
         const response = await fetch(target, {
           method: 'POST',
           body: Uint8Array.from(atob(body), (char) => char.charCodeAt(0)),
           headers: contentType ? { 'content-type': contentType } : {},
+          // The form's page, not this helper: stores send the shopper back where the form was.
+          ...(referrer ? { referrer } : {}),
           redirect: 'manual',
           credentials: 'same-origin',
           signal: AbortSignal.timeout(timeoutMs),
@@ -407,6 +419,7 @@ async function submitFromPage(
         target: url,
         body: (request.postDataBuffer() ?? Buffer.alloc(0)).toString('base64'),
         contentType: request.headers()['content-type'] ?? null,
+        referrer: sameOriginReferrer(request, origin),
         timeoutMs: SUBMIT_TIMEOUT_MS,
       },
     );
@@ -453,6 +466,16 @@ async function submitFromPage(
     await route.abort('failed').catch(() => undefined);
   } finally {
     await helper.close().catch(() => undefined);
+  }
+}
+
+/** The page a submission came from, when it's on the same site (fetch accepts no other). */
+function sameOriginReferrer(request: Request, origin: string): string | null {
+  const referer = request.headers().referer;
+  try {
+    return referer && new URL(referer).origin === origin ? referer : null;
+  } catch {
+    return null;
   }
 }
 

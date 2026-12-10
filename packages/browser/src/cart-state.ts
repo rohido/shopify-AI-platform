@@ -1,4 +1,5 @@
 import type { Page } from 'playwright-core';
+import { StoreBlockedError } from './blocked.js';
 import { currencyDecimals } from './money.js';
 import { PAGE_FETCH_MS, waitForQuietNetwork } from './stabilize.js';
 
@@ -61,21 +62,31 @@ export function parseCart(value: unknown): CartState {
 }
 
 export async function readCart(page: Page): Promise<CartState> {
-  const read = (): Promise<unknown> =>
-    page.evaluate(
-      async (timeoutMs) =>
-        (await fetch('/cart.js', { signal: AbortSignal.timeout(timeoutMs) })).json(),
-      PAGE_FETCH_MS,
-    );
+  const read = (): Promise<{ status: number; data: unknown }> =>
+    page.evaluate(async (timeoutMs) => {
+      const response = await fetch('/cart.js', { signal: AbortSignal.timeout(timeoutMs) });
+      const text = await response.text();
+      try {
+        return { status: response.status, data: JSON.parse(text) as unknown };
+      } catch {
+        return { status: response.status, data: null };
+      }
+    }, PAGE_FETCH_MS);
   // A store busy with the cart (a change still running, throttling) can hold one read past the
   // limit; the next one usually gets through.
-  const raw = await read().catch((error: unknown) => {
+  const { status, data } = await read().catch((error: unknown) => {
     if (error instanceof Error && /TimeoutError|timed out/.test(error.message)) {
       return read();
     }
     throw error;
   });
-  return parseCart(raw);
+  // A throttled store answers with its 429 page instead of the cart: blocked, not a defect.
+  if (status === 429 || data === null) {
+    throw new StoreBlockedError(
+      status === 429 ? 'rate limited, HTTP 429' : `the cart answered HTTP ${status} without data`,
+    );
+  }
+  return parseCart(data);
 }
 
 export const quantityOf = (cart: CartState, variantId: number): number =>

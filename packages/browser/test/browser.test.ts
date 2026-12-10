@@ -1,5 +1,6 @@
 import type { Browser } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { readCart } from '../src/cart-state.js';
 import {
   AssetCache,
   type CaptureResult,
@@ -391,6 +392,7 @@ describe('UX Basic tests', () => {
   });
 
   it('verifies the shopping journey by outcome and leaves no cart behind', async () => {
+    shop.formPosts.length = 0;
     const results = await run();
     const status = Object.fromEntries(results.map((result) => [result.testId, result.status]));
     expect(status).toEqual({
@@ -403,6 +405,10 @@ describe('UX Basic tests', () => {
       'nav.sticky_header': 'PASSED',
       'nav.breadcrumbs': 'PASSED',
       'search.results': 'PASSED',
+      'form.newsletter_required': 'PASSED',
+      'form.newsletter_email': 'PASSED',
+      'form.contact_required': 'PASSED',
+      'form.contact_email': 'PASSED',
       'collection.filter': 'PASSED',
       'collection.sort': 'PASSED',
       'collection.pagination': 'PASSED',
@@ -469,6 +475,16 @@ describe('UX Basic tests', () => {
     ).toBe(true);
     // Every cart the tests created was emptied again.
     expect([...shop.carts.values()].every((items) => items.length === 0)).toBe(true);
+    // Forms (P9-05): the browser stops what the theme marks required or as an email; the contact
+    // form's empty email goes to the store, which answers with its error. Nothing else got there.
+    expect(by('form.newsletter_required')?.actual).toMatch(/^The browser stops it: “.+”$/);
+    expect(by('form.newsletter_email')?.actual).toMatch(/^The browser stops it: “.+”$/);
+    expect(by('form.contact_required')).toMatchObject({
+      actual: 'Message shown: “Email can’t be blank.”',
+      pageUrl: `http://${HOST}/pages/contact`,
+    });
+    expect(by('form.contact_email')?.actual).toMatch(/^The browser stops it: “.+”$/);
+    expect(shop.formPosts).toEqual([{ formType: 'contact', email: '' }]);
   });
 
   it('waits for a slow add-to-cart answer before judging the cart', async () => {
@@ -522,6 +538,10 @@ describe('UX Basic tests', () => {
         'variant.availability': 'ERRORED',
         'variant.url': 'ERRORED',
         'variant.image': 'ERRORED',
+        'form.newsletter_required': 'ERRORED',
+        'form.newsletter_email': 'ERRORED',
+        'form.contact_required': 'ERRORED',
+        'form.contact_email': 'ERRORED',
         'cart.empty_state': 'ERRORED',
       });
       expect(results.find((result) => result.testId === 'nav.mobile_menu')).toMatchObject({
@@ -531,6 +551,26 @@ describe('UX Basic tests', () => {
       });
     } finally {
       shop.setFaults({ rateLimit: false });
+    }
+  });
+
+  it('reports a throttled cart read as a blocked store, not a broken journey', async () => {
+    const session = await openSession(browser, {
+      viewport: DESKTOP,
+      proxyUrl: proxy.url,
+      isAllowedHost: (host) => host === HOST,
+      userAgent: 'QA-Test/1.0',
+    });
+    shop.setFaults({ cartRateLimit: true });
+    try {
+      await session.page.goto(`http://${HOST}/`);
+      await expect(readCart(session.page)).rejects.toMatchObject({
+        name: 'StoreBlockedError',
+        reason: 'rate limited, HTTP 429',
+      });
+    } finally {
+      shop.setFaults({ cartRateLimit: false });
+      await session.close();
     }
   });
 
@@ -648,6 +688,35 @@ describe('UX Basic tests', () => {
         breadcrumbs: false,
         stickyCover: false,
       });
+    }
+  });
+
+  it('catches forms that claim success or say nothing, and sends the store nothing it could accept', async () => {
+    shop.setFaults({ formErrors: true });
+    shop.formPosts.length = 0;
+    try {
+      const results = await run();
+      const by = (id: string) => results.find((result) => result.testId === id);
+      for (const id of ['form.newsletter_required', 'form.newsletter_email']) {
+        expect(by(id)).toMatchObject({ status: 'FAILED', actual: 'The form reported success' });
+      }
+      expect(by('form.contact_required')).toMatchObject({
+        status: 'FAILED',
+        actual: 'No message',
+        failureReason: 'Nothing tells the shopper what’s missing',
+      });
+      expect(by('form.contact_email')).toMatchObject({
+        status: 'FAILED',
+        actual: 'No message',
+        failureReason: 'Nothing tells the shopper the email is invalid',
+      });
+      // Without the theme's checks both contact submissions reached the store, which refused them.
+      expect(shop.formPosts).toEqual([
+        { formType: 'contact', email: '' },
+        { formType: 'contact', email: 'qa-invalid-email' },
+      ]);
+    } finally {
+      shop.setFaults({ formErrors: false });
     }
   });
 

@@ -2,6 +2,7 @@ import type { Browser } from 'playwright-core';
 import { gotoUnblocked, StoreBlockedError } from './blocked.js';
 import { cartJourneys, emptyCart } from './cart.js';
 import { collectionJourneys } from './collection.js';
+import { formJourneys } from './forms.js';
 import { linksResolve, mobileMenu, navigationJourneys } from './navigation.js';
 import type { SessionLog } from './session.js';
 import { dismissOverlays, stabilize } from './stabilize.js';
@@ -290,6 +291,8 @@ export async function runUxTests(
     ...(await collectionJourneys(ctx)),
     ...(await cartJourneys(ctx)),
     ...(await variantJourneys(ctx)),
+    // Last before the empty cart: a store that starts throttling hits the lighter checks.
+    ...(await formJourneys(ctx)),
     await emptyCart(ctx),
   ];
 }

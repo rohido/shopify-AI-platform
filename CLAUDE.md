@@ -135,7 +135,13 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   same isolation flags as `launchBrowser`. `LOCAL_LIGHTHOUSE` is off in `testConfig()`; a test that
   needs real runs turns it on (each run costs seconds of Chromium).
 - UX tests judge outcomes (`/cart.js`, checkout redirect), not clicks; only cart endpoints may get
-  POSTs (`isForbiddenUx`).
+  POSTs (`isForbiddenUx`), plus contact/newsletter submissions the platform is sure to refuse
+  (`isSafeFormSubmission`: empty or “@”-less email). Never widen that to anything a store could
+  accept: no real submission, subscription or email may ever leave an audit (PRD §4.5).
+- Real stores throttle repeated audits. On 2026-12-10 Rohido answered 429 in the middle of three
+  UX runs within 30 minutes (from the cart journeys on, even with 15 minutes between runs), while
+  single runs the day before passed. Blocked journeys end ERRORED (“Blocked by the store”), never
+  as defects. For a clean real-store check run once, then leave the store alone for an hour.
 - Locators re-resolve on every call: after an action that navigates, a locator for an element
   marked on the old page (`data-qa-*`) waits the session's 20 s default in `isChecked()`,
   `evaluate()` and friends. Give such follow-up calls a short timeout. A locator whose selector

@@ -182,6 +182,56 @@ export const breadcrumbs = uxTestRule({
   recommendation: 'Fix the breadcrumb links in the theme (collection and parent page URLs).',
 });
 
+// ---------- forms (P9-05) ----------
+
+export const newsletterRequired = uxTestRule({
+  testId: 'form.newsletter_required',
+  id: 'ux.form.newsletter_required',
+  severity: 'MEDIUM',
+  findingType: 'DEFECT',
+  title: 'Newsletter signup says nothing when the email is missing',
+  description:
+    'Submitting the newsletter signup with the email left empty showed no message, or claimed success. Shoppers who skip or lose the field believe they subscribed.',
+  recommendation:
+    'Make the email field required (`required`, `type="email"`) and show the form’s errors (`form.errors`) next to it.',
+});
+
+export const newsletterEmail = uxTestRule({
+  testId: 'form.newsletter_email',
+  id: 'ux.form.newsletter_email',
+  severity: 'MEDIUM',
+  findingType: 'DEFECT',
+  title: 'Newsletter signup takes an invalid email without a word',
+  description:
+    'Submitting the newsletter signup with an address that isn’t one (no “@”) showed no message, or claimed success. A shopper with a typo never hears from the store.',
+  recommendation:
+    'Use `type="email"` on the field and show the form’s errors (`form.errors`) next to it.',
+});
+
+export const contactRequired = uxTestRule({
+  testId: 'form.contact_required',
+  id: 'ux.form.contact_required',
+  severity: 'MEDIUM',
+  findingType: 'DEFECT',
+  title: 'Contact form says nothing when required fields are empty',
+  description:
+    'Submitting the contact form with its required fields empty showed no message, or claimed success. Shoppers think their message was sent when it wasn’t.',
+  recommendation:
+    'Mark the required fields (`required`) and show the form’s errors (`form.errors`) where the shopper sees them.',
+});
+
+export const contactEmail = uxTestRule({
+  testId: 'form.contact_email',
+  id: 'ux.form.contact_email',
+  severity: 'MEDIUM',
+  findingType: 'DEFECT',
+  title: 'Contact form takes an invalid email without a word',
+  description:
+    'Submitting the contact form with an address that isn’t one (no “@”) showed no message, or claimed success. The store can’t answer a message without a valid email.',
+  recommendation:
+    'Use `type="email"` on the field and show the form’s errors (`form.errors`) where the shopper sees them.',
+});
+
 // ---------- collections (P9-03) ----------
 
 export const collectionFilter = uxTestRule({

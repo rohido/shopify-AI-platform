@@ -91,6 +91,10 @@ describe('UX Basic audit (Phase 5)', () => {
       ['variant.availability', 'PASSED'],
       ['variant.url', 'PASSED'],
       ['variant.image', 'PASSED'],
+      ['form.newsletter_required', 'PASSED'],
+      ['form.newsletter_email', 'PASSED'],
+      ['form.contact_required', 'PASSED'],
+      ['form.contact_email', 'PASSED'],
       ['cart.empty_state', 'PASSED'],
     ]);
     // The variant aspects share the matrix test's screenshot.
@@ -114,14 +118,17 @@ describe('UX Basic audit (Phase 5)', () => {
       await owner.agent.get(`${API}/test-runs/${healthy}/results/UX`).set(org()).expect(200)
     ).body as ModuleResultsDto;
     expect(card.card.state).toBe('SCORED');
-    expect(card.facts[0]).toMatchObject({ kind: 'UX', tests: 28, passed: 28, failed: 0 });
+    expect(card.facts[0]).toMatchObject({ kind: 'UX', tests: 32, passed: 32, failed: 0 });
     expect([...shop.carts.values()].every((items) => items.length === 0)).toBe(true);
+    // P9-05: only form submissions the store refuses (no address) ever reached it.
+    expect(shop.formPosts.length).toBeGreaterThan(0);
+    expect(shop.formPosts.every((post) => !post.email.includes('@'))).toBe(true);
     const exported = await owner.agent
       .get(`${API}/test-runs/${healthy}/ux-results/export`)
       .set(org())
       .buffer(true)
       .expect(200);
-    expect(String(exported.text).trimEnd().split('\r\n')).toHaveLength(29);
+    expect(String(exported.text).trimEnd().split('\r\n')).toHaveLength(33);
 
     shop.setFaults({ cart: true, mobileMenu: true });
     try {

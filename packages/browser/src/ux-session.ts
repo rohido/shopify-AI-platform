@@ -10,24 +10,58 @@ export const DETAILS = 20;
 /** How long one journey session may run before it is closed and its unfinished steps reported. */
 const SESSION_MS = 4 * 60_000;
 export const CHECKOUT = /\/checkouts?(\/|$|\?)|checkout\.shopify\.com|\/cart\/checkout/i;
+/** A market's language prefix in store paths (`/fr`, `/en-ca`), which theme routes carry. */
+const LOCALE = '(?:/[a-z]{2}(?:-[a-z]{2,4})?)?';
 /**
  * What journeys may POST to: cart endpoints, and the Storefront API that themes and the platform's
- * own components read from on every page (menus, recommendations). Every other POST (contact,
- * account, newsletter forms) is refused.
+ * own components read from on every page (menus, recommendations). Other POSTs are refused,
+ * except form submissions the platform is sure to refuse (`isSafeFormSubmission`).
  */
-const ALLOWED_POSTS =
-  /^\/(?:cart\/(?:add|change|clear|update)(?:\.js)?|cart|api\/(?:unstable|\d{4}-\d{2})\/graphql\.json)$/i;
+const ALLOWED_POSTS = new RegExp(
+  `^${LOCALE}/(?:cart/(?:add|change|clear|update)(?:\\.js)?|cart|api/(?:unstable|\\d{4}-\\d{2})/graphql\\.json)$`,
+  'i',
+);
+/** Where the platform's own contact and newsletter forms post. */
+const FORM_POST = new RegExp(`^${LOCALE}/contact$`, 'i');
+/** Contact form, newsletter signup: the platform requires a valid email for both. */
+const FORM_TYPES = new Set(['contact', 'customer']);
 const PAYMENT_HOSTS = /(^|\.)(shop\.app|pay\.shopify\.com|checkout\.shopify\.com)$/i;
 
 /**
- * P5-07 safety: no data-bearing form submissions, no checkout or payment beyond the first
- * redirect, only cart endpoints may receive POSTs.
+ * P9-05 safety: a form submission may reach the store only when the platform is sure to refuse
+ * it: one of its own contact or newsletter forms, sent as a plain form, with every email field
+ * empty or without an “@”. Never a successful submission, no customer data, no marketing email
+ * (PRD §4.5).
  */
-export function isForbiddenUx(url: URL, method: string): boolean {
+export function isSafeFormSubmission(url: URL, fields: URLSearchParams | null): boolean {
+  if (!fields || !FORM_POST.test(url.pathname.replace(/\/+$/, ''))) {
+    return false;
+  }
+  const emails = [...fields].filter(([name]) => /email/i.test(name));
+  return (
+    FORM_TYPES.has(fields.get('form_type') ?? '') &&
+    emails.length > 0 &&
+    emails.every(([, value]) => !value.includes('@'))
+  );
+}
+
+/**
+ * P5-07 safety: no data-bearing form submissions, no checkout or payment beyond the first
+ * redirect, only cart endpoints may receive POSTs. `fields` is a POST's form body, when it is one.
+ */
+export function isForbiddenUx(
+  url: URL,
+  method: string,
+  fields: URLSearchParams | null = null,
+): boolean {
   if (PAYMENT_HOSTS.test(url.hostname) || CHECKOUT.test(url.pathname)) {
     return true;
   }
-  return method === 'POST' && !ALLOWED_POSTS.test(url.pathname.replace(/\/+$/, ''));
+  return (
+    method === 'POST' &&
+    !ALLOWED_POSTS.test(url.pathname.replace(/\/+$/, '')) &&
+    !isSafeFormSubmission(url, fields)
+  );
 }
 
 export interface Ctx {
