@@ -138,10 +138,10 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   POSTs (`isForbiddenUx`), plus contact/newsletter submissions the platform is sure to refuse
   (`isSafeFormSubmission`: empty or “@”-less email). Never widen that to anything a store could
   accept: no real submission, subscription or email may ever leave an audit (PRD §4.5).
-- Real stores throttle repeated audits. On 2026-12-10 Rohido answered 429 in the middle of three
-  UX runs within 30 minutes (from the cart journeys on, even with 15 minutes between runs), while
-  single runs the day before passed. Blocked journeys end ERRORED (“Blocked by the store”), never
-  as defects. For a clean real-store check run once, then leave the store alone for an hour.
+- Real stores throttle repeated audits. On 2026-12-10 Rohido answered 429 midway through all four
+  UX runs (from the cart journeys on, also after an hour's break), while the same journeys passed
+  the day before. Blocked journeys end ERRORED (“Blocked by the store”), never as defects, and the
+  journeys before the block still count. Don't chase it with more runs the same day (P9-08).
 - Locators re-resolve on every call: after an action that navigates, a locator for an element
   marked on the old page (`data-qa-*`) waits the session's 20 s default in `isChecked()`,
   `evaluate()` and friends. Give such follow-up calls a short timeout. A locator whose selector
@@ -203,6 +203,8 @@ docs/           PLAN.md (status), DECISIONS.md (why)
 - Turborepo runs in strict env mode: declare new env vars in `turbo.json` or tasks won't see them.
 - pnpm 11 blocks dependency install scripts; allow-list them under `allowBuilds` in
   `pnpm-workspace.yaml`.
+- `pnpm --filter <pkg> add …` can leave other packages' links broken (engine's `vitest` went
+  missing after adding `axe-core` to the browser package): run `pnpm install` at the root after it.
 - The worker root module doesn't get the API's global modules for free: a worker handler that
   reuses an API service (e.g. `TestRunsService` → `AuditLogService`) needs that global module
   (`AuditLogsModule`, `MailModule`) imported in `WorkerModule` too.

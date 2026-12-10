@@ -1046,3 +1046,24 @@ for building the production images by hand (Phase 13).
   submission that reaches the store. The forms run after the cart and variant journeys, so a
   store that starts throttling mid-audit (Rohido did on 2026-12-10) costs the lighter checks
   first.
+
+### D-052 · Accessibility essentials with axe-core (Phase 9) · 2026-12-10
+
+- **axe-core 4.14.1** (MPL-2.0, used unmodified as a library; Deque's engine, which Lighthouse's
+  accessibility audit also runs) is injected into pages the UX audit already loaded and runs its
+  WCAG 2.0/2.1/2.2 A and AA rules. Only violations with critical or serious impact are reported;
+  moderate and minor ones, best-practice rules and "needs review" results are left out.
+- **No extra page loads.** The page-health journey scans each sampled page it visits (up to six,
+  desktop) and resizes the home page to phone width for one more scan, because menu buttons and
+  drawers only phones see are often where a name or label is missing. Stores throttle bursts
+  (D-043), so the scans ride on loads that happen anyway.
+- **Not twice.** Three axe rules are switched off because other modules report the same thing:
+  `target-size` (UI tap targets), `document-title` (SEO title) and `html-has-lang` (SEO language).
+- **One test, one issue per broken rule.** The `a11y.violations` test passes when nothing critical
+  or serious is broken; its report lists each broken rule once with its pages, element count and
+  up to ten elements (selector, axe's explanation of what's wrong, HTML). Two rules turn it into issues: `ux.a11y.critical` (HIGH)
+  and `ux.a11y.serious` (MEDIUM), one finding per axe rule (`ux:a11y:<rule>`), with the elements,
+  the WCAG success criteria and the axe-core rule page as evidence. Every axe rule that ran is
+  reported as checked, so an issue whose rule ran and wasn't broken again verifies as fixed.
+- **The report isn't stored on the result.** Rules read it from the run; issues keep what they
+  need as evidence, and the result's details list one line per broken rule. No new column.

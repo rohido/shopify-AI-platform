@@ -398,6 +398,7 @@ describe('UX Basic tests', () => {
     expect(status).toEqual({
       'page.console_errors': 'PASSED',
       'page.failed_requests': 'PASSED',
+      'a11y.violations': 'PASSED',
       'nav.links_resolve': 'PASSED',
       'nav.mobile_menu': 'PASSED',
       'nav.mobile_reach': 'PASSED',
@@ -485,6 +486,10 @@ describe('UX Basic tests', () => {
     });
     expect(by('form.contact_email')?.actual).toMatch(/^The browser stops it: “.+”$/);
     expect(shop.formPosts).toEqual([{ formType: 'contact', email: '' }]);
+    // Accessibility (P9-06): the visited pages and the home page at phone width pass axe-core.
+    const a11y = by('a11y.violations');
+    expect(a11y).toMatchObject({ actual: 'None', preconditions: '4 page views scanned' });
+    expect(a11y?.accessibility?.rulesRun.length).toBeGreaterThan(20);
   });
 
   it('waits for a slow add-to-cart answer before judging the cart', async () => {
@@ -513,6 +518,7 @@ describe('UX Basic tests', () => {
       expect(status).toEqual({
         'page.console_errors': 'ERRORED',
         'page.failed_requests': 'ERRORED',
+        'a11y.violations': 'ERRORED',
         'nav.links_resolve': 'ERRORED',
         'nav.mobile_menu': 'ERRORED',
         'nav.mobile_reach': 'ERRORED',
@@ -688,6 +694,33 @@ describe('UX Basic tests', () => {
         breadcrumbs: false,
         stickyCover: false,
       });
+    }
+  });
+
+  it('reports accessibility barriers by rule, including what only phones show', async () => {
+    shop.setFaults({ accessibility: true });
+    try {
+      const results = await run();
+      const a11y = results.find((result) => result.testId === 'a11y.violations');
+      expect(a11y).toMatchObject({
+        status: 'FAILED',
+        actual: '2 critical and 1 serious rules broken',
+      });
+      const report = a11y?.accessibility;
+      expect(report?.violations.map((v) => [v.id, v.impact, v.pages])).toEqual([
+        ['button-name', 'critical', ['/', '/ (mobile)']],
+        ['image-alt', 'critical', ['/', '/ (mobile)']],
+        ['color-contrast', 'serious', ['/', '/ (mobile)']],
+      ]);
+      // The phone menu's button has no name; on desktop it isn't shown.
+      expect(report?.violations[0]?.nodes).toContainEqual(
+        expect.objectContaining({ page: '/ (mobile)', target: '.menu-toggle' }),
+      );
+      expect(a11y?.details[0]).toBe(
+        'critical · button-name: Buttons must have discernible text (3 elements; /, / (mobile))',
+      );
+    } finally {
+      shop.setFaults({ accessibility: false });
     }
   });
 

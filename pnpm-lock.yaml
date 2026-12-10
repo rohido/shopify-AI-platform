@@ -205,6 +205,9 @@ importers:
       '@qa/crawler':
         specifier: workspace:*
         version: link:../crawler
+      axe-core:
+        specifier: 4.14.1
+        version: 4.14.1
       lighthouse:
         specifier: 13.6.0
         version: 13.6.0(ajv@8.20.0)
@@ -2320,6 +2323,10 @@ packages:
 
   axe-core@4.14.0:
     resolution: {integrity: sha512-9WTZxEjsZ7b13TH8JPmbV2z8CHbl80/2hm3XPEG4JgNdQLK81IBRXmSxHfMAOkSqQeRxT/0dwNDz2GOm3zzpcQ==}
+    engines: {node: '>=4'}
+
+  axe-core@4.14.1:
+    resolution: {integrity: sha512-FHfa+lmNjQZfJz1q8wKqIDwC6DExcHt/pkjNQb09a3NPjCKg2rhu5qb2S4r76ASyFNNtuFooJpZe37OgudVGtQ==}
     engines: {node: '>=4'}
 
   balanced-match@4.0.4:
@@ -6245,6 +6252,8 @@ snapshots:
   aws-ssl-profiles@1.1.2: {}
 
   axe-core@4.14.0: {}
+
+  axe-core@4.14.1: {}
 
   balanced-match@4.0.4: {}
 

@@ -182,6 +182,94 @@ export const breadcrumbs = uxTestRule({
   recommendation: 'Fix the breadcrumb links in the theme (collection and parent page URLs).',
 });
 
+// ---------- accessibility (P9-06) ----------
+
+const A11Y_TEST = 'a11y.violations';
+
+/** `wcag412` → `4.1.2`, `wcag1411` → `1.4.11`. */
+const criterion = (tag: string) => {
+  const digits = tag.slice(4);
+  return `${digits[0]}.${digits[1]}.${digits.slice(2)}`;
+};
+
+/** One finding per axe-core rule broken with this impact, its elements as evidence. */
+function accessibilityRule(
+  impact: 'critical' | 'serious',
+  meta: Omit<RuleMeta, 'module' | 'category' | 'scope'>,
+): Rule<UxAuditInput> {
+  return defineRule<UxAuditInput>({
+    ...ux,
+    ...meta,
+    evaluate(input) {
+      const result = input.results.find(
+        (candidate) =>
+          candidate.testId === A11Y_TEST &&
+          (candidate.status === 'PASSED' || candidate.status === 'FAILED'),
+      );
+      const report = result?.accessibility;
+      if (!result || !report) {
+        return { applicable: 0, findings: [] };
+      }
+      const findings: Finding[] = report.violations
+        .filter((violation) => violation.impact === impact)
+        .map((violation) => ({
+          entityKey: `ux:a11y:${violation.id}`,
+          pageUrl: violation.url,
+          title: violation.help,
+          detail: `${violation.count} element${violation.count === 1 ? '' : 's'} on ${violation.pages.join(', ')}`,
+          evidence: [
+            {
+              kind: 'table',
+              label: 'Elements',
+              columns: ['Page', 'Element', 'Problem', 'HTML'],
+              rows: violation.nodes.map((node) => [
+                node.page,
+                node.target,
+                node.summary,
+                node.html,
+              ]),
+              total: violation.count,
+            },
+            {
+              kind: 'list',
+              label: 'WCAG success criteria',
+              items: violation.wcag.map(criterion),
+            },
+            { kind: 'url', label: `axe-core rule ${violation.id}`, url: violation.helpUrl },
+            evidenceOf(result),
+          ],
+        }));
+      return {
+        applicable: report.rulesRun.length,
+        findings,
+        checked: report.rulesRun.map((id) => `ux:a11y:${id}`),
+      };
+    },
+  });
+}
+
+export const accessibilityCritical = accessibilityRule('critical', {
+  id: 'ux.a11y.critical',
+  severity: 'HIGH',
+  findingType: 'DEFECT',
+  title: 'Critical accessibility barrier',
+  description:
+    'axe-core found a WCAG 2 A/AA failure with critical impact: people using a screen reader or a keyboard can’t use part of the page, such as a button without a name, a form field without a label or an image without alt text.',
+  recommendation:
+    'Fix the listed elements as the linked axe-core rule explains; most come from theme snippets (icon buttons, form fields, images).',
+});
+
+export const accessibilitySerious = accessibilityRule('serious', {
+  id: 'ux.a11y.serious',
+  severity: 'MEDIUM',
+  findingType: 'DEFECT',
+  title: 'Serious accessibility barrier',
+  description:
+    'axe-core found a WCAG 2 A/AA failure with serious impact, such as text too faint to read, a link without a name or ARIA that contradicts the element: some people can’t read or operate that part of the page.',
+  recommendation:
+    'Fix the listed elements as the linked axe-core rule explains (colours in the theme settings, labels in theme snippets).',
+});
+
 // ---------- forms (P9-05) ----------
 
 export const newsletterRequired = uxTestRule({

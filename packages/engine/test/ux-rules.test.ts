@@ -100,6 +100,70 @@ describe('UX rules', () => {
     expect(status('ux.nav.breadcrumbs')).toBe('NOT_APPLICABLE');
   });
 
+  it('report each broken accessibility rule once, by impact, and verify the fixed ones (P9-06)', () => {
+    const violation = (id: string, impact: 'critical' | 'serious', count: number) => ({
+      id,
+      impact,
+      help: `${id} help`,
+      helpUrl: `https://dequeuniversity.com/rules/axe/4.14/${id}`,
+      wcag: ['wcag412', 'wcag1411'],
+      count,
+      url: 'https://demo-store.com/',
+      pages: ['/', '/ (mobile)'],
+      nodes: [
+        {
+          page: '/ (mobile)',
+          target: '.menu-toggle',
+          html: '<button class="menu-toggle">',
+          summary: 'Element does not have inner text that is visible to screen readers',
+        },
+      ],
+    });
+    const scanned = (status: UxResult['status']) =>
+      result('a11y.violations', status, {
+        accessibility: {
+          pages: [{ url: 'https://demo-store.com/', viewport: 'desktop' }],
+          rulesRun: ['button-name', 'color-contrast', 'image-alt'],
+          violations: [
+            violation('button-name', 'critical', 3),
+            violation('color-contrast', 'serious', 1),
+          ],
+        },
+      });
+    const outcome = runRules(UX_RULES, {
+      now: '2026-12-10T10:00:00Z',
+      results: [scanned('FAILED')],
+    });
+    const a11y = outcome.findings.filter((f) => f.rule.id.startsWith('ux.a11y.'));
+    expect(a11y.map((f) => [f.rule.id, f.severity, f.finding.entityKey, f.finding.detail])).toEqual(
+      [
+        ['ux.a11y.critical', 'HIGH', 'ux:a11y:button-name', '3 elements on /, / (mobile)'],
+        ['ux.a11y.serious', 'MEDIUM', 'ux:a11y:color-contrast', '1 element on /, / (mobile)'],
+      ],
+    );
+    expect(a11y[0]?.finding.title).toBe('button-name help');
+    expect(a11y[0]?.finding.evidence).toContainEqual({
+      kind: 'list',
+      label: 'WCAG success criteria',
+      items: ['4.1.2', '1.4.11'],
+    });
+    // Every rule that ran was checked: image-alt, broken before and not now, verifies as fixed.
+    const critical = outcome.executions.find((e) => e.rule.id === 'ux.a11y.critical');
+    expect([...(critical?.checked ?? [])].sort()).toEqual([
+      'ux:a11y:button-name',
+      'ux:a11y:color-contrast',
+      'ux:a11y:image-alt',
+    ]);
+    // A scan that didn't run judges nothing.
+    const blocked = runRules(UX_RULES, {
+      now: '2026-12-10T10:00:00Z',
+      results: [scanned('ERRORED')],
+    });
+    const status = (id: string) => blocked.executions.find((e) => e.rule.id === id)?.status;
+    expect(status('ux.a11y.critical')).toBe('NOT_APPLICABLE');
+    expect(status('ux.a11y.serious')).toBe('NOT_APPLICABLE');
+  });
+
   it('report forms that say nothing or claim success, and only the forms checked (P9-05)', () => {
     const outcome = runRules(UX_RULES, {
       now: '2026-12-10T10:00:00Z',

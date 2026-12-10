@@ -208,6 +208,10 @@ footer details summary{display:block;min-height:44px;padding:10px 0;cursor:point
 
 const CARET =
   '<svg aria-hidden="true" focusable="false" width="10" height="6" viewBox="0 0 10 6"><path d="m1 1 4 4 4-4" fill="none" stroke="currentColor"/></svg>';
+const MENU_ICON =
+  '<svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 20 20"><path d="M2 5h16M2 10h16M2 15h16" stroke="currentColor"/></svg>';
+const HEART_ICON =
+  '<svg aria-hidden="true" focusable="false" width="20" height="20" viewBox="0 0 20 20"><path d="M10 17 3 10a4 4 0 0 1 7-5 4 4 0 0 1 7 5z" fill="none" stroke="currentColor"/></svg>';
 const CARET_BACK =
   '<svg aria-hidden="true" focusable="false" width="16" height="16" viewBox="0 0 16 16"><path d="M10 3 5 8l5 5" fill="none" stroke="currentColor"/></svg>';
 
@@ -264,6 +268,11 @@ export interface FixtureFaults {
    * page drops the store's error message.
    */
   formErrors: boolean;
+  /**
+   * Accessibility barriers on the home page: an icon button and the phone menu button without a
+   * name, an image without alt text, text too faint to read.
+   */
+  accessibility: boolean;
 }
 const SLOW_CART_MS = 1_500;
 const NO_FAULTS: FixtureFaults = {
@@ -292,6 +301,7 @@ const NO_FAULTS: FixtureFaults = {
   breadcrumbs: false,
   stickyCover: false,
   formErrors: false,
+  accessibility: false,
 };
 
 /** What a throttled storefront serves instead of the page (Cloudflare-style challenge). */
@@ -390,7 +400,7 @@ function layout(
 <header><a class="logo" href="${ROUTES.home}">Fixture Shop</a>
 <nav class="desktop-nav" aria-label="Main">${desktopNav}</nav>
 <button class="cart-toggle" type="button" aria-label="Open cart" aria-controls="cart-drawer" aria-haspopup="dialog">Cart</button>
-<button class="menu-toggle" aria-label="Open menu" aria-controls="drawer" aria-expanded="false">☰</button></header>
+${faults.accessibility ? `<button class="menu-toggle" aria-controls="drawer" aria-expanded="false">${MENU_ICON}</button>` : '<button class="menu-toggle" aria-label="Open menu" aria-controls="drawer" aria-expanded="false">☰</button>'}</header>
 <nav id="drawer" class="drawer" aria-label="Mobile">${drawerNav}</nav>
 <main id="main"><h1>${title}</h1>${body}</main>
 <footer><h2 class="visually-hidden">Footer navigation</h2><a href="${ROUTES.about}">About us</a><a href="${ROUTES.search}">Search</a><a href="${ROUTES.refunds}">Refunds</a><a href="${ROUTES.contact}">Contact</a>
@@ -1059,7 +1069,7 @@ ${q ? `<p class="results-count">${found.length} results</p><div class="grid sear
         layout(
           'Fixture Shop',
           'index',
-          `<p>New here? <a href="#story">Read our story</a> before you shop.</p><div class="grid">${visible.map(card).join('')}</div>
+          `<p>New here? <a href="#story">Read our story</a> before you shop.</p>${faults.accessibility ? `<p><button type="button" class="wishlist">${HEART_ICON}</button> <img src="${ROUTES.image('square.png')}" width="80" height="80"></p><p style="color:#c8c8c8">Free returns within 30 days.</p>` : ''}<div class="grid">${visible.map(card).join('')}</div>
 <section id="story" class="story"><h2>Our story</h2><p>We make everyday clothing from natural fibres, in small runs.</p></section>`,
           formNotice(url.searchParams),
         ),

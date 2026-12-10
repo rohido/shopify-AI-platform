@@ -1,4 +1,10 @@
-import type { Browser } from 'playwright-core';
+import type { Browser, Page } from 'playwright-core';
+import {
+  type A11yScan,
+  accessibilityReport,
+  scanAccessibility,
+  violationLine,
+} from './accessibility.js';
 import { gotoUnblocked, StoreBlockedError } from './blocked.js';
 import { cartJourneys, emptyCart } from './cart.js';
 import { collectionJourneys } from './collection.js';
@@ -20,9 +26,32 @@ export { isForbiddenUx } from './ux-session.js';
 export type { MenuItemPlan, UxPlan, UxRunOptions, UxTestId, UxTestResult } from './ux-types.js';
 
 /** Visits the sampled templates once and judges console errors and failed requests from it. */
+/** axe-core on the page as loaded; a page it can't scan is left out (P9-06). */
+async function scanned(page: Page, viewport: string, into: A11yScan[]): Promise<void> {
+  const scan = await scanAccessibility(page, viewport).catch(() => null);
+  if (scan) {
+    into.push(scan);
+  }
+}
+
+/**
+ * The home page at phone width, by resizing the loaded page (no new page load): menus and
+ * buttons only phones see are scanned too.
+ */
+async function scannedAtPhoneWidth(ctx: Ctx, page: Page, into: A11yScan[]): Promise<void> {
+  const desktop = page.viewportSize();
+  await page.setViewportSize({ width: ctx.plan.mobile.width, height: ctx.plan.mobile.height });
+  await page.waitForTimeout(500);
+  await scanned(page, ctx.plan.mobile.name, into);
+  if (desktop) {
+    await page.setViewportSize(desktop);
+  }
+}
+
 async function pageHealth(ctx: Ctx): Promise<UxTestResult[]> {
   const pages = ctx.plan.pages.slice(0, 6);
   let log: SessionLog | null = null;
+  const scans: A11yScan[] = [];
   const visit = await inSession(
     ctx,
     ctx.plan.desktop,
@@ -37,6 +66,10 @@ async function pageHealth(ctx: Ctx): Promise<UxTestResult[]> {
           }
         });
         await stabilize(session.page, 4_000);
+        await scanned(session.page, ctx.plan.desktop.name, scans);
+        if (entry === pages[0]) {
+          await scannedAtPhoneWidth(ctx, session.page, scans);
+        }
       }
       log = session.log;
       // Scripts whose calls to hosts we refuse (analytics, apps' telemetry) log “Failed to
@@ -82,7 +115,46 @@ async function pageHealth(ctx: Ctx): Promise<UxTestResult[]> {
     failureReason: failed.length === 0 ? null : 'Some resources failed to load',
     details: failed.slice(0, DETAILS),
   };
-  return [visit, requests];
+  return [visit, requests, accessibilityResult(ctx, visit, scans)];
+}
+
+/** Accessibility essentials (P9-06), from the scans of the page-health visit. */
+function accessibilityResult(ctx: Ctx, visit: UxTestResult, scans: A11yScan[]): UxTestResult {
+  const report = accessibilityReport(scans, ctx.plan.origin, ctx.plan.desktop.name);
+  const critical = report.violations.filter((violation) => violation.impact === 'critical');
+  const serious = report.violations.length - critical.length;
+  const base = {
+    ...visit,
+    testId: 'a11y.violations' as const,
+    name: 'Accessibility essentials (axe-core)',
+    target: 'axe-core WCAG 2 A/AA rules',
+    action: 'Scan each page with axe-core (the home page also at phone width)',
+    expected: 'No critical or serious accessibility violations',
+  };
+  if (visit.status === 'ERRORED' || scans.length === 0) {
+    return {
+      ...base,
+      status: 'ERRORED',
+      actual: visit.status === 'ERRORED' ? visit.actual : 'The pages couldn’t be scanned',
+      details: [],
+      accessibility: null,
+    };
+  }
+  return {
+    ...base,
+    status: report.violations.length === 0 ? 'PASSED' : 'FAILED',
+    preconditions: `${scans.length} page views scanned`,
+    actual:
+      report.violations.length === 0
+        ? 'None'
+        : `${critical.length} critical and ${serious} serious rules broken`,
+    failureReason:
+      report.violations.length === 0
+        ? null
+        : 'People using screen readers, keyboards or zoom hit barriers',
+    details: report.violations.map(violationLine).slice(0, DETAILS),
+    accessibility: report,
+  };
 }
 
 async function searchResults(ctx: Ctx): Promise<UxTestResult> {

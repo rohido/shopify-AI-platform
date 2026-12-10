@@ -160,6 +160,8 @@ export class UxAuditHandler implements QueueHandler {
       viewport: result.viewport,
       ...fields,
       hasScreenshot,
+      // The rules read axe-core's findings from here; issues keep them as evidence (P9-06).
+      accessibility: result.accessibility ?? null,
     };
   }
 }

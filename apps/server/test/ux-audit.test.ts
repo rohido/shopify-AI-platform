@@ -66,6 +66,7 @@ describe('UX Basic audit (Phase 5)', () => {
     expect(first.map((result) => [result.testId, result.status])).toEqual([
       ['page.console_errors', 'PASSED'],
       ['page.failed_requests', 'PASSED'],
+      ['a11y.violations', 'PASSED'],
       ['nav.links_resolve', 'PASSED'],
       ['nav.mobile_menu', 'PASSED'],
       ['nav.mobile_reach', 'PASSED'],
@@ -118,7 +119,7 @@ describe('UX Basic audit (Phase 5)', () => {
       await owner.agent.get(`${API}/test-runs/${healthy}/results/UX`).set(org()).expect(200)
     ).body as ModuleResultsDto;
     expect(card.card.state).toBe('SCORED');
-    expect(card.facts[0]).toMatchObject({ kind: 'UX', tests: 32, passed: 32, failed: 0 });
+    expect(card.facts[0]).toMatchObject({ kind: 'UX', tests: 33, passed: 33, failed: 0 });
     expect([...shop.carts.values()].every((items) => items.length === 0)).toBe(true);
     // P9-05: only form submissions the store refuses (no address) ever reached it.
     expect(shop.formPosts.length).toBeGreaterThan(0);
@@ -128,7 +129,7 @@ describe('UX Basic audit (Phase 5)', () => {
       .set(org())
       .buffer(true)
       .expect(200);
-    expect(String(exported.text).trimEnd().split('\r\n')).toHaveLength(33);
+    expect(String(exported.text).trimEnd().split('\r\n')).toHaveLength(34);
 
     shop.setFaults({ cart: true, mobileMenu: true });
     try {

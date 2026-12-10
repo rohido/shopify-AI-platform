@@ -1,3 +1,4 @@
+import type { AccessibilityReport } from './accessibility.js';
 import type { AssetCache } from './asset-cache.js';
 import type { HostGate } from './host-gate.js';
 import type { ViewportSpec } from './session.js';
@@ -23,11 +24,14 @@ export interface UxTestResult {
   details: string[];
   /** The variant matrix behind the `variant.*` tests (P9-01), on `variant.matrix` only. */
   matrix?: VariantMatrix | null;
+  /** What axe-core found (P9-06), on `a11y.violations` only. */
+  accessibility?: AccessibilityReport | null;
 }
 
 export type UxTestId =
   | 'page.console_errors'
   | 'page.failed_requests'
+  | 'a11y.violations'
   | 'nav.links_resolve'
   | 'nav.mobile_menu'
   | 'nav.mobile_reach'
