@@ -157,7 +157,8 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   size is in CSS px. Measure element boxes with the _current_ scroll offset (the probe scrolls).
 - shadcn `SheetContent` widths need the side variant (`data-[side=right]:sm:max-w-xl`); a plain
   `sm:max-w-*` loses to the base `data-[side=right]:sm:max-w-sm`.
-- Chromium for tests/dev: `pnpm --filter @qa/browser install-browser` (headless shell, once).
+- Chromium for tests/dev: `pnpm --filter @qa/browser install-browser` (headless shell and the
+  ffmpeg that records failure videos, once). Without ffmpeg journeys run unrecorded.
 - A module can span several jobs (CONTENT has five). `RuleAuditService.execute` needs the job's own
   rule pack: the recorder replaces only those executions and rebuilds the module summary from all
   jobs. Never write `module_summaries` from a single job's score.

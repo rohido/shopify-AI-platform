@@ -628,6 +628,8 @@ export interface UxResultDto {
   failureReason: string | null;
   durationMs: number;
   hasScreenshot: boolean;
+  /** A recording of the journey, kept for failed tests only (P9-07). */
+  hasVideo: boolean;
   details: string[];
   /** The variant matrix (P9-01), on the `variant.matrix` result only. */
   variantMatrix: VariantMatrixDto | null;

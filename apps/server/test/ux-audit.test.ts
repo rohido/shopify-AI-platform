@@ -119,6 +119,8 @@ describe('UX Basic audit (Phase 5)', () => {
       await owner.agent.get(`${API}/test-runs/${healthy}/results/UX`).set(org()).expect(200)
     ).body as ModuleResultsDto;
     expect(card.card.state).toBe('SCORED');
+    // P9-07: nothing failed, so no journey kept its recording.
+    expect(first.some((result) => result.hasVideo)).toBe(false);
     expect(card.facts[0]).toMatchObject({ kind: 'UX', tests: 33, passed: 33, failed: 0 });
     expect([...shop.carts.values()].every((items) => items.length === 0)).toBe(true);
     // P9-05: only form submissions the store refuses (no address) ever reached it.
@@ -155,6 +157,18 @@ describe('UX Basic audit (Phase 5)', () => {
         .buffer(true)
         .expect(200);
       expect(image.headers['content-type']).toBe('image/webp');
+      // P9-07: the failed journey's recording, for its own organization only.
+      expect(add?.hasVideo).toBe(true);
+      const videoPath = `${API}/test-runs/${broken}/ux-results/${add?.id}/video`;
+      const video = await owner.agent
+        .get(`${videoPath}?organizationId=${owner.orgId}`)
+        .buffer(true)
+        .expect(200);
+      expect(video.headers['content-type']).toBe('video/webm');
+      expect(Number(video.headers['content-length'])).toBeGreaterThan(1000);
+      const other = await registerUser(t.http, 'Other');
+      await other.agent.get(`${videoPath}?organizationId=${other.orgId}`).expect(404);
+      await other.agent.get(`${videoPath}?organizationId=${owner.orgId}`).expect(403);
     } finally {
       shop.setFaults({ cart: false, mobileMenu: false });
     }

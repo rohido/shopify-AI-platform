@@ -1057,6 +1057,8 @@ model UxTestResult {
   failureReason String?      @map("failure_reason")
   durationMs    Int          @map("duration_ms")
   screenshotKey String?      @map("screenshot_key")
+  /// The journey's recording (WebM), kept for failed tests only (P9-07); one file per session.
+  videoKey      String?      @map("video_key")
   details       String[]
   /// The variant matrix (P9-01) on the `variant.matrix` result; null elsewhere.
   matrix        Json?

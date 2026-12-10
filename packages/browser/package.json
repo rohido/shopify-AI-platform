@@ -21,7 +21,7 @@
     "dev": "tsc -p tsconfig.build.json --watch --preserveWatchOutput",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "install-browser": "playwright-core install chromium-headless-shell",
+    "install-browser": "playwright-core install chromium-headless-shell ffmpeg",
     "shop": "node --env-file-if-exists=.env scripts/serve-fixture-shop.mjs"
   },
   "dependencies": {

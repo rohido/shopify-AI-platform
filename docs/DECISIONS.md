@@ -1067,3 +1067,22 @@ for building the production images by hand (Phase 13).
   reported as checked, so an issue whose rule ran and wasn't broken again verifies as fixed.
 - **The report isn't stored on the result.** Rules read it from the run; issues keep what they
   need as evidence, and the result's details list one line per broken rule. No new column.
+
+### D-053 · Failure videos: every journey recorded, kept only when it failed (Phase 9) · 2026-12-10
+
+- **Recorded by Playwright.** Every UX journey session records its page as WebM (VP8, scaled to
+  fit 800 × 800) through Chromium's ffmpeg, which `install-browser` now installs with the headless
+  shell. When the session closes, the recording goes with its failed results only; whatever
+  happens, every recording is deleted from the job's scratch directory.
+- **One file per session.** The tests of one session (the cart page steps, the forms) share the
+  recording. The worker stores it once, under the session's first failed result
+  (`runs/<run>/ux/<result>.webm`), and every failed result of the session points to it
+  (`video_key`): the screenshots' storage and expiry, no new storage path.
+- **Shown where the failure is read.** `GET /test-runs/:id/ux-results/:resultId/video` serves it
+  (`?organizationId=`, like the screenshot, because `<video>` can't send headers), and the result
+  view and the issue evidence (`hasVideo` on the `ux_test` item) show a player under the
+  screenshot.
+- **No ffmpeg, no video, no failure.** A machine without it runs the sessions unrecorded (noticed
+  once per process) instead of failing the audit.
+- **Cost:** encoding while journeys run (at most 800 px wide), and storage for failed journeys
+  only, a few hundred KB for a typical one.

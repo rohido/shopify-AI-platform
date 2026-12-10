@@ -19,6 +19,7 @@ const evidenceOf = (result: UxResult) => ({
   failureReason: result.failureReason,
   durationMs: result.durationMs,
   hasScreenshot: result.hasScreenshot,
+  hasVideo: result.hasVideo ?? false,
   details: result.details,
 });
 

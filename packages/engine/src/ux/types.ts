@@ -15,6 +15,8 @@ export interface UxResult {
   failureReason: string | null;
   durationMs: number;
   hasScreenshot: boolean;
+  /** A recording of the failed journey is stored (P9-07). */
+  hasVideo?: boolean;
   details: string[];
   /** What axe-core found (P9-06), on the `a11y.violations` result. */
   accessibility?: UxAccessibility | null;

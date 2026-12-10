@@ -63,6 +63,8 @@ export type EvidenceItem =
       failureReason: string | null;
       durationMs: number;
       hasScreenshot: boolean;
+      /** A recording of the failed journey (P9-07); absent on evidence from before it. */
+      hasVideo?: boolean;
       details: string[];
     };
 

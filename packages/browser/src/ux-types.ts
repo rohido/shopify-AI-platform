@@ -26,6 +26,11 @@ export interface UxTestResult {
   matrix?: VariantMatrix | null;
   /** What axe-core found (P9-06), on `a11y.violations` only. */
   accessibility?: AccessibilityReport | null;
+  /**
+   * The journey's video (WebM), kept only when the test failed (P9-07). The tests of one session
+   * share the same buffer.
+   */
+  video?: Buffer | null;
 }
 
 export type UxTestId =
@@ -96,4 +101,6 @@ export interface UxRunOptions {
   gate?: HostGate;
   /** Shared static-file cache (see `AssetCache`). */
   assetCache?: AssetCache;
+  /** Where journey sessions record their video; only failed journeys keep it (P9-07). */
+  videoDir?: string;
 }

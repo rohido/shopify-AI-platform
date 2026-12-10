@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Inject, Injectable } from '@nestjs/common';
 import { runUxTests, toWebp, type UxTestResult } from '@qa/browser';
 import { QUEUES } from '@qa/core';
@@ -19,6 +22,9 @@ const MOBILE = { name: 'mobile', width: 390, height: 844 };
 
 export const uxArtifactKey = (testRunId: string, resultId: string) =>
   `runs/${testRunId}/ux/${resultId}.webp`;
+/** A failed journey's recording, stored once per session under its first failed result. */
+export const uxVideoKey = (testRunId: string, resultId: string) =>
+  `runs/${testRunId}/ux/${resultId}.webm`;
 
 /** Widest configured viewport for desktop journeys, narrowest under 600 px for mobile ones. */
 function journeyViewports(session: StorefrontSession) {
@@ -62,7 +68,10 @@ export class UxAuditHandler implements QueueHandler {
   private async evaluate(testRunId: string): Promise<ModuleJobOutcome> {
     const started = performance.now();
     const session = await this.storefront.open(testRunId);
+    let videoDir: string | null = null;
     try {
+      // Journeys record into a scratch directory; only failed ones keep their video (P9-07).
+      videoDir = await mkdtemp(join(tmpdir(), 'qa-ux-video-'));
       const browser = await this.browsers.get();
       const variantProducts = await this.variantProducts.load(
         testRunId,
@@ -87,11 +96,13 @@ export class UxAuditHandler implements QueueHandler {
           cookies: await session.storefrontCookies(),
           gate: this.browsers.gate,
           assetCache: this.browsers.assetCache,
+          videoDir,
         },
       );
       const persisted: UxResult[] = [];
+      const videos = new Map<Buffer, string>();
       for (const [position, result] of results.entries()) {
-        persisted.push(await this.persist(testRunId, session.projectId, result, position));
+        persisted.push(await this.persist(testRunId, session.projectId, result, position, videos));
       }
       const input: UxAuditInput = { results: persisted, now: new Date().toISOString() };
       return this.audit.execute({
@@ -109,15 +120,22 @@ export class UxAuditHandler implements QueueHandler {
       });
     } finally {
       await session.close();
+      if (videoDir) {
+        await rm(videoDir, { recursive: true, force: true });
+      }
     }
   }
 
-  /** Stores one result (and its screenshot); idempotent per test × viewport. */
+  /**
+   * Stores one result (its screenshot, and the session's video when it failed); idempotent per
+   * test × viewport. `videos` knows the recordings already stored in this run (one per session).
+   */
   private async persist(
     testRunId: string,
     projectId: string,
     result: UxTestResult,
     position: number,
+    videos: Map<Buffer, string>,
   ): Promise<UxResult> {
     const data = {
       position,
@@ -152,6 +170,17 @@ export class UxAuditHandler implements QueueHandler {
       });
       hasScreenshot = true;
     }
+    let hasVideo = false;
+    if (result.video) {
+      let key = videos.get(result.video);
+      if (!key) {
+        key = uxVideoKey(testRunId, row.id);
+        await this.storage.put(key, result.video, 'video/webm');
+        videos.set(result.video, key);
+      }
+      await this.prisma.uxTestResult.update({ where: { id: row.id }, data: { videoKey: key } });
+      hasVideo = true;
+    }
     const { matrix: _matrix, position: _position, ...fields } = data;
     return {
       id: row.id,
@@ -160,6 +189,7 @@ export class UxAuditHandler implements QueueHandler {
       viewport: result.viewport,
       ...fields,
       hasScreenshot,
+      hasVideo,
       // The rules read axe-core's findings from here; issues keep them as evidence (P9-06).
       accessibility: result.accessibility ?? null,
     };

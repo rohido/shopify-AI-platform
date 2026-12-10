@@ -1,6 +1,13 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import type { Browser, Page } from 'playwright-core';
 import { gotoUnblocked, StoreBlockedError } from './blocked.js';
-import { openSession, type PageSession, type ViewportSpec } from './session.js';
+import {
+  openSession,
+  type PageSession,
+  type SessionOptions,
+  type ViewportSpec,
+} from './session.js';
 import { dismissOverlays, PAGE_FETCH_MS, waitForQuietNetwork } from './stabilize.js';
 import type { UxPlan, UxRunOptions, UxTestId, UxTestResult } from './ux-types.js';
 
@@ -124,28 +131,84 @@ function withDeadline<T>(work: Promise<T>, session: PageSession): Promise<T> {
   return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
 }
 
-/** A fresh journey session; whatever happens, its cart is emptied and it is closed. */
+/** Set once recording turned out impossible here (no ffmpeg for Chromium): sessions run without. */
+let videoUnavailable = false;
+
+/** Opens the session, recording it when a directory is given; without ffmpeg, unrecorded. */
+async function openRecorded(
+  browser: Browser,
+  options: SessionOptions,
+  videoDir: string | null,
+): Promise<PageSession> {
+  if (!videoDir) {
+    return openSession(browser, options);
+  }
+  try {
+    return await openSession(browser, { ...options, recordVideo: { dir: videoDir } });
+  } catch (error) {
+    if (!/ffmpeg/i.test(String(error))) {
+      throw error;
+    }
+    videoUnavailable = true;
+    return openSession(browser, options);
+  }
+}
+
+/**
+ * A fresh journey session; whatever happens, its cart is emptied and it is closed. With a video
+ * directory the session is recorded, and the video goes with the session's failed results only
+ * (P9-07); every recording is deleted from the directory.
+ */
 async function withSession<T>(
   ctx: Ctx,
   viewport: ViewportSpec,
   run: (session: PageSession) => Promise<T>,
+  failedIn: (value: T) => UxTestResult[],
 ): Promise<T> {
-  const session = await openSession(ctx.browser, {
-    viewport,
-    proxyUrl: ctx.options.proxyUrl,
-    isAllowedHost: ctx.options.isAllowedHost,
-    isForbidden: isForbiddenUx,
-    userAgent: ctx.options.userAgent,
-    ...(ctx.options.cookies ? { cookies: ctx.options.cookies } : {}),
-    ...(ctx.options.gate ? { gate: ctx.options.gate } : {}),
-    ...(ctx.options.assetCache ? { assetCache: ctx.options.assetCache } : {}),
-  });
-  session.page.setDefaultTimeout(20_000);
+  const videoDir =
+    ctx.options.videoDir && !videoUnavailable
+      ? await mkdtemp(join(ctx.options.videoDir, 'session-'))
+      : null;
   try {
-    return await run(session);
+    const session = await openRecorded(
+      ctx.browser,
+      {
+        viewport,
+        proxyUrl: ctx.options.proxyUrl,
+        isAllowedHost: ctx.options.isAllowedHost,
+        isForbidden: isForbiddenUx,
+        userAgent: ctx.options.userAgent,
+        ...(ctx.options.cookies ? { cookies: ctx.options.cookies } : {}),
+        ...(ctx.options.gate ? { gate: ctx.options.gate } : {}),
+        ...(ctx.options.assetCache ? { assetCache: ctx.options.assetCache } : {}),
+      },
+      videoDir,
+    );
+    session.page.setDefaultTimeout(20_000);
+    const video = session.page.video();
+    let value: T;
+    try {
+      value = await run(session);
+    } finally {
+      await clearCart(session, ctx.plan.origin).catch(() => undefined);
+      // Closing the context finishes the recording.
+      await session.close().catch(() => undefined);
+    }
+    const failed = failedIn(value);
+    if (video && failed.length > 0) {
+      const recording = await video
+        .path()
+        .then((path) => readFile(path))
+        .catch(() => null);
+      for (const result of failed) {
+        result.video = recording;
+      }
+    }
+    return value;
   } finally {
-    await clearCart(session, ctx.plan.origin).catch(() => undefined);
-    await session.close().catch(() => undefined);
+    if (videoDir) {
+      await rm(videoDir, { recursive: true, force: true });
+    }
   }
 }
 
@@ -158,23 +221,33 @@ export function inSession(
   body: (session: PageSession) => Promise<Outcome>,
 ): Promise<UxTestResult> {
   const started = performance.now();
-  return withSession(ctx, viewport, async (session) => {
-    let outcome: Outcome;
-    try {
-      outcome = await withDeadline(body(session), session);
-    } catch (error) {
-      outcome = unfinished(error, session.page.url() || null);
-    }
-    return {
-      testId,
-      name,
-      viewport: viewport.name,
-      durationMs: Math.round(performance.now() - started),
-      screenshot: await screenshotOf(session.page),
-      ...outcome,
-      details: outcome.details.slice(0, DETAILS),
-    };
-  });
+  return withSession(
+    ctx,
+    viewport,
+    async (session) => {
+      let outcome: Outcome;
+      try {
+        outcome = await withDeadline(body(session), session);
+      } catch (error) {
+        outcome = unfinished(error, session.page.url() || null);
+      }
+      return {
+        testId,
+        name,
+        viewport: viewport.name,
+        durationMs: Math.round(performance.now() - started),
+        screenshot: await screenshotOf(session.page),
+        ...outcome,
+        details: outcome.details.slice(0, DETAILS),
+      };
+    },
+    failedOnly,
+  );
+}
+
+/** The session's failed results: the ones that keep its video. */
+function failedOnly(value: UxTestResult | UxTestResult[]): UxTestResult[] {
+  return (Array.isArray(value) ? value : [value]).filter((result) => result.status === 'FAILED');
 }
 
 /** Records one step's outcome (with a screenshot of the page as it is now). */
@@ -191,46 +264,51 @@ export function inSessionSteps(
   steps: readonly { testId: UxTestId; name: string }[],
   body: (session: PageSession, record: RecordStep) => Promise<void>,
 ): Promise<UxTestResult[]> {
-  return withSession(ctx, viewport, async (session) => {
-    const recorded = new Map<UxTestId, UxTestResult>();
-    let last = performance.now();
-    const record: RecordStep = async (testId, outcome) => {
-      const step = steps.find((candidate) => candidate.testId === testId);
-      if (!step || recorded.has(testId)) {
-        return;
-      }
-      const screenshot = await screenshotOf(session.page);
-      const now = performance.now();
-      recorded.set(testId, {
-        testId,
-        name: step.name,
-        viewport: viewport.name,
-        durationMs: Math.round(now - last),
-        screenshot,
-        ...outcome,
-        details: outcome.details.slice(0, DETAILS),
-      });
-      last = now;
-    };
-    let stopped: Outcome | null = null;
-    try {
-      await withDeadline(body(session, record), session);
-    } catch (error) {
-      stopped = unfinished(error, session.page.url() || null);
-    }
-    const screenshot = stopped ? await screenshotOf(session.page) : null;
-    return steps.map(
-      (step) =>
-        recorded.get(step.testId) ?? {
-          testId: step.testId,
+  return withSession(
+    ctx,
+    viewport,
+    async (session) => {
+      const recorded = new Map<UxTestId, UxTestResult>();
+      let last = performance.now();
+      const record: RecordStep = async (testId, outcome) => {
+        const step = steps.find((candidate) => candidate.testId === testId);
+        if (!step || recorded.has(testId)) {
+          return;
+        }
+        const screenshot = await screenshotOf(session.page);
+        const now = performance.now();
+        recorded.set(testId, {
+          testId,
           name: step.name,
           viewport: viewport.name,
-          durationMs: 0,
+          durationMs: Math.round(now - last),
           screenshot,
-          ...(stopped ?? skipped('', 'The journey ended before this step')),
-        },
-    );
-  });
+          ...outcome,
+          details: outcome.details.slice(0, DETAILS),
+        });
+        last = now;
+      };
+      let stopped: Outcome | null = null;
+      try {
+        await withDeadline(body(session, record), session);
+      } catch (error) {
+        stopped = unfinished(error, session.page.url() || null);
+      }
+      const screenshot = stopped ? await screenshotOf(session.page) : null;
+      return steps.map(
+        (step) =>
+          recorded.get(step.testId) ?? {
+            testId: step.testId,
+            name: step.name,
+            viewport: viewport.name,
+            durationMs: 0,
+            screenshot,
+            ...(stopped ?? skipped('', 'The journey ended before this step')),
+          },
+      );
+    },
+    failedOnly,
+  );
 }
 
 /**

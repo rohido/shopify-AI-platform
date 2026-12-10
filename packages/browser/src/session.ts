@@ -68,6 +68,8 @@ export interface SessionOptions {
   userAgent: string;
   /** Cookies to start with (e.g. the storefront-password unlock cookie). */
   cookies?: { name: string; value: string; url: string }[];
+  /** Records the session's pages as WebM videos into this directory (needs Chromium's ffmpeg). */
+  recordVideo?: { dir: string };
   /** Shared politeness across sessions: page-load spacing, pauses after a 429. */
   gate?: HostGate;
   /** Shared copy of the platform CDN's static files (routing turns Chromium's cache off). */
@@ -176,6 +178,7 @@ export async function openSession(browser: Browser, options: SessionOptions): Pr
     serviceWorkers: 'block',
     acceptDownloads: false,
     proxy: { server: options.proxyUrl, bypass: '<-loopback>' },
+    ...(options.recordVideo ? { recordVideo: { dir: options.recordVideo.dir } } : {}),
   });
   const log: SessionLog = {
     consoleErrors: [],

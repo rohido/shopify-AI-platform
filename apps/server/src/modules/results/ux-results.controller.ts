@@ -45,6 +45,7 @@ export class UxResultsService {
       failureReason: row.failureReason,
       durationMs: row.durationMs,
       hasScreenshot: row.screenshotKey !== null,
+      hasVideo: row.videoKey !== null,
       details: row.details,
       variantMatrix:
         row.matrix === null ? null : (variantMatrixSchema.safeParse(row.matrix).data ?? null),
@@ -60,6 +61,20 @@ export class UxResultsService {
     const body = row?.screenshotKey ? await this.storage.get(row.screenshotKey) : null;
     if (!body) {
       throw AppError.notFound('Screenshot');
+    }
+    return body;
+  }
+
+  /** The failed journey's recording (P9-07). */
+  async video(organizationId: string, testRunId: string, resultId: string): Promise<Buffer> {
+    await this.run(organizationId, testRunId);
+    const row = await this.prisma.uxTestResult.findFirst({
+      where: { id: resultId, testRunId },
+      select: { videoKey: true },
+    });
+    const body = row?.videoKey ? await this.storage.get(row.videoKey) : null;
+    if (!body) {
+      throw AppError.notFound('Video');
     }
     return body;
   }
@@ -142,6 +157,21 @@ export class UxResultsController {
     const body = await this.results.image(org.organizationId, testRunId, resultId);
     return new StreamableFile(body, {
       type: 'image/webp',
+      disposition: 'inline',
+      length: body.length,
+    });
+  }
+
+  /** A failed journey's recording (P9-07); `<video>` can't send headers either. */
+  @Get(':resultId/video')
+  async video(
+    @CurrentOrg() org: OrgContext,
+    @Param('testRunId', { schema: idParamSchema }) testRunId: string,
+    @Param('resultId', { schema: idParamSchema }) resultId: string,
+  ): Promise<StreamableFile> {
+    const body = await this.results.video(org.organizationId, testRunId, resultId);
+    return new StreamableFile(body, {
+      type: 'video/webm',
       disposition: 'inline',
       length: body.length,
     });

@@ -1,3 +1,6 @@
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { Browser } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readCart } from '../src/cart-state.js';
@@ -18,6 +21,9 @@ import {
   unlockStorefrontInBrowser,
 } from '../src/index.js';
 import { type FixtureShop, startFixtureShop } from '../src/testing/fixture-shop.js';
+
+/** A WebM file starts with the EBML header. */
+const WEBM_MAGIC = '1a45dfa3';
 
 const HOST = 'shop.test';
 /** An off-site host (reserved .test TLD) the request guard must refuse. */
@@ -601,10 +607,16 @@ describe('UX Basic tests', () => {
     });
   });
 
-  it('fails tests whose business outcome is wrong even when clicks succeed', async () => {
+  it('fails tests whose business outcome is wrong even when clicks succeed, with their video', async () => {
     shop.setFaults({ cart: true, mobileMenu: true, search: true });
+    const videoDir = await mkdtemp(join(tmpdir(), 'qa-ux-video-'));
     try {
-      const results = await run();
+      const results = await runUxTests(browser, plan, {
+        proxyUrl: proxy.url,
+        isAllowedHost: (host) => host === HOST,
+        userAgent: 'QA-Test/1.0',
+        videoDir,
+      });
       const by = (id: string) => results.find((result) => result.testId === id);
       expect(by('cart.add_to_cart')).toMatchObject({
         status: 'FAILED',
@@ -617,8 +629,19 @@ describe('UX Basic tests', () => {
       expect(by('cart.drawer')?.status).toBe('SKIPPED');
       expect(by('checkout.reachable')?.status).toBe('SKIPPED');
       expect(by('cart.empty_state')?.status).toBe('PASSED');
+      // P9-07: failed journeys keep their recording (WebM), the others don't, nothing is left.
+      const webm = (video: Buffer | null | undefined) => video?.subarray(0, 4).toString('hex');
+      for (const id of ['cart.add_to_cart', 'nav.mobile_menu', 'search.results']) {
+        expect(webm(by(id)?.video)).toBe(WEBM_MAGIC);
+      }
+      expect(by('cart.empty_state')?.video ?? null).toBeNull();
+      expect(results.filter((result) => result.video).every((r) => r.status === 'FAILED')).toBe(
+        true,
+      );
+      expect(await readdir(videoDir)).toEqual([]);
     } finally {
       shop.setFaults({ cart: false, mobileMenu: false, search: false });
+      await rm(videoDir, { recursive: true, force: true });
     }
   });
 

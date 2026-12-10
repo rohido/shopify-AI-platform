@@ -1,6 +1,6 @@
 'use client';
 
-import { uxImageUrl } from '@/lib/api/ux';
+import { uxImageUrl, uxVideoUrl } from '@/lib/api/ux';
 import { useActiveOrg } from '@/lib/org-context';
 
 export const UX_STATUS_TONE: Record<string, string> = {
@@ -32,6 +32,8 @@ interface UxDetail {
   failureReason: string | null;
   durationMs: number;
   hasScreenshot: boolean;
+  /** Absent on evidence recorded before P9-07. */
+  hasVideo?: boolean;
   details: string[];
 }
 
@@ -75,20 +77,39 @@ export function UxResultDetail({ result }: { result: UxDetail }) {
           </ul>
         ) : null}
       </div>
-      {result.hasScreenshot ? (
-        <a
-          href={uxImageUrl(orgId, result.testRunId, result.resultId)}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          {/* biome-ignore lint/performance/noImgElement: authenticated API image */}
-          <img
-            src={uxImageUrl(orgId, result.testRunId, result.resultId)}
-            alt="Screenshot at the end of the test"
-            loading="lazy"
-            className="w-full rounded-md ring-1 ring-foreground/10"
-          />
-        </a>
+      {result.hasScreenshot || result.hasVideo ? (
+        <div className="space-y-3">
+          {result.hasScreenshot ? (
+            <a
+              href={uxImageUrl(orgId, result.testRunId, result.resultId)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {/* biome-ignore lint/performance/noImgElement: authenticated API image */}
+              <img
+                src={uxImageUrl(orgId, result.testRunId, result.resultId)}
+                alt="Screenshot at the end of the test"
+                loading="lazy"
+                className="w-full rounded-md ring-1 ring-foreground/10"
+              />
+            </a>
+          ) : null}
+          {result.hasVideo ? (
+            <figure className="space-y-1">
+              {/* A silent screen recording: there is nothing to caption. */}
+              {/* biome-ignore lint/a11y/useMediaCaption: no audio track */}
+              <video
+                src={uxVideoUrl(orgId, result.testRunId, result.resultId)}
+                controls
+                preload="metadata"
+                className="w-full rounded-md ring-1 ring-foreground/10"
+              />
+              <figcaption className="text-xs text-muted-foreground">
+                Recording of the journey up to the failure
+              </figcaption>
+            </figure>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );

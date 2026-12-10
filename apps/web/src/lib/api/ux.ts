@@ -9,6 +9,11 @@ export function uxImageUrl(orgId: string, testRunId: string, resultId: string): 
   return `${API_BASE}/test-runs/${testRunId}/ux-results/${resultId}/image?organizationId=${orgId}`;
 }
 
+/** A failed journey's recording (P9-07); `<video>` can't send headers, so the org is a parameter. */
+export function uxVideoUrl(orgId: string, testRunId: string, resultId: string): string {
+  return `${API_BASE}/test-runs/${testRunId}/ux-results/${resultId}/video?organizationId=${orgId}`;
+}
+
 export function useUxResults(testRunId: string) {
   const { orgId } = useActiveOrg();
   return useQuery({
