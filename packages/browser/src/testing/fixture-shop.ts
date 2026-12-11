@@ -16,6 +16,17 @@ export interface FixtureShop {
   themeScriptRequests(): number;
   /** How often a path was requested, any method (page cache checks). */
   requestCount(path: string): number;
+  /**
+   * From the next request for `path` on, every request gets the bot check for `forMs`: what a
+   * store does when an audit looks like a bot halfway through.
+   */
+  challengeFrom(path: string, forMs: number): void;
+  /** Every request so far with its `Signature` header, null without one (crawler access, P9-09). */
+  signatures: { host: string; path: string; signature: string | null }[];
+  /** Requests that changed a cart, checkout included: what real stores watch most closely. */
+  cartWrites(): number;
+  /** Requests that arrived while the bot check was on (a polite audit stops after the first). */
+  challengedRequests(): number;
   setTheme(theme: 'default' | 'sale'): void;
   setFaults(faults: Partial<FixtureFaults>): void;
   close(): Promise<void>;
@@ -61,6 +72,8 @@ const ROUTES = {
   password: '/password',
   /** Where every page reports a page view, like Shopify's analytics (the guard drops it). */
   analytics: '/api/collect',
+  /** An app's endpoint on the store's domain (Shopify app proxy), read on every page. */
+  appConfig: '/apps/fixture-rewards/config.json',
   /** A theme asset where Shopify serves them (`/cdn/shop/…`), cached by the browser guard. */
   themeScript: '/cdn/shop/t/1/assets/theme.js',
   images: '/images/',
@@ -221,10 +234,14 @@ export interface FixtureFaults {
   cart: boolean;
   mobileMenu: boolean;
   search: boolean;
-  /** Every page answers 429 with a bot-challenge page, like a storefront throttling a client. */
+  /** Everything answers 429 with a Retry-After, like the platform's own rate limit. */
   rateLimit: boolean;
+  /** Everything answers with Cloudflare's bot check: 429, `cf-mitigated`, no Retry-After. */
+  challenge: boolean;
   /** Only `/cart.js` is throttled: it answers with the 429 page instead of the cart. */
   cartRateLimit: boolean;
+  /** An app's own endpoint is over its limit: not the store's. */
+  appRateLimit: boolean;
   /** The variant picker leaves the price as it was. */
   variantPrice: boolean;
   /** The add-to-cart button stays enabled for a sold-out variant. */
@@ -275,12 +292,16 @@ export interface FixtureFaults {
   accessibility: boolean;
 }
 const SLOW_CART_MS = 1_500;
+/** The theme opens the cart page after the add, the shopper opens it, then comes back to it. */
+const LOST_ON_VIEW = 3;
 const NO_FAULTS: FixtureFaults = {
   cart: false,
   mobileMenu: false,
   search: false,
   rateLimit: false,
+  challenge: false,
   cartRateLimit: false,
+  appRateLimit: false,
   variantPrice: false,
   variantStock: false,
   variantUrl: false,
@@ -304,10 +325,11 @@ const NO_FAULTS: FixtureFaults = {
   accessibility: false,
 };
 
-/** What a throttled storefront serves instead of the page (Cloudflare-style challenge). */
+/** What a suspected bot gets instead of the page (as a real store answered on 2026-12-11). */
 const CHALLENGE_PAGE =
-  '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Just a moment...</title></head>' +
-  '<body><h1>Your connection needs to be verified before you can proceed</h1></body></html>';
+  '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Verifying your connection...</title></head>' +
+  '<body><h1>Your connection needs to be verified before you can proceed</h1>' +
+  '<script src="/cdn-cgi/challenge-platform/h/b/orchestrate/chl_page/v1"></script></body></html>';
 let faults: FixtureFaults = { ...NO_FAULTS };
 /**
  * A footer link that leaves the store, like account pages on the platform's sign-in service;
@@ -419,6 +441,7 @@ ${faults.mobileMenu ? '' : "document.querySelector('.menu-toggle').addEventListe
 var c=document.querySelector('.cookie');if(document.cookie.indexOf('consent=1')>=0){c.remove();}
 c&&c.querySelector('button').addEventListener('click',function(){document.cookie='consent=1;path=/';c.remove();});
 fetch('${ROUTES.analytics}',{method:'POST',body:'{"event":"page_viewed"}'}).catch(function(){});
+fetch('${ROUTES.appConfig}').catch(function(){});
 </script></body></html>`;
 }
 
@@ -792,9 +815,14 @@ export async function startFixtureShop(options: FixtureShopOptions = {}): Promis
   const files = await images();
   const carts = new Map<string, { variantId: number; quantity: number }[]>();
   const formPosts: FixtureShop['formPosts'] = [];
+  let challengeTrap: { path: string; forMs: number } | null = null;
+  let challengedUntil = 0;
+  let challengedRequests = 0;
+  let cartWrites = 0;
+  const signatures: FixtureShop['signatures'] = [];
   /** Discount codes entered per cart (none is valid in this shop). */
   const codes = new Map<string, string[]>();
-  /** Cart page visits per cart (the `cartPersistence` fault empties it on the second). */
+  /** Cart page visits per cart (the `cartPersistence` fault empties it on the way back). */
   const cartViews = new Map<string, number>();
   let themeScriptRequests = 0;
   const requestCounts = new Map<string, number>();
@@ -805,6 +833,12 @@ export async function startFixtureShop(options: FixtureShopOptions = {}): Promis
     const url = new URL(req.url ?? ROUTES.home, origin);
     const path = url.pathname;
     requestCounts.set(path, (requestCounts.get(path) ?? 0) + 1);
+    const signature = req.headers.signature;
+    signatures.push({
+      host: req.headers.host ?? '',
+      path: `${path}${url.search}`,
+      signature: typeof signature === 'string' ? signature : null,
+    });
     const cookieHeader = req.headers.cookie ?? '';
     let token = /(?:^|;\s*)cart=([a-f0-9]+)/.exec(cookieHeader)?.[1];
     const setCookie: string[] = [];
@@ -908,8 +942,26 @@ export async function startFixtureShop(options: FixtureShopOptions = {}): Promis
         'cache-control': 'public, max-age=31536000, immutable',
       });
     }
-    if (faults.rateLimit || (faults.cartRateLimit && path === ROUTES.cartJs)) {
-      return send(429, CHALLENGE_PAGE, 'text/html; charset=utf-8', { 'retry-after': '1' });
+    if (req.method === 'POST' && (path === ROUTES.cart || path.startsWith(`${ROUTES.cart}/`))) {
+      cartWrites += 1;
+    }
+    if (challengeTrap?.path === path) {
+      challengedUntil = Date.now() + challengeTrap.forMs;
+      challengeTrap = null;
+    }
+    if (faults.challenge || Date.now() < challengedUntil) {
+      challengedRequests += 1;
+      return send(429, CHALLENGE_PAGE, 'text/html; charset=utf-8', { 'cf-mitigated': 'challenge' });
+    }
+    if (
+      faults.rateLimit ||
+      (faults.cartRateLimit && path === ROUTES.cartJs) ||
+      (faults.appRateLimit && path === ROUTES.appConfig)
+    ) {
+      return send(429, 'local_rate_limited', 'text/plain', { 'retry-after': '1' });
+    }
+    if (path === ROUTES.appConfig) {
+      return send(200, '{}', 'application/json');
     }
     // Redirect fixtures: one stays on the store, one tries to leave it.
     if (path === ROUTES.goAbout) {
@@ -1042,7 +1094,7 @@ export async function startFixtureShop(options: FixtureShopOptions = {}): Promis
       if (token && faults.cartPersistence) {
         const views = (cartViews.get(token) ?? 0) + 1;
         cartViews.set(token, views);
-        if (views === 2) {
+        if (views === LOST_ON_VIEW) {
           carts.set(token, []);
         }
       }
@@ -1129,6 +1181,13 @@ ${q ? `<p class="results-count">${found.length} results</p><div class="grid sear
     formPosts,
     themeScriptRequests: () => themeScriptRequests,
     requestCount: (path) => requestCounts.get(path) ?? 0,
+    challengeFrom: (path, forMs) => {
+      challengeTrap = { path, forMs };
+      challengedRequests = 0;
+    },
+    signatures,
+    cartWrites: () => cartWrites,
+    challengedRequests: () => challengedRequests,
     setTheme: (theme) => {
       activeTheme = theme;
     },

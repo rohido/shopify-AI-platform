@@ -50,12 +50,12 @@ export class UiAuditHandler implements QueueHandler {
   ) {}
 
   handle(job: Job): Promise<void> {
-    return this.runner.run(job, ({ testRunId }) => this.evaluate(testRunId));
+    return this.runner.run(job, ({ testRunId, jobType }) => this.evaluate(testRunId, jobType));
   }
 
-  private async evaluate(testRunId: string): Promise<ModuleJobOutcome> {
+  private async evaluate(testRunId: string, jobType: string): Promise<ModuleJobOutcome> {
     const started = performance.now();
-    const session = await this.storefront.open(testRunId);
+    const session = await this.storefront.open(testRunId, jobType);
     try {
       const browser = await this.browsers.get();
       const cookies = await session.storefrontCookies();
@@ -90,6 +90,8 @@ export class UiAuditHandler implements QueueHandler {
             gate: this.browsers.gate,
             assetCache: this.browsers.assetCache,
             documentCache,
+            wait: session.wait,
+            ...(session.storeHeaders ? { storeHeaders: session.storeHeaders } : {}),
           });
           captures.push(
             await this.persist(testRunId, session.projectId, task.page.pageType, result),

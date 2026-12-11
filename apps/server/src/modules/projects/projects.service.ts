@@ -7,6 +7,7 @@ import {
   TERMINAL_RUN_STATUSES,
   type UpdateProjectInput,
 } from '@qa/core';
+import { sealCrawlerSignature } from '../../common/crawler/crawler-access.js';
 import { SecretBoxService } from '../../common/crypto/secret-box.js';
 import { AppError } from '../../common/errors/app-error.js';
 import type { OrgContext, RequestMeta } from '../../common/http/request-context.js';
@@ -21,6 +22,8 @@ import {
   toProjectDto,
   toRunSummaryDto,
 } from './project.mapper.js';
+
+const NO_CRAWLER_ACCESS = { crawlerSignatureEncrypted: null, crawlerSignatureExpiresAt: null };
 
 @Injectable()
 export class ProjectsService {
@@ -103,6 +106,7 @@ export class ProjectsService {
     if (domainChanged || environment !== current.environment) {
       await this.assertUnique(org.organizationId, domain, environment, projectId);
     }
+    const crawlerAccess = this.crawlerAccessOf(input.crawlerSignature);
     const row = await this.prisma.project.update({
       where: { id: projectId },
       data: {
@@ -110,10 +114,16 @@ export class ProjectsService {
         ...(input.websiteUrl !== undefined
           ? { websiteUrl: input.websiteUrl, normalizedDomain: domain }
           : {}),
-        // Ownership proof is per domain: a new domain must be verified again.
+        // Ownership proof and crawler access are per domain: a new domain needs its own.
         ...(domainChanged
-          ? { verificationStatus: 'UNVERIFIED', verificationMethod: null, verifiedAt: null }
+          ? {
+              verificationStatus: 'UNVERIFIED',
+              verificationMethod: null,
+              verifiedAt: null,
+              ...NO_CRAWLER_ACCESS,
+            }
           : {}),
+        ...crawlerAccess,
         ...(input.storefrontPassword !== undefined
           ? {
               storefrontPasswordEncrypted:
@@ -191,6 +201,26 @@ export class ProjectsService {
       recentRuns: recent.map(toRunSummaryDto),
       scores,
     };
+  }
+
+  /** The crawler access columns an update sets: nothing, cleared, or the checked signature. */
+  private crawlerAccessOf(input: UpdateProjectInput['crawlerSignature']) {
+    if (input === undefined) {
+      return {};
+    }
+    if (input === null) {
+      return NO_CRAWLER_ACCESS;
+    }
+    const sealed = sealCrawlerSignature(input, this.secrets);
+    if (!sealed.ok) {
+      const message =
+        sealed.reason === 'EXPIRED'
+          ? 'This signature has expired. Create a new one in the Shopify admin.'
+          : 'These aren’t the values of one crawler access signature. Copy Signature-Input and Signature from the Shopify admin again.';
+      throw AppError.validation([{ path: 'crawlerSignature', message }], message);
+    }
+    const { crawlerSignatureEncrypted, crawlerSignatureExpiresAt } = sealed;
+    return { crawlerSignatureEncrypted, crawlerSignatureExpiresAt };
   }
 
   private async assertUnique(

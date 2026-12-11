@@ -30,7 +30,7 @@ function result(
 }
 
 describe('UX rules', () => {
-  it('turn failed outcomes into issues, errors into information and skip skipped tests', () => {
+  it('turn failed outcomes into issues and leave what wasn’t judged alone', () => {
     const data = {
       now: '2026-11-30T10:00:00Z',
       results: [
@@ -50,7 +50,7 @@ describe('UX rules', () => {
       severity: f.severity,
     }));
     expect(findings).toEqual([
-      { rule: 'ux.nav.mobile_menu', key: 'ux:nav.mobile_menu@mobile', severity: 'INFO' },
+      { rule: 'ux.audit.unfinished', key: 'ux:audit:unfinished', severity: 'INFO' },
       { rule: 'ux.cart.add_to_cart', key: 'ux:cart.add_to_cart@desktop', severity: 'CRITICAL' },
     ]);
     const add = outcome.findings.find((f) => f.rule.id === 'ux.cart.add_to_cart');
@@ -98,6 +98,45 @@ describe('UX rules', () => {
     const status = (id: string) => outcome.executions.find((e) => e.rule.id === id)?.status;
     expect(status('ux.nav.mega_menu')).toBe('EXECUTED');
     expect(status('ux.nav.breadcrumbs')).toBe('NOT_APPLICABLE');
+  });
+
+  it('never judge a store by what its bot protection stopped (P9-08)', () => {
+    const reason = 'The store’s bot protection challenged the audit’s browser (HTTP 429)';
+    const outcome = runRules(UX_RULES, {
+      now: '2026-12-11T10:00:00Z',
+      results: [
+        result('search.results', 'PASSED'),
+        result('cart.add_to_cart', 'ERRORED', { blocked: true, failureReason: reason }),
+        result('cart.quantity', 'ERRORED', { blocked: true, failureReason: reason }),
+      ],
+    });
+    // One finding says so; the tests' own rules neither flag, verify nor count as passed.
+    expect(outcome.findings.map((f) => [f.rule.id, f.severity, f.finding.detail])).toEqual([
+      ['ux.audit.blocked', 'INFO', '2 of 3 tests couldn’t be judged'],
+    ]);
+    expect(outcome.findings[0]?.finding.evidence[0]).toMatchObject({
+      kind: 'table',
+      total: 2,
+      rows: [
+        ['cart.add_to_cart', 'desktop', reason],
+        ['cart.quantity', 'desktop', reason],
+      ],
+    });
+    const execution = (id: string) => outcome.executions.find((e) => e.rule.id === id);
+    expect(execution('ux.cart.add_to_cart')).toMatchObject({
+      status: 'NOT_APPLICABLE',
+      applicable: 0,
+    });
+    expect(execution('ux.cart.add_to_cart')?.checked.size).toBe(0);
+    expect(execution('ux.search.results')?.status).toBe('EXECUTED');
+    // The next audit that judges everything verifies the finding.
+    const clean = runRules(UX_RULES, {
+      now: '2026-12-12T10:00:00Z',
+      results: [result('search.results', 'PASSED')],
+    });
+    expect([
+      ...(clean.executions.find((e) => e.rule.id === 'ux.audit.blocked')?.checked ?? []),
+    ]).toEqual(['ux:audit:blocked']);
   });
 
   it('report each broken accessibility rule once, by impact, and verify the fixed ones (P9-06)', () => {

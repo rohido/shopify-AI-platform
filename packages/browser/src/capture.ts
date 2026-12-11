@@ -1,9 +1,10 @@
+import type { StoreHeaders } from '@qa/crawler';
 import type { Browser } from 'playwright-core';
 import type { AssetCache } from './asset-cache.js';
-import { gotoUnblocked, StoreBlockedError } from './blocked.js';
-import type { HostGate } from './host-gate.js';
+import { closedError, gotoUnblocked, StoreBlockedError } from './blocked.js';
+import type { HostGate, WaitOptions } from './host-gate.js';
 import { collectLayout, fileDimensions, type LayoutFacts } from './probe.js';
-import { openSession, type SessionLog, type ViewportSpec } from './session.js';
+import { emptyLog, openSession, type SessionLog, type ViewportSpec } from './session.js';
 import { dismissOverlays, dynamicRegions, stabilize } from './stabilize.js';
 
 export interface CaptureOptions {
@@ -23,6 +24,10 @@ export interface CaptureOptions {
   timeoutMs?: number;
   /** Shared per-host politeness (see `HostGate`). */
   gate?: HostGate;
+  /** Told when the capture waits for the store to let the audit back in (P9-08). */
+  wait?: WaitOptions;
+  /** The store's own headers for its requests (see `SessionOptions.storeHeaders`). */
+  storeHeaders?: StoreHeaders;
   /** Shared static-file cache (see `AssetCache`). */
   assetCache?: AssetCache;
   /** Pages shared between the viewports of one URL (see `SessionOptions.documentCache`). */
@@ -44,13 +49,67 @@ export interface CaptureResult {
 }
 
 /**
- * One page × viewport (P5-01–P5-04): load in a fresh context, close popups, stabilize, measure the
- * layout, take the masked full-page screenshot. Never throws — failures come back as `error`.
+ * One page × viewport (P5-01–P5-04). When the store refuses the audit meanwhile (this capture or
+ * another session), the capture is taken again once the store may be contacted; when it keeps
+ * refusing, the page comes back as blocked. Never throws — failures come back as `error`.
  */
 export async function capturePage(
   browser: Browser,
   options: CaptureOptions,
 ): Promise<CaptureResult> {
+  const { gate } = options;
+  if (!gate) {
+    return captureOnce(browser, options);
+  }
+  const host = new URL(options.url).hostname;
+  let refused: CaptureResult | null = null;
+  while (await gate.open(host, options.wait)) {
+    const before = gate.blocks(host);
+    const result = await captureOnce(browser, options);
+    if (gate.blocks(host) === before) {
+      return result;
+    }
+    // Taken while the store was closing, even a finished capture may miss half its files.
+    refused = result.error === null ? null : result;
+  }
+  if (refused) {
+    return refused;
+  }
+  return notCaptured(
+    { url: options.url, viewport: options.viewport, log: emptyLog() },
+    closedError(gate.closed(host)),
+    0,
+  );
+}
+
+/** What a capture that couldn't be taken returns: its reason, and nothing to measure. */
+function notCaptured(
+  base: Pick<CaptureResult, 'url' | 'viewport' | 'log'>,
+  error: unknown,
+  durationMs: number,
+): CaptureResult {
+  return {
+    ...base,
+    finalUrl: null,
+    status: error instanceof StoreBlockedError && error.reason.includes('429') ? 429 : null,
+    layout: null,
+    screenshot: null,
+    fullHeight: null,
+    error:
+      error instanceof StoreBlockedError
+        ? `${error.message}; UI checks skipped`
+        : error instanceof Error
+          ? (error.message.split('\n')[0]?.slice(0, 300) ?? 'Capture failed')
+          : 'Capture failed',
+    durationMs,
+  };
+}
+
+/**
+ * Loads the page in a fresh context, closes popups, stabilizes, measures the layout and takes the
+ * masked full-page screenshot.
+ */
+async function captureOnce(browser: Browser, options: CaptureOptions): Promise<CaptureResult> {
   const started = performance.now();
   const maxHeight = options.maxHeight ?? 8_000;
   const session = await openSession(browser, {
@@ -62,6 +121,7 @@ export async function capturePage(
     ...(options.gate ? { gate: options.gate } : {}),
     ...(options.assetCache ? { assetCache: options.assetCache } : {}),
     ...(options.documentCache ? { documentCache: options.documentCache } : {}),
+    ...(options.storeHeaders ? { storeHeaders: options.storeHeaders } : {}),
   });
   const base = { url: options.url, viewport: options.viewport, log: session.log };
   try {
@@ -111,21 +171,7 @@ export async function capturePage(
     };
   } catch (error) {
     // A blocked page is never measured: its layout is the challenge page's, not the store's.
-    return {
-      ...base,
-      finalUrl: null,
-      status: error instanceof StoreBlockedError && error.reason.includes('429') ? 429 : null,
-      layout: null,
-      screenshot: null,
-      fullHeight: null,
-      error:
-        error instanceof StoreBlockedError
-          ? `${error.message}; UI checks skipped`
-          : error instanceof Error
-            ? (error.message.split('\n')[0]?.slice(0, 300) ?? 'Capture failed')
-            : 'Capture failed',
-      durationMs: Math.round(performance.now() - started),
-    };
+    return notCaptured(base, error, Math.round(performance.now() - started));
   } finally {
     await session.close().catch(() => undefined);
   }

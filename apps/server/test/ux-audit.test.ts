@@ -1,6 +1,6 @@
 import type { INestApplicationContext } from '@nestjs/common';
 import { type FixtureShop, startFixtureShop } from '@qa/browser/testing';
-import type { ModuleResultsDto, TestRunDetailDto, UxResultDto } from '@qa/core';
+import type { ModuleResultsDto, ProjectDto, TestRunDetailDto, UxResultDto } from '@qa/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CRAWLER_NETWORK_OPTIONS } from '../src/common/crawler/crawler-network.module.js';
 import {
@@ -61,7 +61,24 @@ describe('UX Basic audit (Phase 5)', () => {
 
   it('passes the shopping journey on a healthy store and fails broken outcomes', async () => {
     const project = await createProject(owner, `http://${SITE}`);
+    // P9-09: with the merchant's signature, the crawl and the browser sign every request.
+    const signature = 'sig1=:c2lnbmVk:';
+    const expires = Math.floor(Date.now() / 1000) + 3600;
+    await owner.agent
+      .patch(`${API}/projects/${project.id}`)
+      .set(org())
+      .send({
+        crawlerSignature: {
+          signatureInput: `sig1=("@authority" "signature-agent");expires=${expires};keyid="k"`,
+          signature,
+        },
+      })
+      .expect(200);
+    const requestsBefore = shop.signatures.length;
     const healthy = await audit(project.id);
+    const sent = shop.signatures.slice(requestsBefore);
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.filter((request) => request.signature !== signature)).toEqual([]);
     const first = await results(healthy);
     expect(first.map((result) => [result.testId, result.status])).toEqual([
       ['page.console_errors', 'PASSED'],
@@ -77,16 +94,6 @@ describe('UX Basic audit (Phase 5)', () => {
       ['collection.filter', 'PASSED'],
       ['collection.sort', 'PASSED'],
       ['collection.pagination', 'PASSED'],
-      ['cart.add_to_cart', 'PASSED'],
-      ['cart.page_line', 'PASSED'],
-      ['cart.persistence', 'PASSED'],
-      ['cart.quantity', 'PASSED'],
-      ['cart.subtotal', 'PASSED'],
-      ['cart.free_shipping', 'PASSED'],
-      ['cart.discount_invalid', 'PASSED'],
-      ['cart.remove', 'PASSED'],
-      ['cart.drawer', 'PASSED'],
-      ['checkout.reachable', 'PASSED'],
       ['variant.matrix', 'PASSED'],
       ['variant.price', 'PASSED'],
       ['variant.availability', 'PASSED'],
@@ -96,6 +103,16 @@ describe('UX Basic audit (Phase 5)', () => {
       ['form.newsletter_email', 'PASSED'],
       ['form.contact_required', 'PASSED'],
       ['form.contact_email', 'PASSED'],
+      ['cart.add_to_cart', 'PASSED'],
+      ['cart.drawer', 'PASSED'],
+      ['cart.page_line', 'PASSED'],
+      ['cart.persistence', 'PASSED'],
+      ['cart.quantity', 'PASSED'],
+      ['cart.subtotal', 'PASSED'],
+      ['cart.free_shipping', 'PASSED'],
+      ['cart.discount_invalid', 'PASSED'],
+      ['checkout.reachable', 'PASSED'],
+      ['cart.remove', 'PASSED'],
       ['cart.empty_state', 'PASSED'],
     ]);
     // The variant aspects share the matrix test's screenshot.
@@ -173,5 +190,57 @@ describe('UX Basic audit (Phase 5)', () => {
       shop.setFaults({ cart: false, mobileMenu: false });
     }
     // Two full browser audits: ~45 s each on an idle machine, so the default timeout is too tight.
+  }, 240_000);
+
+  it('leaves a known defect alone when the store’s bot check stops the audit (P9-08)', async () => {
+    const project = (
+      await owner.agent
+        .post(`${API}/projects`)
+        .set(org())
+        .send({ name: 'Staging', websiteUrl: `http://${SITE}`, environment: 'STAGING' })
+        .expect(201)
+    ).body as ProjectDto;
+    const issues = () =>
+      t.prisma.issue.findMany({
+        where: { projectId: project.id, module: 'UX' },
+        select: { ruleId: true, severity: true, status: true, occurrenceCount: true },
+        orderBy: { ruleId: 'asc' },
+      });
+    const defect = {
+      ruleId: 'ux.cart.add_to_cart',
+      severity: 'CRITICAL',
+      status: 'OPEN',
+      occurrenceCount: 1,
+    };
+    shop.setFaults({ cart: true });
+    try {
+      await audit(project.id);
+      expect(await issues()).toEqual([defect]);
+      // The crawl gets through; the first page a browser opens meets the check, and it stays on.
+      shop.challengeFrom('/apps/fixture-rewards/config.json', 10 * 60_000);
+      const stopped = await audit(project.id);
+      const judged = await results(stopped);
+      expect(judged).toHaveLength(33);
+      expect(judged.every((result) => result.status === 'ERRORED')).toBe(true);
+      // Nothing is known about the cart, so its issue stays as it was; one finding says why.
+      expect(await issues()).toEqual([
+        {
+          ruleId: 'ux.audit.blocked',
+          severity: 'INFO',
+          status: 'OPEN',
+          occurrenceCount: 1,
+        },
+        defect,
+      ]);
+      const card = (
+        await owner.agent.get(`${API}/test-runs/${stopped}/results/UX`).set(org()).expect(200)
+      ).body as ModuleResultsDto;
+      // Unjudged tests aren't passed checks: there is nothing to score.
+      expect(card.card.summary?.score).toBeNull();
+      // Two tries (one cool-down), not one per test.
+      expect(shop.challengedRequests()).toBeLessThanOrEqual(8);
+    } finally {
+      shop.setFaults({ cart: false });
+    }
   }, 240_000);
 });

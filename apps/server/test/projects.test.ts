@@ -78,6 +78,42 @@ describe('projects', () => {
     expect((second.body as ProjectDto).configuration).toMatchObject({ maxPages: 50, maxDepth: 2 });
   });
 
+  it('keeps a crawler access signature encrypted, dated and bound to the domain (P9-09)', async () => {
+    const project = await createProject(user);
+    expect(project.crawlerAccess).toBeNull();
+    const update = (body: object) =>
+      user.agent.patch(`${API}/projects/${project.id}`).set(org()).send(body);
+    const expires = Math.floor(Date.now() / 1000) + 30 * 24 * 3600;
+    const signature = 'sig1=:c2VjcmV0LXNpZ25hdHVyZQ==:';
+    const input = (until: number) =>
+      `sig1=("@authority" "signature-agent");created=1796968800;expires=${until};keyid="secret-key"`;
+
+    for (const [crawlerSignature, message] of [
+      [{ signatureInput: 'sig1', signature }, /aren’t the values of one/],
+      [{ signatureInput: input(1_700_000_000), signature }, /expired/],
+    ] as const) {
+      const refused = (await update({ crawlerSignature }).expect(400)).body as ApiErrorBody;
+      expect(refused.details?.[0]).toMatchObject({ path: 'crawlerSignature' });
+      expect(refused.message).toMatch(message);
+      expect(JSON.stringify(refused)).not.toContain('secret');
+    }
+
+    const saved = await update({
+      crawlerSignature: { signatureInput: input(expires), signature },
+    }).expect(200);
+    expect((saved.body as ProjectDto).crawlerAccess).toEqual({
+      expiresAt: new Date(expires * 1000).toISOString(),
+    });
+    expect(JSON.stringify(saved.body)).not.toMatch(/sig1|secret-key/);
+    const stored = () => t.prisma.project.findUniqueOrThrow({ where: { id: project.id } });
+    expect((await stored()).crawlerSignatureEncrypted).not.toMatch(/sig1|secret-key/);
+
+    // Another domain needs its own signature.
+    const moved = await update({ websiteUrl: 'https://other.example.com' }).expect(200);
+    expect((moved.body as ProjectDto).crawlerAccess).toBeNull();
+    expect((await stored()).crawlerSignatureEncrypted).toBeNull();
+  });
+
   it('soft-deletes projects', async () => {
     const project = await createProject(user);
     await user.agent.delete(`${API}/projects/${project.id}`).set(org()).expect(204);

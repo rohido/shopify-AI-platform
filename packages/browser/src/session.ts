@@ -1,3 +1,4 @@
+import type { StoreHeaders } from '@qa/crawler';
 import {
   type Browser,
   type BrowserContext,
@@ -9,7 +10,8 @@ import {
   type Route,
 } from 'playwright-core';
 import { type AssetCache, isCacheableAsset } from './asset-cache.js';
-import { type HostGate, retryAfterMs } from './host-gate.js';
+import { noteRefusal } from './blocked.js';
+import type { HostGate } from './host-gate.js';
 import { trackRequests } from './stabilize.js';
 
 export interface LaunchOptions {
@@ -50,6 +52,9 @@ export interface ViewportSpec {
   height: number;
 }
 
+/** A cookie as a context takes it: for a URL, or with its own domain and path. */
+export type SessionCookie = Parameters<BrowserContext['addCookies']>[0][number];
+
 export interface SessionOptions {
   viewport: ViewportSpec;
   /**
@@ -66,8 +71,14 @@ export interface SessionOptions {
    */
   isForbidden?: (url: URL, method: string, fields?: URLSearchParams | null) => boolean;
   userAgent: string;
-  /** Cookies to start with (e.g. the storefront-password unlock cookie). */
-  cookies?: { name: string; value: string; url: string }[];
+  /** Cookies to start with: the storefront-password unlock, or a journey's visitor coming back. */
+  cookies?: readonly SessionCookie[];
+  /**
+   * The store's own headers (its crawler access signature). Chromium sends them with every
+   * request, those no route sees included (the hop after a fulfilled redirect); the guard takes
+   * them off requests to any other host.
+   */
+  storeHeaders?: StoreHeaders;
   /** Records the session's pages as WebM videos into this directory (needs Chromium's ffmpeg). */
   recordVideo?: { dir: string };
   /** Shared politeness across sessions: page-load spacing, pauses after a 429. */
@@ -86,10 +97,33 @@ export interface SessionLog {
   consoleErrors: { text: string; url: string }[];
   pageErrors: string[];
   failedRequests: { url: string; status: number | null; reason: string }[];
-  blockedRequests: {
-    url: string;
-    reason: 'NOT_ALLOWED' | 'FORBIDDEN' | 'TELEMETRY';
-  }[];
+  /**
+   * The latest refusals of the request guard (older ones make room: a page refuses a dozen
+   * analytics calls, and a long journey would otherwise lose what it refused last).
+   */
+  blockedRequests: Refusal[];
+  /** Refusals so far, also those no longer in `blockedRequests` (see `refusedSince`). */
+  refusals: number;
+}
+
+export interface Refusal {
+  url: string;
+  /** `STORE_CLOSED`: the store asked us to stop, so nothing was sent to it. */
+  reason: 'NOT_ALLOWED' | 'FORBIDDEN' | 'TELEMETRY' | 'STORE_CLOSED';
+}
+
+export const emptyLog = (): SessionLog => ({
+  consoleErrors: [],
+  pageErrors: [],
+  failedRequests: [],
+  blockedRequests: [],
+  refusals: 0,
+});
+
+/** The refusals since `mark` (an earlier `log.refusals`), as far as the log still holds them. */
+export function refusedSince(log: SessionLog, mark: number): Refusal[] {
+  const count = Math.min(log.refusals - mark, log.blockedRequests.length);
+  return count > 0 ? log.blockedRequests.slice(-count) : [];
 }
 
 export interface PageSession {
@@ -114,6 +148,15 @@ const DROPPED_RESPONSE_HEADERS = new Set([
 const push = <T>(list: T[], item: T) => {
   if (list.length < MAX_LOG) {
     list.push(item);
+  }
+};
+
+/** Notes a refusal, keeping the latest `MAX_LOG`. */
+const logRefusal = (log: SessionLog, refusal: Refusal) => {
+  log.refusals += 1;
+  log.blockedRequests.push(refusal);
+  if (log.blockedRequests.length > MAX_LOG) {
+    log.blockedRequests.shift();
   }
 };
 
@@ -178,16 +221,12 @@ export async function openSession(browser: Browser, options: SessionOptions): Pr
     serviceWorkers: 'block',
     acceptDownloads: false,
     proxy: { server: options.proxyUrl, bypass: '<-loopback>' },
+    ...(options.storeHeaders ? { extraHTTPHeaders: { ...options.storeHeaders.headers } } : {}),
     ...(options.recordVideo ? { recordVideo: { dir: options.recordVideo.dir } } : {}),
   });
-  const log: SessionLog = {
-    consoleErrors: [],
-    pageErrors: [],
-    failedRequests: [],
-    blockedRequests: [],
-  };
+  const log = emptyLog();
   if (options.cookies && options.cookies.length > 0) {
-    await context.addCookies(options.cookies);
+    await context.addCookies([...options.cookies]);
   }
   await context.routeWebSocket(/.*/, (socket) => socket.close());
   await context.route('**/*', (route) => decide(route, options, log));
@@ -209,7 +248,7 @@ export async function openSession(browser: Browser, options: SessionOptions): Pr
     if (options.isAllowedHost(host)) {
       return false;
     }
-    push(log.blockedRequests, { url, reason: 'NOT_ALLOWED' });
+    logRefusal(log, { url, reason: 'NOT_ALLOWED' });
     return true;
   };
   page.on('response', (response) => {
@@ -255,8 +294,8 @@ async function decide(route: Route, options: SessionOptions, log: SessionLog): P
     return;
   }
   const method = request.method().toUpperCase();
-  const refuse = async (reason: SessionLog['blockedRequests'][number]['reason']) => {
-    push(log.blockedRequests, { url: url.href, reason });
+  const refuse = async (reason: Refusal['reason']) => {
+    logRefusal(log, { url: url.href, reason });
     await route.abort('blockedbyclient');
   };
   if (method !== 'GET' && method !== 'HEAD' && method !== 'POST') {
@@ -273,11 +312,6 @@ async function decide(route: Route, options: SessionOptions, log: SessionLog): P
   }
   if (options.isForbidden?.(url, method, method === 'POST' ? formFieldsOf(request) : null)) {
     return refuse('FORBIDDEN');
-  }
-  const navigation = isDocument(request);
-  if (method === 'POST' && navigation && options.isForbidden) {
-    await options.gate?.navigation(url.hostname);
-    return submitFromPage(route, options, log);
   }
   const shared = cacheFor(request, url, options);
   if (shared) {
@@ -296,10 +330,33 @@ async function decide(route: Route, options: SessionOptions, log: SessionLog): P
       return;
     }
   }
-  if (navigation) {
+  // The store asked us to stop: nothing goes to it from any session until the cool-down is over.
+  if (options.gate?.closed(url.hostname)) {
+    return refuse('STORE_CLOSED');
+  }
+  if (isDocument(request)) {
     await options.gate?.navigation(url.hostname);
+    if (method === 'POST' && options.isForbidden) {
+      return submitFromPage(route, options, log);
+    }
+  }
+  const store = options.storeHeaders;
+  if (store && !store.hosts.has(url.hostname)) {
+    await route.continue({ headers: without(request.headers(), Object.keys(store.headers)) });
+    return;
   }
   await route.continue();
+}
+
+/** `headers` minus the named ones (names compared case-insensitively). */
+function without(
+  headers: Record<string, string>,
+  names: readonly string[],
+): Record<string, string> {
+  const dropped = new Set(names.map((name) => name.toLowerCase()));
+  return Object.fromEntries(
+    Object.entries(headers).filter(([name]) => !dropped.has(name.toLowerCase())),
+  );
 }
 
 /** A POST's body as form fields when it is a plain HTML form (urlencoded); null otherwise. */
@@ -325,15 +382,14 @@ function cacheFor(request: Request, url: URL, options: SessionOptions): AssetCac
   return isCacheableAsset(url, 'GET') ? options.assetCache : undefined;
 }
 
-/** After Chromium fetched something: honour a 429, keep shareable copies, end claims. */
+/** After Chromium fetched something: note a refusal, keep shareable copies, end claims. */
 async function remember(response: Response, options: SessionOptions): Promise<void> {
   const url = new URL(response.url());
   const request = response.request();
   const cache = cacheFor(request, url, options);
   try {
-    if (response.status() === 429) {
-      options.gate?.pause(url.hostname, retryAfterMs(response.headers()['retry-after']));
-      return;
+    if (options.gate) {
+      noteRefusal(options.gate, url, response);
     }
     const headers = response.headers();
     // Only plain successes; already shared (it may be the copy we served); never a static file
@@ -359,6 +415,8 @@ const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 /** How long a form submission sent from the page may take, and its redirect may take to show. */
 const SUBMIT_TIMEOUT_MS = 20_000;
 const REDIRECT_WAIT_MS = 5_000;
+/** The longest a form submission sent from the page takes to end (its answer, then its redirect). */
+export const SUBMISSION_MS = SUBMIT_TIMEOUT_MS + REDIRECT_WAIT_MS;
 /** A blank page of the store's origin for submissions: made up here, never asked of the store. */
 const BLANK_PATH = '/__qa-intelligence-blank';
 
@@ -450,7 +508,7 @@ async function submitFromPage(
           : null;
     if (refused) {
       // The page stays where it was, like a cancelled navigation.
-      push(log.blockedRequests, { url: next.href, reason: refused });
+      logRefusal(log, { url: next.href, reason: refused });
       await route.abort('aborted');
       return;
     }

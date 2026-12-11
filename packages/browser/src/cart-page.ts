@@ -13,20 +13,20 @@ import {
   textOf,
 } from './cart-state.js';
 import { amountsIn, currencyDecimals, showsAmount } from './money.js';
-import { PAGE_FETCH_MS, waitForQuietNetwork } from './stabilize.js';
+import { waitForQuietNetwork } from './stabilize.js';
 import {
+  beforeCartWrite,
   type Ctx,
-  inSessionSteps,
   type Outcome,
   open,
   type RecordStep,
   skipped,
 } from './ux-session.js';
-import type { UxTestResult } from './ux-types.js';
+import type { UxTestId } from './ux-types.js';
 
 /**
- * The cart page journey (P9-02), step by step in one session: the line shows, survives a
- * revisit, follows quantity changes with the right total and free-shipping progress, explains an
+ * The cart page (P9-02), step by step within the cart visit (`cart.ts`): the line shows, survives
+ * a revisit, follows quantity changes with the right total and free-shipping progress, explains an
  * invalid discount code and goes away when removed. Judged by `/cart.js` and the page together.
  */
 
@@ -375,7 +375,7 @@ function messagesNear(field: Locator): Promise<string[]> {
  * Enters a made-up code and expects the shopper to be told it doesn't work (PRD §4.4 “where
  * safely testable”: only a code that can't exist, applied through the cart, never at checkout).
  */
-async function tryInvalidCode(page: Page, before: CartState): Promise<Outcome> {
+async function tryInvalidCode(ctx: Ctx, page: Page, before: CartState): Promise<Outcome> {
   const field = await discountField(page);
   if (!field) {
     return skipped('An item in the cart', 'No discount code field on the cart page');
@@ -407,6 +407,7 @@ async function tryInvalidCode(page: Page, before: CartState): Promise<Outcome> {
   const code = `QA-INVALID-${randomBytes(3).toString('hex').toUpperCase()}`;
   const earlier = await messagesNear(field);
   await field.fill(code);
+  await beforeCartWrite(ctx);
   if (submit.apply) {
     await page.locator(`[${APPLY_MARK}]`).first().click();
   } else {
@@ -415,17 +416,6 @@ async function tryInvalidCode(page: Page, before: CartState): Promise<Outcome> {
   await waitForQuietNetwork(page, 400, 10_000);
   const after = await readCart(page);
   const messages = (await messagesNear(field)).filter((text) => !earlier.includes(text));
-  // Take the made-up code off the cart again.
-  await page
-    .evaluate(async (timeoutMs) => {
-      await fetch('/cart/update.js', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ discount: '' }),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-    }, PAGE_FETCH_MS)
-    .catch(() => undefined);
   // The most specific message: the error itself, not the block around it.
   const explained = messages
     .filter((text) => INVALID_CODE.test(text))
@@ -457,17 +447,19 @@ async function tryInvalidCode(page: Page, before: CartState): Promise<Outcome> {
 }
 
 /** Clicks the marked line's remove control; false when it has none. */
-async function removeLine(page: Page): Promise<boolean> {
+async function removeLine(ctx: Ctx, page: Page): Promise<boolean> {
   const control = page.locator(`[${LINE_MARK}]`).first().locator(REMOVE).first();
   if (!(await control.isVisible().catch(() => false))) {
     return false;
   }
+  await beforeCartWrite(ctx);
   await control.click();
   await page.waitForLoadState('load').catch(() => undefined);
   await cartSettles(page, (cart) => cart.itemCount === 0);
   return true;
 }
 
+/** The cart page's own steps, in the cart visit (`cart.ts`). */
 export const CART_PAGE_STEPS = [
   { testId: 'cart.page_line', name: 'Cart page shows the added item' },
   { testId: 'cart.persistence', name: 'Cart survives a reload' },
@@ -475,60 +467,73 @@ export const CART_PAGE_STEPS = [
   { testId: 'cart.subtotal', name: 'Cart total follows the cart' },
   { testId: 'cart.free_shipping', name: 'Free-shipping progress adds up' },
   { testId: 'cart.discount_invalid', name: 'An invalid discount code is explained' },
-  { testId: 'cart.remove', name: 'Remove takes the item out' },
 ] as const;
 
 /**
- * The cart page (P9-02): one item added, then the page is revisited, the quantity raised and
- * lowered, a made-up discount code tried and the line removed — each step one test, judged by
- * `/cart.js` and the page together.
+ * The cart page (P9-02), with one item in the cart: the page is revisited, the quantity raised and
+ * lowered and a made-up discount code tried — each step one test, judged by `/cart.js` and the
+ * page together. Steps judged before a block aren't repeated, so the cart is changed no more than
+ * it has to be.
  */
-export async function cartPageJourney(ctx: Ctx, added: AddedItem | null): Promise<UxTestResult[]> {
-  return inSessionSteps(ctx, ctx.plan.desktop, CART_PAGE_STEPS, async ({ page }, record) => {
-    if (!added) {
-      for (const step of CART_PAGE_STEPS) {
-        await record(step.testId, skipped('A successful add to cart', 'Add to cart did not pass'));
-      }
-      return;
+export async function cartPageSteps(
+  ctx: Ctx,
+  page: Page,
+  added: AddedItem,
+  record: RecordStep,
+  judged: (testId: UxTestId) => boolean,
+): Promise<void> {
+  const cartUrl = `${ctx.plan.origin}/cart`;
+  const { variantId, path } = added;
+  const look = async () => {
+    await open(ctx, page, cartUrl);
+    return viewCart(page, path);
+  };
+  /** The same view, or one with the item put back when the cart lost it: the rest needs it. */
+  const withItem = async (seen: CartView) => {
+    if (quantityOf(seen.cart, variantId) > 0) {
+      return seen;
     }
-    const cartUrl = `${ctx.plan.origin}/cart`;
-    const { variantId, path } = added;
-    await open(ctx, page, added.url);
+    await beforeCartWrite(ctx);
     await addFromPage(page, variantId);
-    await open(ctx, page, cartUrl);
-    let view = await viewCart(page, path);
-    if (quantityOf(view.cart, variantId) === 0) {
-      throw new Error('The item could not be put in the cart for this journey');
+    const restored = await look();
+    if (quantityOf(restored.cart, variantId) === 0) {
+      throw new Error('The item could not be put back in the cart for this journey');
     }
-    await recordLine(record, view, cartUrl);
-    const first = view;
-    await open(ctx, page, cartUrl);
-    view = await viewCart(page, path);
-    await recordPersistence(record, first, view, cartUrl);
-    if (quantityOf(view.cart, variantId) === 0) {
-      // Lost on reload: put it back so the other steps can still be judged.
-      await addFromPage(page, variantId);
-      await open(ctx, page, cartUrl);
-      view = await viewCart(page, path);
-    }
+    return restored;
+  };
+  const opened = await look();
+  await recordLine(record, opened, variantId, cartUrl);
+  let view = await withItem(opened);
+  if (!judged('cart.persistence')) {
+    const again = await look();
+    await recordPersistence(record, view, again, cartUrl);
+    view = await withItem(again);
+  }
+  if (!judged('cart.free_shipping')) {
     const states = [
       { label: 'with 1 item', view },
-      ...(await changeQuantities(page, record, view, variantId, path)),
+      ...(await changeQuantities(ctx, page, record, view, variantId, path)),
     ];
     await record('cart.subtotal', { ...judgeTotals(states), pageUrl: cartUrl });
     await record('cart.free_shipping', { ...judgeFreeShipping(states), pageUrl: cartUrl });
-    const latest = states[states.length - 1]?.view ?? view;
+    view = states[states.length - 1]?.view ?? view;
+  }
+  if (!judged('cart.discount_invalid')) {
     await record('cart.discount_invalid', {
-      ...(await tryInvalidCode(page, latest.cart)),
+      ...(await tryInvalidCode(ctx, page, view.cart)),
       pageUrl: cartUrl,
     });
-    await viewCart(page, path);
-    await recordRemove(record, page, path, cartUrl);
-  });
+  }
 }
 
-async function recordLine(record: RecordStep, view: CartView, cartUrl: string): Promise<void> {
-  const shown = view.lines > 0 || view.linksToProduct > 0;
+async function recordLine(
+  record: RecordStep,
+  view: CartView,
+  variantId: number,
+  cartUrl: string,
+): Promise<void> {
+  const kept = quantityOf(view.cart, variantId) > 0;
+  const shown = kept && (view.lines > 0 || view.linksToProduct > 0);
   await record('cart.page_line', {
     status: shown ? 'PASSED' : 'FAILED',
     preconditions: 'One item in the cart',
@@ -537,7 +542,11 @@ async function recordLine(record: RecordStep, view: CartView, cartUrl: string): 
     action: 'Open the cart page',
     expected: 'The cart lists the item',
     actual: `${view.lines} cart lines, ${view.linksToProduct} links to the product`,
-    failureReason: shown ? null : 'The cart page does not show the item that is in the cart',
+    failureReason: shown
+      ? null
+      : kept
+        ? 'The cart page does not show the item that is in the cart'
+        : 'The item that was added is gone when the cart page opens',
     details: [],
   });
 }
@@ -564,6 +573,7 @@ async function recordPersistence(
 
 /** Raises then lowers the line's quantity; records the quantity test, returns the new states. */
 async function changeQuantities(
+  ctx: Ctx,
   page: Page,
   record: RecordStep,
   start: CartView,
@@ -571,6 +581,7 @@ async function changeQuantities(
   path: string,
 ): Promise<{ label: string; view: CartView }[]> {
   const quantity = quantityOf(start.cart, variantId);
+  await beforeCartWrite(ctx);
   const up = await stepQuantity(page, 1, quantity, variantId);
   if (!up) {
     await record(
@@ -594,9 +605,11 @@ async function changeQuantities(
     );
     return states;
   }
-  const down = mismatch(raised, quantity + 1)
-    ? null
-    : await stepQuantity(page, -1, quantity + 1, variantId);
+  let down: Awaited<ReturnType<typeof stepQuantity>> = null;
+  if (!mismatch(raised, quantity + 1)) {
+    await beforeCartWrite(ctx);
+    down = await stepQuantity(page, -1, quantity + 1, variantId);
+  }
   const lowered = down ? await viewCart(page, path) : null;
   if (lowered) {
     states.push({ label: 'after −1', view: lowered });
@@ -630,22 +643,23 @@ async function changeQuantities(
   return states;
 }
 
-async function recordRemove(
-  record: RecordStep,
-  page: Page,
-  path: string,
-  cartUrl: string,
-): Promise<void> {
-  if (!(await removeLine(page))) {
-    await record('cart.remove', {
+/** Takes the one item out with the line's remove control (the last change of the cart visit). */
+export async function removeStep(ctx: Ctx, page: Page, path: string): Promise<Outcome> {
+  const cartUrl = `${ctx.plan.origin}/cart`;
+  // Other steps may have left the cart page, or changed it since the line was found.
+  if (page.url() !== cartUrl) {
+    await open(ctx, page, cartUrl);
+  }
+  await viewCart(page, path);
+  if (!(await removeLine(ctx, page))) {
+    return {
       ...skipped('One item in the cart', 'No remove control on the cart line'),
       pageUrl: cartUrl,
-    });
-    return;
+    };
   }
   const after = await viewCart(page, path);
   const removed = after.cart.itemCount === 0 && after.lines === 0;
-  await record('cart.remove', {
+  return {
     status: removed ? 'PASSED' : 'FAILED',
     preconditions: 'One item in the cart',
     pageUrl: cartUrl,
@@ -659,5 +673,5 @@ async function recordRemove(
         ? 'The item left the cart, but the page still shows it'
         : 'Removing doesn’t take the item out of the cart',
     details: [],
-  });
+  };
 }

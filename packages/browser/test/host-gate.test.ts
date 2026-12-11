@@ -1,66 +1,95 @@
 import { describe, expect, it } from 'vitest';
-import { HostGate, isForbiddenUx, isTelemetry, retryAfterMs } from '../src/index.js';
+import { HostGate, isForbiddenUx, isTelemetry, refusalOf, retryAfterMs } from '../src/index.js';
 
 const HOST = 'shop.test';
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 describe('host gate', () => {
-  it('keeps at most the allowed number of requests per host in flight', async () => {
-    const gate = new HostGate(2);
-    let active = 0;
-    let peak = 0;
-    const task = () =>
-      gate.run(HOST, async () => {
-        active += 1;
-        peak = Math.max(peak, active);
-        await sleep(20);
-        active -= 1;
-      });
-    // Another host isn't held back by this one.
-    let otherRan = false;
-    await Promise.all([
-      ...Array.from({ length: 6 }, task),
-      gate.run('other.test', async () => {
-        otherRan = true;
-      }),
-    ]);
-    expect(peak).toBe(2);
-    expect(otherRan).toBe(true);
-  });
-
-  it('holds the whole host back after a 429', async () => {
-    const gate = new HostGate(4);
-    gate.pause(HOST, 120);
-    expect(gate.pausedFor(HOST)).toBeGreaterThan(0);
-    const started = Date.now();
-    await gate.run(HOST, async () => undefined);
-    expect(Date.now() - started).toBeGreaterThanOrEqual(100);
-    expect(gate.pausedFor(HOST)).toBe(0);
-    // The host still counts as throttling us for a while after the pause.
-    expect(gate.throttledRecently(HOST)).toBe(true);
-    expect(gate.throttledRecently(HOST, 0)).toBe(false);
-    expect(gate.throttledRecently('other.test')).toBe(false);
-  });
-
-  it('spaces out page loads to one host', async () => {
-    const gate = new HostGate(4, 80);
-    const started = Date.now();
-    await Promise.all([gate.navigation(HOST), gate.navigation(HOST), gate.navigation(HOST)]);
-    expect(Date.now() - started).toBeGreaterThanOrEqual(150);
+  it('spaces out page loads to one host, and slows down after each block', async () => {
+    const gate = new HostGate({ navigationIntervalMs: 80, challengeCooldownsMs: [1, 1] });
+    const took = async (work: () => Promise<unknown>) => {
+      const started = Date.now();
+      await work();
+      return Date.now() - started;
+    };
+    const three = () =>
+      Promise.all([gate.navigation(HOST), gate.navigation(HOST), gate.navigation(HOST)]);
+    expect(await took(three)).toBeGreaterThanOrEqual(150);
     // Other hosts have their own schedule.
-    const other = Date.now();
-    await gate.navigation('other.test');
-    expect(Date.now() - other).toBeLessThan(50);
+    expect(await took(() => gate.navigation('other.test'))).toBeLessThan(50);
+    gate.block(HOST, 'CHALLENGE');
+    await gate.open(HOST);
+    // Half the pace: 160 ms between loads.
+    expect(await took(three)).toBeGreaterThanOrEqual(310);
   });
 
-  it('reads Retry-After as seconds or a date, within bounds', () => {
+  it('closes a host for everyone until its cool-down is over (P9-08)', async () => {
+    const gate = new HostGate({ challengeCooldownsMs: [120, 120] });
+    expect(gate.closed(HOST)).toBeNull();
+    expect(await gate.open(HOST)).toBe(true);
+    gate.block(HOST, 'CHALLENGE');
+    // The other refused requests of the same burst are the same block.
+    gate.block(HOST, 'CHALLENGE');
+    expect(gate.blocks(HOST)).toBe(1);
+    expect(gate.closed(HOST)).toBe('CHALLENGE');
+    expect(gate.closed('other.test')).toBeNull();
+    // The store's other address is the same store.
+    expect(gate.closed(`www.${HOST}`)).toBe('CHALLENGE');
+    const waits: string[] = [];
+    const started = Date.now();
+    const onWait = (until: Date, kind: string) => {
+      waits.push(kind);
+      expect(until.getTime()).toBeGreaterThan(started);
+    };
+    expect(await gate.open(HOST, { onWait })).toBe(true);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(100);
+    expect(waits).toEqual(['CHALLENGE']);
+    expect(gate.closed(HOST)).toBeNull();
+  });
+
+  it('gives up on a host that keeps refusing, and stops waiting for a cancelled audit', async () => {
+    const gate = new HostGate({ challengeCooldownsMs: [1], giveUpMs: 60_000 });
+    gate.block(HOST, 'CHALLENGE');
+    expect(await gate.open(HOST)).toBe(true);
+    gate.block(HOST, 'CHALLENGE');
+    const started = Date.now();
+    expect(await gate.open(HOST)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(50);
+    const patient = new HostGate({ challengeCooldownsMs: [60_000] });
+    patient.block(HOST, 'CHALLENGE');
+    expect(await patient.open(HOST, { shouldStop: async () => true })).toBe(false);
+  });
+
+  it('waits as long as a rate limit asks, but not for ever', async () => {
+    const gate = new HostGate();
+    gate.block(HOST, 'RATE_LIMIT', 60);
+    expect(await gate.open(HOST)).toBe(true);
+    // Asking for an hour means no: the host is left alone.
+    gate.block(HOST, 'RATE_LIMIT', 3_600_000);
+    expect(await gate.open(HOST)).toBe(false);
+  });
+
+  it('reads Retry-After as seconds or a date', () => {
     const now = Date.parse('2026-12-07T10:00:00Z');
     expect(retryAfterMs('5', now)).toBe(5_000);
     expect(retryAfterMs(new Date(now + 20_000).toUTCString(), now)).toBe(20_000);
-    expect(retryAfterMs(undefined, now)).toBe(10_000);
-    expect(retryAfterMs('soon', now)).toBe(10_000);
+    expect(retryAfterMs(undefined, now)).toBeNull();
+    expect(retryAfterMs('soon', now)).toBeNull();
     expect(retryAfterMs('0', now)).toBe(1_000);
-    expect(retryAfterMs('600', now)).toBe(60_000);
+    expect(retryAfterMs('600', now)).toBe(600_000);
+  });
+
+  it('tells a bot check from a rate limit, and an app’s limit from the store’s', () => {
+    const answer = (status: number, headers: Record<string, string> = {}) => ({
+      status: () => status,
+      headers: () => headers,
+    });
+    const on = (path: string) => new URL(path, 'https://shop.test');
+    expect(refusalOf(on('/cart'), answer(429, { 'cf-mitigated': 'challenge' }))).toBe('CHALLENGE');
+    expect(refusalOf(on('/'), answer(403, { 'cf-mitigated': 'challenge' }))).toBe('CHALLENGE');
+    expect(refusalOf(on('/cart.js'), answer(429))).toBe('RATE_LIMIT');
+    expect(refusalOf(on('/apps/rewards/config.json'), answer(429))).toBeNull();
+    expect(refusalOf(on('/fr/a/reviews'), answer(429))).toBeNull();
+    expect(refusalOf(on('/products/tee'), answer(404))).toBeNull();
   });
 });
 

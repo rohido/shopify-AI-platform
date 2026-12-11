@@ -757,7 +757,7 @@ protected) found problems no fixture showed:
   - for UI captures only, a 2-minute page cache, so the viewports of one URL render one document.
     Journeys never share pages: their state (cart, cookies) must be real.
 - **Blocked pages are never judged.** A 429 or a challenge page (Cloudflare markers) is retried
-  once after the pause; if it is still blocked, the capture records “blocked by the store’s rate
+  after a pause (since D-054: stop, wait, go on); if it is still blocked, the capture records “blocked by the store’s rate
   limiting or bot protection” without layout or screenshot (UI rules skip it, `ui.capture.failed`
   reports it as INFO), and UX tests end ERRORED (INFO), not FAILED. Before, the challenge page's
   small text and missing menu became UI and UX defects. All checks navigate with `gotoUnblocked`.
@@ -891,7 +891,7 @@ checks.
   (`PAGE_FETCH_MS`; a timed-out cart read is tried once more), and a journey session is stopped
   after 4 minutes with its unfinished steps reported, never the job held.
 
-### D-047 · Cart journeys: the cart page step by step (Phase 9) · 2026-12-07
+### D-047 · Cart journeys: the cart page step by step (Phase 9) · 2026-12-07 · _sessions merged in D-054_
 
 - **One session, one item, a test per step.** The product the add-to-cart test managed to add is
   added again in a fresh session, then the cart page is checked step by step: it lists the item
@@ -1086,3 +1086,88 @@ for building the production images by hand (Phase 13).
   once per process) instead of failing the audit.
 - **Cost:** encoding while journeys run (at most 800 px wide), and storage for failed journeys
   only, a few hundred KB for a typical one.
+
+### D-054 · A store that refuses the audit: stop, wait, go on (Phase 9) · 2026-12-11 · _changes D-043's retries, D-046's bot-check host and D-047's sessions_
+
+Since 2026-12-10 Rohido's store stopped every UX audit midway with HTTP 429. Four runs traced
+request by request showed why, after two wrong guesses (a rate limit; too many requests):
+
+- **It's a bot check, not a rate limit.** The 429 carries `cf-mitigated: challenge`, the page
+  “Verifying your connection…”, no Retry-After and no Shopify request id: Cloudflare in front of
+  Shopify decided the visitor is a bot. Our reports called it “rate limited”.
+- **Changes to the cart bring it up.** Every check came within half a second after a POST to the
+  cart: after the 3rd, 5th and 6th in quick succession (6–28 s), and after the 10th when they were
+  spread over 106 s. Hundreds of page loads and reads, variants and forms never did. The UX audit
+  changed carts 14 times in five sessions, in the middle of the run.
+- **It held for more than 5½ and less than 10 quiet minutes**, and every later journey knocked
+  four more times: our browser loaded the check, ran its script, failed and reloaded.
+
+What the audit does about it, within what Shopify asks of bots (stop on a 429, never work around
+the check):
+
+- **Few, paced cart changes, at the end.** All cart tests share one visit: add, drawer, cart page
+  (revisit, +1, −1, a made-up code), checkout button, remove, empty cart. That is 6 changes and 6
+  page loads instead of 14 and 10, and the visit runs last, when everything else is judged. Each
+  change waits for its own slot (`BROWSER_CART_INTERVAL_MS`, 10 s) and the gap doubles whenever
+  the store refuses; a journey's time limit doesn't count such waits. One part failing
+  unexpectedly doesn't cost the others their verdict, and a page load that hangs is tried once
+  more.
+- **The first refusal closes the store for the whole worker.** The shared `HostGate` learns it
+  from any response (bot check, or a 429 that isn't an app proxy's own limit) and the request
+  guard refuses everything else for that store, in every session (`STORE_CLOSED`). The check is
+  never attempted: its host (`challenges.cloudflare.com`, allowed in D-046) isn't reachable any
+  more.
+- **Then it waits and goes on.** After the cool-down (10 minutes, then 15;
+  `BROWSER_BLOCK_COOLDOWNS_S`; a rate limit's own Retry-After up to 10 minutes) the interrupted
+  journey goes on in a new session as the same visitor (the stopped session's cookies), first
+  empties the cart the block kept it from clearing, then judges only the steps without a verdict,
+  at half the pace.
+  UI captures, the password unlock and local Lighthouse wait the same way. The run page shows the
+  pause; cancelling the audit ends it.
+- **A store that keeps refusing is left alone** (30 minutes). What's left is reported as blocked
+  without another request. A cart it kept us from emptying stays; anonymous carts expire by
+  themselves.
+- **No verdict means no verdict.** A test that couldn't be judged used to raise an informational
+  finding on the test's own issue: a blocked audit turned an open CRITICAL defect into INFO,
+  reopened verified issues and counted as a passed check in the score. Unjudged tests now touch
+  no issue and no score; one finding (`ux.audit.blocked`, or `ux.audit.unfinished` for errors)
+  says what wasn't judged and why.
+- **Stalls aren't verdicts either.** The store sometimes leaves a request unanswered for 15–20 s
+  (page loads, `/cart.js`, a link check). A page load that hangs is tried once more, a cart read
+  too, and a link that doesn't answer is asked again before it counts as broken; a journey's time
+  limit (4 minutes) counts from its latest finished step, not its start.
+- **Long sessions keep what matters.** The guard's log of refusals kept the first 200, and a
+  Shopify page refuses about fifteen analytics calls: in the merged cart visit the checkout's own
+  refusal no longer fit, so checkout looked unreachable. The log now keeps the latest 200 and a
+  running count, and steps read what they caused with `refusedSince`. A checkout or form
+  submission is waited for as long as the submission itself may take.
+- **The real answer is authorization.** Shopify lets a merchant sign a crawler's requests
+  (Online Store → Preferences → Crawler access) and gives signed traffic higher limits: D-055.
+
+### D-055 · Crawler access: the merchant authorizes the audit (Phase 9) · 2026-12-11
+
+Shopify holds bots that don't identify themselves to its strictest limits (changelog of
+2026-05-07) and gives merchants a way to let a tool through: a **crawler access signature** (Web
+Bot Auth, RFC 9421), made in the admin under Online Store → Preferences → Crawler access for one
+domain and at most three months.
+
+- **Per project, like the storefront password:** two pasted values (`Signature-Input`,
+  `Signature`), checked, encrypted at rest, never returned or logged. Settings show until when it
+  holds (its `expires` parameter). A new domain clears it, an expired one isn't accepted or sent.
+- **Sent with every request to the store, and only there.** The HTTP crawler checks the host on
+  every redirect hop. In the browser the session's context sends the headers with every request,
+  because Chromium makes some on its own that no route sees: Playwright routes only a redirect's
+  first request, so the store's redirect after a form submission (the helper page's answer, given
+  to the page as a fulfilled redirect) would go out unsigned. The request guard takes them off
+  requests to any other host. A redirect from the store to the platform's CDN keeps them, and the
+  egress proxy lets nothing out to hosts beyond the store and that CDN: the signature never leaves
+  Shopify. Cookies and everything else stay Chromium's own. Local Lighthouse and the TLS probe
+  stay unsigned: single visits.
+- **Shopify's part lives in the adapter** (`packages/shopify`, `crawler-access.ts`): the format,
+  the expiry and the fixed `Signature-Agent`. Crawler and browser only know “these headers, for
+  these hosts” (`StoreHeaders`).
+- **Not a pass for everything.** Shopify publishes no numbers, says signed traffic has higher but
+  finite limits, and its staff ask bots to keep stopping on a 429; D-054 applies unchanged. When
+  a store stops an unsigned audit, the finding tells the merchant how to authorize it.
+- **Our own signature** (a key directory on our domain, registered with Shopify) would cover every
+  store without merchant action; it needs the production domain and is left for Phase 13.

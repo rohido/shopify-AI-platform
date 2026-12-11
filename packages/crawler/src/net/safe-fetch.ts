@@ -72,8 +72,19 @@ export interface StreamResult {
   body: AsyncIterable<Buffer>;
 }
 
+/**
+ * Headers that go with every request to the store's own hosts and to no other host: the merchant's
+ * crawler access signature (P9-09).
+ */
+export interface StoreHeaders {
+  headers: Readonly<Record<string, string>>;
+  hosts: ReadonlySet<string>;
+}
+
 export interface SafeFetcherOptions {
   userAgent: string;
+  /** Checked again on every redirect hop: what the store may see never follows to another host. */
+  storeHeaders?: StoreHeaders;
   /** Total time per request attempt, including the body. */
   timeoutMs?: number;
   maxBodyBytes?: number;
@@ -176,6 +187,7 @@ export function createSafeFetcher(options: SafeFetcherOptions): SafeFetcher {
       'accept-encoding': 'gzip, deflate, br',
       'accept-language': 'en',
       ...req.headers,
+      ...(options.storeHeaders?.hosts.has(url.hostname) ? options.storeHeaders.headers : {}),
     };
     const cookie = req.cookieJar?.header(url.href);
     if (cookie) {

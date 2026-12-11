@@ -2,6 +2,7 @@ export * from './admin-client.js';
 export * from './api.js';
 export * from './auth.js';
 export * from './bulk.js';
+export * from './crawler-access.js';
 export * from './errors.js';
 export * from './mappers.js';
 export * from './queries.js';

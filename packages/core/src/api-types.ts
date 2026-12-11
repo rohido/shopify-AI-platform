@@ -99,6 +99,11 @@ export interface ProjectDto {
   lastRun: RunSummaryDto | null;
   /** The password itself is never returned. */
   hasStorefrontPassword: boolean;
+  /**
+   * The merchant authorized the audit's requests (crawler access signature, P9-09), and until
+   * when; null when they didn't. The signature itself is never returned.
+   */
+  crawlerAccess: { expiresAt: string | null } | null;
   verificationStatus: VerificationStatus;
   /** Store connection summary (no credentials); null when the store isn't connected. */
   store: { shopDomain: string; mode: StoreConnectionMode; status: StoreConnectionStatus } | null;

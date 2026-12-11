@@ -11,6 +11,7 @@ import {
   compareScreenshots,
   type EgressProxy,
   HostGate,
+  isForbiddenUx,
   launchBrowser,
   openSession,
   runUxTests,
@@ -21,6 +22,7 @@ import {
   unlockStorefrontInBrowser,
 } from '../src/index.js';
 import { type FixtureShop, startFixtureShop } from '../src/testing/fixture-shop.js';
+import { clearCart } from '../src/ux-session.js';
 
 /** A WebM file starts with the EBML header. */
 const WEBM_MAGIC = '1a45dfa3';
@@ -248,27 +250,35 @@ describe('browser engine', () => {
     expect(result.status).toBe(200);
   });
 
-  it('never measures a page the store blocked, and waits out its 429 once', async () => {
+  it('never measures a page the store blocked, and waits as long as its 429 asks', async () => {
     shop.setFaults({ rateLimit: true });
     try {
       const started = Date.now();
-      const result = await capturePage(browser, {
-        url: `http://${HOST}/products/linen-shirt`,
-        viewport: DESKTOP,
-        proxyUrl: proxy.url,
-        isAllowedHost: (host) => host === HOST,
-        userAgent: 'QA-Test/1.0',
-        gate: new HostGate(4),
-      });
-      expect(result.layout).toBeNull();
-      expect(result.screenshot).toBeNull();
-      expect(result.status).toBe(429);
-      expect(result.error).toBe(
-        'The store’s rate limiting or bot protection blocked the page (rate limited, HTTP 429); UI checks skipped',
-      );
-      // The second try came after the store's Retry-After (1 s).
+      // The store recovers while the capture waits out the Retry-After (1 s).
+      const recovered = setTimeout(() => shop.setFaults({ rateLimit: false }), 300);
+      const capture = (gate: HostGate) =>
+        capturePage(browser, {
+          url: `http://${HOST}/products/linen-shirt`,
+          viewport: DESKTOP,
+          proxyUrl: proxy.url,
+          isAllowedHost: (host) => host === HOST,
+          userAgent: 'QA-Test/1.0',
+          gate,
+        });
+      const result = await capture(new HostGate());
+      clearTimeout(recovered);
+      expect(result.error).toBeNull();
+      expect(result.layout).not.toBeNull();
       expect(Date.now() - started).toBeGreaterThanOrEqual(1_000);
+      // A store that keeps challenging us: reported as blocked, never measured.
+      shop.setFaults({ challenge: true });
+      const blocked = await capture(new HostGate({ challengeCooldownsMs: [50] }));
+      expect(blocked).toMatchObject({ layout: null, screenshot: null, status: 429 });
+      expect(blocked.error).toBe(
+        'The store’s rate limiting or bot protection blocked the page (bot protection challenge, HTTP 429); UI checks skipped',
+      );
     } finally {
+      shop.setFaults({ challenge: false });
       shop.setFaults({ rateLimit: false });
     }
   });
@@ -399,7 +409,10 @@ describe('UX Basic tests', () => {
 
   it('verifies the shopping journey by outcome and leaves no cart behind', async () => {
     shop.formPosts.length = 0;
+    const writesBefore = shop.cartWrites();
     const results = await run();
+    // One cart for all its tests: add, +1, −1, a code, checkout, remove (D-054).
+    expect(shop.cartWrites() - writesBefore).toBe(6);
     const status = Object.fromEntries(results.map((result) => [result.testId, result.status]));
     expect(status).toEqual({
       'page.console_errors': 'PASSED',
@@ -511,58 +524,184 @@ describe('UX Basic tests', () => {
     }
   });
 
-  it('reports tests the store blocked as unfinished, not as defects', async () => {
-    shop.setFaults({ rateLimit: true });
+  it('waits out a bot check halfway through and still judges every journey (P9-08)', async () => {
+    const waits: string[] = [];
+    shop.challengeFrom('/cart', 1_500);
+    const results = await runUxTests(browser, plan, {
+      proxyUrl: proxy.url,
+      isAllowedHost: (host) => host === HOST,
+      userAgent: 'QA-Test/1.0',
+      gate: new HostGate({ challengeCooldownsMs: [2_500] }),
+      wait: { onWait: (_until, kind) => waits.push(kind) },
+    });
+    const unjudged = results.filter((result) => result.status !== 'PASSED');
+    expect(unjudged.map((result) => [result.testId, result.failureReason])).toEqual([]);
+    expect(results).toHaveLength(33);
+    expect(waits).toEqual(['CHALLENGE']);
+    // The page that met the check, and at most what was on its way with it; no second try, and
+    // the check's own script never ran.
+    expect(shop.challengedRequests()).toBeLessThanOrEqual(3);
+  });
+
+  it('goes on after a bot check without repeating what it had judged', async () => {
+    const changes = () => shop.requestCount('/cart/change.js');
+    const before = changes();
+    // The check comes with the made-up discount code, after the quantity was raised and lowered.
+    shop.challengeFrom('/cart/update.js', 1_000);
+    const results = await runUxTests(
+      browser,
+      { ...plan, pages: plan.pages.filter((page) => page.pageType === 'PRODUCT') },
+      {
+        proxyUrl: proxy.url,
+        isAllowedHost: (host) => host === HOST,
+        userAgent: 'QA-Test/1.0',
+        gate: new HostGate({ challengeCooldownsMs: [1_500] }),
+      },
+    );
+    const cart = results.filter((result) => /^(cart|checkout)\./.test(result.testId));
+    expect(cart.map((result) => [result.testId, result.status])).toEqual(
+      [
+        'cart.add_to_cart',
+        'cart.drawer',
+        'cart.page_line',
+        'cart.persistence',
+        'cart.quantity',
+        'cart.subtotal',
+        'cart.free_shipping',
+        'cart.discount_invalid',
+        'checkout.reachable',
+        'cart.remove',
+        'cart.empty_state',
+      ].map((id) => [id, 'PASSED']),
+    );
+    // +1 and −1 before the check, only the removal after it.
+    expect(changes() - before).toBe(3);
+    // The visitor the check stopped came back and emptied the cart it had left.
+    expect([...shop.carts.values()].every((items) => items.length === 0)).toBe(true);
+  });
+
+  it('empties the cart of a journey whose page is already closed', async () => {
+    const session = await openSession(browser, {
+      viewport: DESKTOP,
+      proxyUrl: proxy.url,
+      isAllowedHost: (host) => host === HOST,
+      isForbidden: isForbiddenUx,
+      userAgent: 'QA-Test/1.0',
+    });
+    try {
+      await session.page.goto(`http://${HOST}/products/linen-shirt`);
+      await session.page.locator('button[name="add"]').click();
+      await session.page.waitForURL('**/cart');
+      expect((await readCart(session.page)).itemCount).toBe(1);
+      // What a journey's deadline does to a stuck page.
+      await session.page.close();
+      await clearCart(session, `http://${HOST}`);
+      expect([...shop.carts.values()].every((items) => items.length === 0)).toBe(true);
+    } finally {
+      await session.close();
+    }
+  });
+
+  it('signs every request to a store that authorized the audit, and stays one visitor (P9-09)', async () => {
+    const signed = { signature: 'sig1=:c2lnbmVk:', 'signature-agent': '"https://agent.test"' };
+    // Another host the page may load from (a CDN, say) never gets the store's headers.
+    const cdn = 'files.test';
+    const allowed = (host: string) => host === HOST || host === cdn;
+    const ownProxy = await startEgressProxy({
+      isAllowedHost: allowed,
+      connectOverrides: {
+        [HOST]: { host: shop.address, port: shop.port },
+        [cdn]: { host: shop.address, port: shop.port },
+      },
+    });
+    const session = await openSession(browser, {
+      viewport: DESKTOP,
+      proxyUrl: ownProxy.url,
+      isAllowedHost: allowed,
+      isForbidden: isForbiddenUx,
+      userAgent: 'QA-Test/1.0',
+      storeHeaders: { headers: signed, hosts: new Set([HOST]) },
+    });
+    const before = shop.signatures.length;
+    try {
+      const { page } = session;
+      await page.goto(`http://${HOST}/products/linen-shirt`);
+      await page.locator('button[name="add"]').click();
+      await page.waitForURL('**/cart');
+      // The cart cookie still goes along with the added headers.
+      expect((await readCart(page)).itemCount).toBe(1);
+      // A form the page submits (sent from the helper page) is signed too.
+      const stopped = page.waitForEvent('requestfailed', (request) => request.method() === 'POST');
+      await page.locator('[name="checkout"]').first().click({ noWaitAfter: true });
+      await stopped;
+      await clearCart(session, `http://${HOST}`);
+      // So is the store's redirect after a refused submission, which Chromium follows unrouted.
+      await page.goto(`http://${HOST}/pages/contact`);
+      await page.locator('#ContactForm button[type="submit"]').click();
+      await page.waitForURL(/form_error=blank/);
+      await page.evaluate(
+        (url) => fetch(url, { mode: 'no-cors' }).then(() => undefined),
+        `http://${cdn}/robots.txt`,
+      );
+      const sent = shop.signatures.slice(before);
+      expect(sent.filter((request) => request.path.includes('form_error=blank'))).toHaveLength(1);
+      expect(
+        sent.filter((request) => request.host === HOST && request.signature !== signed.signature),
+      ).toEqual([]);
+      expect(sent.filter((request) => request.host !== HOST)).toEqual([
+        { host: cdn, path: '/robots.txt', signature: null },
+      ]);
+    } finally {
+      await session.close();
+      await ownProxy.close();
+    }
+  });
+
+  it('doesn’t stop for an app that is over its own limit', async () => {
+    const gate = new HostGate();
+    const session = await openSession(browser, {
+      viewport: DESKTOP,
+      proxyUrl: proxy.url,
+      isAllowedHost: (host) => host === HOST,
+      userAgent: 'QA-Test/1.0',
+      gate,
+    });
+    shop.setFaults({ appRateLimit: true });
+    try {
+      const answered = session.page.waitForResponse((response) => response.status() === 429);
+      await session.page.goto(`http://${HOST}/`);
+      expect(new URL((await answered).url()).pathname).toMatch(/^\/apps\//);
+      expect(gate.blocks(HOST)).toBe(0);
+    } finally {
+      shop.setFaults({ appRateLimit: false });
+      await session.close();
+    }
+  });
+
+  it('leaves a store that keeps refusing alone and reports every test as blocked', async () => {
+    shop.setFaults({ challenge: true });
+    const before = shop.challengedRequests();
     try {
       const results = await runUxTests(browser, plan, {
         proxyUrl: proxy.url,
         isAllowedHost: (host) => host === HOST,
         userAgent: 'QA-Test/1.0',
-        gate: new HostGate(4),
+        gate: new HostGate({ challengeCooldownsMs: [50, 50] }),
       });
-      const status = Object.fromEntries(results.map((result) => [result.testId, result.status]));
-      expect(status).toEqual({
-        'page.console_errors': 'ERRORED',
-        'page.failed_requests': 'ERRORED',
-        'a11y.violations': 'ERRORED',
-        'nav.links_resolve': 'ERRORED',
-        'nav.mobile_menu': 'ERRORED',
-        'nav.mobile_reach': 'ERRORED',
-        'nav.mega_menu': 'ERRORED',
-        'nav.sticky_header': 'ERRORED',
-        'nav.breadcrumbs': 'ERRORED',
-        'search.results': 'ERRORED',
-        'collection.filter': 'ERRORED',
-        'collection.sort': 'ERRORED',
-        'collection.pagination': 'ERRORED',
-        'cart.add_to_cart': 'ERRORED',
-        'cart.page_line': 'SKIPPED',
-        'cart.persistence': 'SKIPPED',
-        'cart.quantity': 'SKIPPED',
-        'cart.subtotal': 'SKIPPED',
-        'cart.free_shipping': 'SKIPPED',
-        'cart.discount_invalid': 'SKIPPED',
-        'cart.remove': 'SKIPPED',
-        'cart.drawer': 'SKIPPED',
-        'checkout.reachable': 'SKIPPED',
-        'variant.matrix': 'ERRORED',
-        'variant.price': 'ERRORED',
-        'variant.availability': 'ERRORED',
-        'variant.url': 'ERRORED',
-        'variant.image': 'ERRORED',
-        'form.newsletter_required': 'ERRORED',
-        'form.newsletter_email': 'ERRORED',
-        'form.contact_required': 'ERRORED',
-        'form.contact_email': 'ERRORED',
-        'cart.empty_state': 'ERRORED',
-      });
+      expect(results).toHaveLength(33);
+      expect(new Set(results.map((result) => result.status))).toEqual(new Set(['ERRORED']));
+      expect(results.every((result) => result.blocked)).toBe(true);
       expect(results.find((result) => result.testId === 'nav.mobile_menu')).toMatchObject({
+        name: 'Mobile menu opens and lists links',
+        viewport: 'mobile',
         actual: 'Blocked by the store',
         failureReason:
-          'The store’s rate limiting or bot protection blocked the page (rate limited, HTTP 429)',
+          'The store’s rate limiting or bot protection blocked the page (bot protection challenge)',
       });
+      // One page per try (the first and one after each cool-down), then nothing for 33 tests.
+      expect(shop.challengedRequests() - before).toBeLessThanOrEqual(6);
     } finally {
-      shop.setFaults({ rateLimit: false });
+      shop.setFaults({ challenge: false });
     }
   });
 

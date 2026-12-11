@@ -168,6 +168,17 @@ export const updateProjectSchema = z.object({
   configuration: partialAuditConfigurationSchema.optional(),
   /** Write-only. A string sets/replaces the storefront password, null removes it. */
   storefrontPassword: z.string().min(1, 'Required').max(200).nullable().optional(),
+  /**
+   * Write-only. The merchant's crawler access signature (P9-09): the values of the
+   * `Signature-Input` and `Signature` headers. Null removes it.
+   */
+  crawlerSignature: z
+    .object({
+      signatureInput: z.string().trim().min(1, 'Required').max(2_000),
+      signature: z.string().trim().min(1, 'Required').max(2_000),
+    })
+    .nullable()
+    .optional(),
 });
 export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
 

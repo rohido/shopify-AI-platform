@@ -5,12 +5,12 @@ import {
   scanAccessibility,
   violationLine,
 } from './accessibility.js';
-import { gotoUnblocked, StoreBlockedError } from './blocked.js';
-import { cartJourneys, emptyCart } from './cart.js';
+import { closedError, gotoUnblocked, StoreBlockedError } from './blocked.js';
+import { cartJourneys } from './cart.js';
 import { collectionJourneys } from './collection.js';
 import { formJourneys } from './forms.js';
 import { linksResolve, mobileMenu, navigationJourneys } from './navigation.js';
-import type { SessionLog } from './session.js';
+import { emptyLog, type SessionLog } from './session.js';
 import { dismissOverlays, stabilize } from './stabilize.js';
 import { type Ctx, DETAILS, inSession, open, skipped } from './ux-session.js';
 import type { UxPlan, UxRunOptions, UxTestId, UxTestResult } from './ux-types.js';
@@ -58,6 +58,8 @@ async function pageHealth(ctx: Ctx): Promise<UxTestResult[]> {
     'page.console_errors',
     'No console errors on key pages',
     async (session) => {
+      // A second attempt (after a block) starts over.
+      scans.length = 0;
       for (const entry of pages) {
         await open(ctx, session.page, entry.url).catch((error: unknown) => {
           // A page that didn't load is the failed-requests test's; a blocked one judges nothing.
@@ -70,6 +72,10 @@ async function pageHealth(ctx: Ctx): Promise<UxTestResult[]> {
         if (entry === pages[0]) {
           await scannedAtPhoneWidth(ctx, session.page, scans);
         }
+      }
+      // Files a closed store didn't get asked for aren't failed requests of its pages.
+      if (session.log.blockedRequests.some((entry) => entry.reason === 'STORE_CLOSED')) {
+        throw closedError(ctx.options.gate?.closed(new URL(ctx.plan.origin).hostname) ?? null);
       }
       log = session.log;
       // Scripts whose calls to hosts we refuse (analytics, apps' telemetry) log “Failed to
@@ -97,12 +103,7 @@ async function pageHealth(ctx: Ctx): Promise<UxTestResult[]> {
       };
     },
   );
-  const sessionLog: SessionLog = log ?? {
-    consoleErrors: [],
-    pageErrors: [],
-    failedRequests: [],
-    blockedRequests: [],
-  };
+  const sessionLog: SessionLog = log ?? emptyLog();
   const failed = sessionLog.failedRequests.map((r) => `${r.status ?? 'network error'} ${r.url}`);
   const requests: UxTestResult = {
     ...visit,
@@ -228,6 +229,10 @@ async function variantJourneys(ctx: Ctx): Promise<UxTestResult[]> {
           'No product with several variants was sampled',
         );
       }
+      // A second attempt (after a block) starts over.
+      matrix.rows.length = 0;
+      matrix.deepLinks.length = 0;
+      matrix.skipped.length = 0;
       for (const plan of plans) {
         const result = await checkProductVariants(page, plan, {
           open: (target, url) => open(ctx, target, url),
@@ -353,7 +358,7 @@ export async function runUxTests(
   plan: UxPlan,
   options: UxRunOptions,
 ): Promise<UxTestResult[]> {
-  const ctx: Ctx = { browser, plan, options };
+  const ctx: Ctx = { browser, plan, options, waited: { ms: 0 } };
   return [
     ...(await pageHealth(ctx)),
     await linksResolve(ctx),
@@ -361,10 +366,10 @@ export async function runUxTests(
     ...(await navigationJourneys(ctx)),
     await searchResults(ctx),
     ...(await collectionJourneys(ctx)),
-    ...(await cartJourneys(ctx)),
     ...(await variantJourneys(ctx)),
-    // Last before the empty cart: a store that starts throttling hits the lighter checks.
     ...(await formJourneys(ctx)),
-    await emptyCart(ctx),
+    // Last: changing the cart is what brings up a store's bot check, and everything else is
+    // judged by then (D-054).
+    ...(await cartJourneys(ctx)),
   ];
 }

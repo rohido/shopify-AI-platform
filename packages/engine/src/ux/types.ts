@@ -17,6 +17,8 @@ export interface UxResult {
   hasScreenshot: boolean;
   /** A recording of the failed journey is stored (P9-07). */
   hasVideo?: boolean;
+  /** ERRORED because the store's bot protection or rate limiting stopped the audit (P9-08). */
+  blocked?: boolean;
   details: string[];
   /** What axe-core found (P9-06), on the `a11y.violations` result. */
   accessibility?: UxAccessibility | null;

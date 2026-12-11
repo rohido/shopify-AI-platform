@@ -1,6 +1,7 @@
+import type { StoreHeaders } from '@qa/crawler';
 import type { AccessibilityReport } from './accessibility.js';
 import type { AssetCache } from './asset-cache.js';
-import type { HostGate } from './host-gate.js';
+import type { HostGate, WaitOptions } from './host-gate.js';
 import type { ViewportSpec } from './session.js';
 import type { VariantMatrix, VariantProductPlan } from './variants.js';
 
@@ -26,6 +27,8 @@ export interface UxTestResult {
   matrix?: VariantMatrix | null;
   /** What axe-core found (P9-06), on `a11y.violations` only. */
   accessibility?: AccessibilityReport | null;
+  /** ERRORED because the store refused the audit (bot check, rate limit), not for another reason. */
+  blocked?: boolean;
   /**
    * The journey's video (WebM), kept only when the test failed (P9-07). The tests of one session
    * share the same buffer.
@@ -101,6 +104,10 @@ export interface UxRunOptions {
   gate?: HostGate;
   /** Shared static-file cache (see `AssetCache`). */
   assetCache?: AssetCache;
+  /** The store's own headers for its requests (see `SessionOptions.storeHeaders`). */
+  storeHeaders?: StoreHeaders;
   /** Where journey sessions record their video; only failed journeys keep it (P9-07). */
   videoDir?: string;
+  /** Told when the audit waits for the store to let it back in, and able to end the wait (P9-08). */
+  wait?: WaitOptions;
 }

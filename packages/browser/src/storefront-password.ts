@@ -1,13 +1,15 @@
-import type { Browser } from 'playwright-core';
+import type { StoreHeaders } from '@qa/crawler';
+import type { Browser, Response } from 'playwright-core';
 import type { AssetCache } from './asset-cache.js';
 import {
   blockedReason,
+  closedError,
   gotoUnblocked,
   isPasswordPage,
   PASSWORD_FIELD,
   StoreBlockedError,
 } from './blocked.js';
-import type { HostGate } from './host-gate.js';
+import type { HostGate, WaitOptions } from './host-gate.js';
 import { openSession, type ViewportSpec } from './session.js';
 
 export interface StorefrontCookie {
@@ -24,6 +26,10 @@ export interface BrowserUnlockOptions {
   userAgent: string;
   gate?: HostGate;
   assetCache?: AssetCache;
+  /** The store's own headers for its requests (see `SessionOptions.storeHeaders`). */
+  storeHeaders?: StoreHeaders;
+  /** Told when the unlock waits for the store to let the audit back in (P9-08). */
+  wait?: WaitOptions;
 }
 
 export type BrowserUnlockResult =
@@ -36,10 +42,33 @@ const UNLOCK_TIMEOUT_MS = 30_000;
 /**
  * Gets past a storefront password the way a shopper does (D-046): Chromium opens the store, sends
  * the password form and keeps the cookies the store sets — over the same network path and with
- * the same browser as the checks that use them, so the store sees one consistent visitor. Throws
- * `StoreBlockedError` when the store's rate limiting or bot protection answers instead.
+ * the same browser as the checks that use them, so the store sees one consistent visitor. When
+ * the store's rate limiting or bot protection answers instead, it waits and tries again; a store
+ * that keeps refusing ends in a `StoreBlockedError`.
  */
 export async function unlockStorefrontInBrowser(
+  browser: Browser,
+  options: BrowserUnlockOptions,
+): Promise<BrowserUnlockResult> {
+  const { gate } = options;
+  if (!gate) {
+    return unlockOnce(browser, options);
+  }
+  const host = new URL(options.origin).hostname;
+  while (await gate.open(host, options.wait)) {
+    const before = gate.blocks(host);
+    try {
+      return await unlockOnce(browser, options);
+    } catch (error) {
+      if (gate.blocks(host) === before) {
+        throw error;
+      }
+    }
+  }
+  throw closedError(gate.closed(host));
+}
+
+async function unlockOnce(
   browser: Browser,
   options: BrowserUnlockOptions,
 ): Promise<BrowserUnlockResult> {
@@ -50,6 +79,7 @@ export async function unlockStorefrontInBrowser(
     userAgent: options.userAgent,
     ...(options.gate ? { gate: options.gate } : {}),
     ...(options.assetCache ? { assetCache: options.assetCache } : {}),
+    ...(options.storeHeaders ? { storeHeaders: options.storeHeaders } : {}),
   });
   try {
     const { page } = session;
@@ -62,10 +92,10 @@ export async function unlockStorefrontInBrowser(
       }
       return { status: 'NOT_PROTECTED' };
     }
-    let status: number | null = null;
+    let answer: Response | null = null;
     page.on('response', (response) => {
       if (response.request().isNavigationRequest() && response.frame() === page.mainFrame()) {
-        status = response.status();
+        answer = response;
       }
     });
     const navigated = page.waitForEvent('framenavigated', {
@@ -81,7 +111,7 @@ export async function unlockStorefrontInBrowser(
     }, options.password);
     await navigated;
     await page.waitForLoadState('load');
-    const reason = await blockedReason(page, status, { passwordPageOk: true });
+    const reason = await blockedReason(page, answer, { passwordPageOk: true });
     if (reason !== null) {
       throw new StoreBlockedError(reason);
     }

@@ -4,6 +4,8 @@ const dateTimeFormatter = new Intl.DateTimeFormat('en', {
   timeStyle: 'short',
 });
 
+const dateFormatter = new Intl.DateTimeFormat('en', { dateStyle: 'medium' });
+
 const UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
   ['year', 365 * 24 * 3600],
   ['month', 30 * 24 * 3600],
@@ -27,6 +29,11 @@ export function formatRelative(iso: string, now: number = Date.now()): string {
 
 export function formatDateTime(iso: string): string {
   return dateTimeFormatter.format(new Date(iso));
+}
+
+/** The day alone (“11 Mar 2027” in the reader's order). */
+export function formatDate(iso: string): string {
+  return dateFormatter.format(new Date(iso));
 }
 
 /** "1m 05s", "12s", "—" when the interval hasn't started. */

@@ -17,7 +17,11 @@ import { NotificationsCard } from '@/components/automation/notifications-card';
 import { ScheduleCard } from '@/components/automation/schedule-card';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { TextField } from '@/components/common/text-field';
-import { StorefrontPasswordCard, VerificationCard } from '@/components/projects/access-cards';
+import {
+  CrawlerAccessCard,
+  StorefrontPasswordCard,
+  VerificationCard,
+} from '@/components/projects/access-cards';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -289,6 +293,9 @@ export default function ProjectSettingsPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         <VerificationCard projectId={project.data.id} editable={can('MEMBER')} />
         <StorefrontPasswordCard project={project.data} editable={can('MEMBER')} />
+        {project.data.platform === 'SHOPIFY' ? (
+          <CrawlerAccessCard project={project.data} editable={can('MEMBER')} />
+        ) : null}
       </div>
       <div className="grid items-start gap-4 lg:grid-cols-2">
         <ScheduleCard

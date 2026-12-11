@@ -1,10 +1,12 @@
-import type { LookupFunction } from 'node:net';
+import { createServer } from 'node:http';
+import type { AddressInfo, LookupFunction } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CookieJar } from '../src/net/cookie-jar.js';
 import { createSafeFetcher, FetchBlockedError, type SafeFetcher } from '../src/net/safe-fetch.js';
 import { type FixtureStore, startFixtureStore } from '../src/testing/fixture-store.js';
 
 const UA = 'QAIntelligenceBot/test';
+const LOOPBACK = '127.0.0.1';
 
 /** DNS stub: public-looking names resolve to whatever the test needs. */
 function stubLookup(table: Record<string, string[]>): LookupFunction {
@@ -52,6 +54,40 @@ describe('safe fetch', () => {
     expect(result.url).toBe(`${store.origin}/products/alpha`);
     expect(result.redirects.map((hop) => hop.status)).toEqual([301, 302]);
     expect(result.redirectError).toBeNull();
+  });
+
+  it('adds a host’s own headers to its requests only, also across redirects (P9-09)', async () => {
+    const seen: [host: string, signature: string | undefined][] = [];
+    const server = createServer((request, response) => {
+      const host = request.headers.host ?? '';
+      seen.push([host, request.headers.signature as string | undefined]);
+      response.writeHead(host === 'store.test' ? 302 : 200, {
+        'content-type': 'text/html',
+        ...(host === 'store.test' ? { location: 'http://elsewhere.test/' } : {}),
+      });
+      response.end();
+    });
+    await new Promise<void>((resolve) => server.listen(0, LOOPBACK, resolve));
+    const { port } = server.address() as AddressInfo;
+    const fetcher = createSafeFetcher({
+      userAgent: UA,
+      retries: 0,
+      connectOverrides: {
+        'store.test': { host: LOOPBACK, port },
+        'elsewhere.test': { host: LOOPBACK, port },
+      },
+      storeHeaders: { headers: { signature: 'sig1=:c2lnbmVk:' }, hosts: new Set(['store.test']) },
+    });
+    try {
+      expect((await fetcher.fetch('http://store.test/')).url).toBe('http://elsewhere.test/');
+      expect(seen).toEqual([
+        ['store.test', 'sig1=:c2lnbmVk:'],
+        ['elsewhere.test', undefined],
+      ]);
+    } finally {
+      await fetcher.close();
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 
   it('detects redirect loops instead of following them forever', async () => {

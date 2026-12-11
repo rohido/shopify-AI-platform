@@ -1,5 +1,5 @@
 import type { Locator, Page, Request } from 'playwright-core';
-import type { PageSession } from './session.js';
+import { type PageSession, refusedSince } from './session.js';
 import { waitForQuietNetwork } from './stabilize.js';
 import {
   type Ctx,
@@ -406,10 +406,10 @@ async function attempt(
     await fillRequired(form);
   }
   await watchInvalid(page);
-  const refusedBefore = session.log.blockedRequests.length;
+  const mark = session.log.refusals;
   const submitted = await submit(page, form, field);
   const state = await formState(page, formType);
-  const refused = session.log.blockedRequests.slice(refusedBefore);
+  const refused = refusedSince(session.log, mark);
   const after = new URL(page.url());
   return {
     ...state,

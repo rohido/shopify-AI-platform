@@ -1,5 +1,4 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { StorefrontCookie } from '@qa/browser';
 import {
   type FieldMetrics,
   type PerformancePage,
@@ -62,11 +61,11 @@ export class PerformanceAuditHandler implements QueueHandler {
   ) {}
 
   handle(job: Job): Promise<void> {
-    return this.runner.run(job, ({ testRunId }) => this.evaluate(testRunId));
+    return this.runner.run(job, ({ testRunId, jobType }) => this.evaluate(testRunId, jobType));
   }
 
-  private async evaluate(testRunId: string): Promise<ModuleJobOutcome> {
-    const session = await this.storefront.open(testRunId);
+  private async evaluate(testRunId: string, jobType: string): Promise<ModuleJobOutcome> {
+    const session = await this.storefront.open(testRunId, jobType);
     try {
       return await this.evaluateWith(session);
     } finally {
@@ -94,7 +93,7 @@ export class PerformanceAuditHandler implements QueueHandler {
     const measured =
       source === 'PAGESPEED'
         ? await this.withPagespeed(sample, session.origin)
-        : await this.withLocalLighthouse(sample, await session.storefrontCookies());
+        : await this.withLocalLighthouse(sample, session);
     if (measured.quotaHit && measured.pages.every((page) => page.lab === null)) {
       return skipped(
         'QUOTA',
@@ -194,10 +193,15 @@ export class PerformanceAuditHandler implements QueueHandler {
   /** One page after another: the service runs a single Lighthouse at a time anyway. */
   private async withLocalLighthouse(
     sample: readonly CrawledPage[],
-    cookies: StorefrontCookie[],
+    session: StorefrontSession,
   ): Promise<Measurements> {
+    const cookies = await session.storefrontCookies();
     const pages: PerformancePage[] = [];
     for (const target of sample) {
+      if (!(await session.admitted())) {
+        pages.push(this.page(target, null, 'The store’s bot protection keeps the audit out', null));
+        continue;
+      }
       try {
         pages.push(this.page(target, await this.local.measure(target.url, cookies), null, null));
       } catch (error) {

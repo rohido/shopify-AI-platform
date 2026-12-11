@@ -1,10 +1,11 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Browser, Page } from 'playwright-core';
-import { gotoUnblocked, StoreBlockedError } from './blocked.js';
+import { closedError, gotoUnblocked, StoreBlockedError, StorefrontLockedError } from './blocked.js';
 import {
   openSession,
   type PageSession,
+  type SessionCookie,
   type SessionOptions,
   type ViewportSpec,
 } from './session.js';
@@ -75,6 +76,8 @@ export interface Ctx {
   browser: Browser;
   plan: UxPlan;
   options: UxRunOptions;
+  /** Time spent waiting on purpose (`beforeCartWrite`): no journey's fault. */
+  waited: { ms: number };
 }
 
 export type Outcome = Omit<
@@ -95,10 +98,12 @@ export const skipped = (preconditions: string, reason: string): Outcome => ({
 });
 
 /** A test the session broke off before (blocked by the store, or an error): nothing was judged. */
-function unfinished(error: unknown, pageUrl: string | null): Outcome {
+export function unfinished(error: unknown, pageUrl: string | null): Outcome {
   const blocked = error instanceof StoreBlockedError;
   return {
     status: 'ERRORED',
+    // A locked storefront needs its password, not patience.
+    blocked: blocked && !(error instanceof StorefrontLockedError),
     preconditions: '',
     pageUrl,
     target: null,
@@ -114,19 +119,42 @@ function unfinished(error: unknown, pageUrl: string | null): Outcome {
 const screenshotOf = (page: Page): Promise<Buffer | null> =>
   page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide' }).catch(() => null);
 
+/** Where a journey's working time is counted from: its start, or its latest finished step. */
+interface Progress {
+  at: number;
+  /** `ctx.waited.ms` at that moment. */
+  waited: number;
+}
+
+const progressNow = (ctx: Ctx): Progress => ({ at: performance.now(), waited: ctx.waited.ms });
+
 /**
- * Ends a journey that runs past `SESSION_MS`: closing its page makes whatever it waits on fail,
- * so one stuck page can't hold the UX job forever.
+ * Ends a journey that works longer than `SESSION_MS` without finishing a step, time waited on
+ * purpose not counted: closing its page makes whatever it waits on fail, so one stuck page can't
+ * hold the UX job forever, while a long journey that keeps making progress may go on.
  */
-function withDeadline<T>(work: Promise<T>, session: PageSession): Promise<T> {
+function withDeadline<T>(
+  ctx: Ctx,
+  work: Promise<T>,
+  session: PageSession,
+  progress: Progress,
+): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => {
+    const check = () => {
+      const worked = performance.now() - progress.at - (ctx.waited.ms - progress.waited);
+      if (worked < SESSION_MS) {
+        timer = setTimeout(check, SESSION_MS - worked);
+        return;
+      }
       reject(
-        new Error(`The journey took longer than ${SESSION_MS / 60_000} minutes and was stopped`),
+        new Error(
+          `The journey went ${SESSION_MS / 60_000} minutes without finishing a step and was stopped`,
+        ),
       );
       void session.page.close().catch(() => undefined);
-    }, SESSION_MS);
+    };
+    check();
   });
   return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
 }
@@ -155,16 +183,18 @@ async function openRecorded(
 }
 
 /**
- * A fresh journey session; whatever happens, its cart is emptied and it is closed. With a video
- * directory the session is recorded, and the video goes with the session's failed results only
- * (P9-07); every recording is deleted from the directory.
+ * A fresh journey session; whatever happens, its cart is emptied and it is closed. When the store
+ * won't let the cart be emptied (it refused the audit meanwhile), the next attempt comes back as
+ * the same visitor and empties it first. With a video directory the session is recorded, and the
+ * video goes with the session's failed results only (P9-07); every recording is deleted from the
+ * directory.
  */
-async function withSession<T>(
+async function withSession(
   ctx: Ctx,
   viewport: ViewportSpec,
-  run: (session: PageSession) => Promise<T>,
-  failedIn: (value: T) => UxTestResult[],
-): Promise<T> {
+  attempts: Pick<Attempts, 'visitor' | 'leave'>,
+  run: (session: PageSession) => Promise<UxTestResult[]>,
+): Promise<UxTestResult[]> {
   const videoDir =
     ctx.options.videoDir && !videoUnavailable
       ? await mkdtemp(join(ctx.options.videoDir, 'session-'))
@@ -178,23 +208,32 @@ async function withSession<T>(
         isAllowedHost: ctx.options.isAllowedHost,
         isForbidden: isForbiddenUx,
         userAgent: ctx.options.userAgent,
-        ...(ctx.options.cookies ? { cookies: ctx.options.cookies } : {}),
+        cookies: [...(ctx.options.cookies ?? []), ...attempts.visitor],
         ...(ctx.options.gate ? { gate: ctx.options.gate } : {}),
         ...(ctx.options.assetCache ? { assetCache: ctx.options.assetCache } : {}),
+        ...(ctx.options.storeHeaders ? { storeHeaders: ctx.options.storeHeaders } : {}),
       },
       videoDir,
     );
     session.page.setDefaultTimeout(20_000);
     const video = session.page.video();
-    let value: T;
+    const clear = () => clearCart(session, ctx.plan.origin, () => beforeCartWrite(ctx));
+    let results: UxTestResult[];
     try {
-      value = await run(session);
+      if (attempts.visitor.length > 0) {
+        await clear().catch(() => undefined);
+      }
+      results = await run(session);
     } finally {
-      await clearCart(session, ctx.plan.origin).catch(() => undefined);
+      const emptied = await clear().then(
+        () => true,
+        () => false,
+      );
+      attempts.leave(emptied ? [] : await session.context.cookies(ctx.plan.origin).catch(() => []));
       // Closing the context finishes the recording.
       await session.close().catch(() => undefined);
     }
-    const failed = failedIn(value);
+    const failed = results.filter((result) => result.status === 'FAILED');
     if (video && failed.length > 0) {
       const recording = await video
         .path()
@@ -204,7 +243,7 @@ async function withSession<T>(
         result.video = recording;
       }
     }
-    return value;
+    return results;
   } finally {
     if (videoDir) {
       await rm(videoDir, { recursive: true, force: true });
@@ -212,26 +251,102 @@ async function withSession<T>(
   }
 }
 
+/** What an attempt knows of the ones before it, and how it keeps its verdicts. */
+interface Attempts {
+  /** Whether the test has its verdict already (from before a block). */
+  judged: (testId: UxTestId) => boolean;
+  /** Keeps a verdict, unless the store refused the audit while it was being made. */
+  keep: (result: UxTestResult) => void;
+  /** The cookies of the attempt before, when it couldn't empty its cart: none otherwise. */
+  visitor: readonly SessionCookie[];
+  /** Hands this attempt's cookies to the next one (none when it left nothing behind). */
+  leave: (cookies: SessionCookie[]) => void;
+}
+
+/**
+ * Runs a journey's session and, when the store refused the audit meanwhile, a fresh one once it may
+ * be contacted again (P9-08). Verdicts made before the block stand; only the rest is judged anew,
+ * so every attempt gets further. When the store keeps refusing, what's left is reported as blocked
+ * without sending it anything more: also for journeys that haven't started.
+ */
+async function pastBlocks(
+  ctx: Ctx,
+  viewport: ViewportSpec,
+  tests: readonly { testId: UxTestId; name: string }[],
+  attempt: (attempts: Attempts) => Promise<UxTestResult[]>,
+): Promise<UxTestResult[]> {
+  const { gate } = ctx.options;
+  if (!gate) {
+    return attempt({
+      judged: () => false,
+      keep: () => undefined,
+      visitor: [],
+      leave: () => undefined,
+    });
+  }
+  const host = storeHost(ctx);
+  const kept = new Map<UxTestId, UxTestResult>();
+  let visitor: SessionCookie[] = [];
+  while (await gate.open(host, ctx.options.wait)) {
+    const before = gate.blocks(host);
+    const results = await attempt({
+      judged: (testId) => kept.has(testId),
+      keep: (result) => {
+        if (gate.blocks(host) === before && !kept.has(result.testId)) {
+          kept.set(result.testId, result);
+        }
+      },
+      visitor,
+      leave: (cookies) => {
+        visitor = cookies;
+      },
+    });
+    if (gate.blocks(host) === before || tests.every(({ testId }) => kept.has(testId))) {
+      return results.map((result) => kept.get(result.testId) ?? result);
+    }
+  }
+  const outcome = unfinished(closedError(gate.closed(host)), null);
+  return tests.map(
+    ({ testId, name }) =>
+      kept.get(testId) ?? {
+        testId,
+        name,
+        viewport: viewport.name,
+        durationMs: 0,
+        screenshot: null,
+        ...outcome,
+      },
+  );
+}
+
+/** The store's host, as the gate knows it. */
+const storeHost = (ctx: Ctx) => new URL(ctx.plan.origin).hostname;
+
+/** To wait for before anything that changes the cart: stores watch those closely (D-054). */
+export async function beforeCartWrite(ctx: Ctx): Promise<void> {
+  const started = performance.now();
+  await ctx.options.gate?.write(storeHost(ctx));
+  ctx.waited.ms += performance.now() - started;
+}
+
 /** One test in its own session; the screenshot shows where it ended. */
-export function inSession(
+export async function inSession(
   ctx: Ctx,
   viewport: ViewportSpec,
   testId: UxTestId,
   name: string,
   body: (session: PageSession) => Promise<Outcome>,
 ): Promise<UxTestResult> {
-  const started = performance.now();
-  return withSession(
-    ctx,
-    viewport,
-    async (session) => {
+  const attempt = (attempts: Attempts) => {
+    const started = performance.now();
+    return withSession(ctx, viewport, attempts, async (session) => {
       let outcome: Outcome;
       try {
-        outcome = await withDeadline(body(session), session);
+        outcome = await withDeadline(ctx, body(session), session, progressNow(ctx));
       } catch (error) {
         outcome = unfinished(error, session.page.url() || null);
       }
-      return {
+      const result: UxTestResult = {
         testId,
         name,
         viewport: viewport.name,
@@ -240,14 +355,15 @@ export function inSession(
         ...outcome,
         details: outcome.details.slice(0, DETAILS),
       };
-    },
-    failedOnly,
-  );
-}
-
-/** The session's failed results: the ones that keep its video. */
-function failedOnly(value: UxTestResult | UxTestResult[]): UxTestResult[] {
-  return (Array.isArray(value) ? value : [value]).filter((result) => result.status === 'FAILED');
+      attempts.keep(result);
+      return [result];
+    });
+  };
+  const [result] = await pastBlocks(ctx, viewport, [{ testId, name }], attempt);
+  if (!result) {
+    throw new Error(`The journey ${testId} returned no result`);
+  }
+  return result;
 }
 
 /** Records one step's outcome (with a screenshot of the page as it is now). */
@@ -256,19 +372,24 @@ export type RecordStep = (testId: UxTestId, outcome: Outcome) => Promise<void>;
 /**
  * Several tests in one session, for a journey whose steps build on each other (the cart: one item
  * added once, then changed step by step). Each step is recorded with its own screenshot and time;
- * steps the session never reached are reported as unfinished (or not run).
+ * steps the session never reached are reported as unfinished (or not run). After a block the body
+ * runs again: `judged` tells which steps have their verdict and needn't be repeated.
  */
 export function inSessionSteps(
   ctx: Ctx,
   viewport: ViewportSpec,
   steps: readonly { testId: UxTestId; name: string }[],
-  body: (session: PageSession, record: RecordStep) => Promise<void>,
+  body: (
+    session: PageSession,
+    record: RecordStep,
+    judged: (testId: UxTestId) => boolean,
+  ) => Promise<void>,
 ): Promise<UxTestResult[]> {
-  return withSession(
-    ctx,
-    viewport,
-    async (session) => {
+  const attempt = (attempts: Attempts) =>
+    withSession(ctx, viewport, attempts, async (session) => {
+      const { judged, keep } = attempts;
       const recorded = new Map<UxTestId, UxTestResult>();
+      const progress = progressNow(ctx);
       let last = performance.now();
       const record: RecordStep = async (testId, outcome) => {
         const step = steps.find((candidate) => candidate.testId === testId);
@@ -277,7 +398,7 @@ export function inSessionSteps(
         }
         const screenshot = await screenshotOf(session.page);
         const now = performance.now();
-        recorded.set(testId, {
+        const result: UxTestResult = {
           testId,
           name: step.name,
           viewport: viewport.name,
@@ -285,12 +406,15 @@ export function inSessionSteps(
           screenshot,
           ...outcome,
           details: outcome.details.slice(0, DETAILS),
-        });
+        };
+        recorded.set(testId, result);
+        keep(result);
+        Object.assign(progress, progressNow(ctx));
         last = now;
       };
       let stopped: Outcome | null = null;
       try {
-        await withDeadline(body(session, record), session);
+        await withDeadline(ctx, body(session, record, judged), session, progress);
       } catch (error) {
         stopped = unfinished(error, session.page.url() || null);
       }
@@ -306,31 +430,71 @@ export function inSessionSteps(
             ...(stopped ?? skipped('', 'The journey ended before this step')),
           },
       );
-    },
-    failedOnly,
-  );
+    });
+  return pastBlocks(ctx, viewport, steps, attempt);
 }
 
 /**
- * Leaves nothing behind on the store: a context that got a cart empties it, from the page (like
- * the theme would), whatever page the journey ended on.
+ * Leaves nothing behind on the store: a context that got a cart empties it, from a page of the
+ * store (like the theme would), whatever page the journey ended on, or in a new one when its
+ * deadline closed the page. Throws when the store didn't let it: the cart may still hold items.
+ * `beforeWrite` paces the one change it may send (`beforeCartWrite`).
  */
-async function clearCart(session: PageSession, origin: string): Promise<void> {
+export async function clearCart(
+  session: PageSession,
+  origin: string,
+  beforeWrite: () => Promise<void> = async () => undefined,
+): Promise<void> {
   const cookies = await session.context.cookies(origin);
   if (!cookies.some((cookie) => cookie.name === 'cart')) {
     return;
   }
-  if (new URL(session.page.url()).origin !== origin) {
-    await session.page.goto(`${origin}/cart.js`, { waitUntil: 'commit' });
+  const page = session.page.isClosed() ? await session.context.newPage() : session.page;
+  if (new URL(page.url()).origin !== origin) {
+    await page.goto(`${origin}/cart.js`, { waitUntil: 'commit' });
   }
-  await session.page.evaluate(async (timeoutMs) => {
-    await fetch('/cart/clear.js', { method: 'POST', signal: AbortSignal.timeout(timeoutMs) });
+  const count = await page.evaluate(async (timeoutMs) => {
+    const cart: unknown = await (
+      await fetch('/cart.js', { signal: AbortSignal.timeout(timeoutMs) })
+    ).json();
+    return typeof cart === 'object' && cart !== null && 'item_count' in cart
+      ? cart.item_count
+      : null;
+  }, PAGE_FETCH_MS);
+  // A cart the journey emptied itself needs no further change.
+  if (count === 0) {
+    return;
+  }
+  await beforeWrite();
+  await page.evaluate(async (timeoutMs) => {
+    const response = await fetch('/cart/clear.js', {
+      method: 'POST',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (!response.ok) {
+      throw new Error(`The store answered ${response.status}`);
+    }
   }, PAGE_FETCH_MS);
 }
 
-/** Loads a page like a shopper; throws `StoreBlockedError` when the store blocks it. */
+/** A connection that stalled or broke: worth one more try, unlike an answer we don't like. */
+const isNetworkHiccup = (error: unknown) =>
+  error instanceof Error &&
+  (error.name === 'TimeoutError' ||
+    /net::ERR_(?:HTTP2_|QUIC_|CONNECTION_|NETWORK_|TIMED_OUT|EMPTY_RESPONSE)/.test(error.message));
+
+/**
+ * Loads a page like a shopper, who reloads once when it hangs; throws `StoreBlockedError` when the
+ * store blocks it.
+ */
 export async function open(ctx: Ctx, page: Page, url: string): Promise<void> {
-  await gotoUnblocked(page, url, ctx.options.gate);
+  const load = () => gotoUnblocked(page, url, ctx.options.gate);
+  await load().catch((error: unknown) => {
+    if (!isNetworkHiccup(error)) {
+      throw error;
+    }
+    return load();
+  });
   await dismissOverlays(page);
   await waitForQuietNetwork(page, 300, 3_000);
 }

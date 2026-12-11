@@ -62,12 +62,12 @@ export class UxAuditHandler implements QueueHandler {
   ) {}
 
   handle(job: Job): Promise<void> {
-    return this.runner.run(job, ({ testRunId }) => this.evaluate(testRunId));
+    return this.runner.run(job, ({ testRunId, jobType }) => this.evaluate(testRunId, jobType));
   }
 
-  private async evaluate(testRunId: string): Promise<ModuleJobOutcome> {
+  private async evaluate(testRunId: string, jobType: string): Promise<ModuleJobOutcome> {
     const started = performance.now();
-    const session = await this.storefront.open(testRunId);
+    const session = await this.storefront.open(testRunId, jobType);
     let videoDir: string | null = null;
     try {
       // Journeys record into a scratch directory; only failed ones keep their video (P9-07).
@@ -97,6 +97,8 @@ export class UxAuditHandler implements QueueHandler {
           gate: this.browsers.gate,
           assetCache: this.browsers.assetCache,
           videoDir,
+          wait: session.wait,
+          ...(session.storeHeaders ? { storeHeaders: session.storeHeaders } : {}),
         },
       );
       const persisted: UxResult[] = [];
@@ -192,6 +194,7 @@ export class UxAuditHandler implements QueueHandler {
       hasVideo,
       // The rules read axe-core's findings from here; issues keep them as evidence (P9-06).
       accessibility: result.accessibility ?? null,
+      blocked: result.blocked ?? false,
     };
   }
 }

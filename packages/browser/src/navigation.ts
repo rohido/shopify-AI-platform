@@ -54,36 +54,43 @@ export async function linksResolve(ctx: Ctx): Promise<UxTestResult> {
       let throttled = 0;
       for (const href of internal) {
         // Asked from the page, like a shopper's browser (D-046), and paced like page loads.
-        await ctx.options.gate?.navigation(new URL(href).hostname);
-        const status = await page.evaluate(
-          async ({ url, leavesStore, timeoutMs }) => {
-            const ask = (method: string, redirect: RequestRedirect) =>
-              fetch(url, {
-                method,
-                redirect,
-                credentials: 'include',
-                signal: AbortSignal.timeout(timeoutMs),
-              });
-            try {
-              let response = await ask('HEAD', 'manual');
-              if (response.type === 'opaqueredirect') {
-                try {
-                  response = await ask('HEAD', 'follow');
-                } catch {
-                  // The redirect leaves the hosts this audit may load (e.g. the platform's sign-in).
-                  return leavesStore;
+        const ask = async () => {
+          await ctx.options.gate?.navigation(new URL(href).hostname);
+          return page.evaluate(
+            async ({ url, leavesStore, timeoutMs }) => {
+              const ask = (method: string, redirect: RequestRedirect) =>
+                fetch(url, {
+                  method,
+                  redirect,
+                  credentials: 'include',
+                  signal: AbortSignal.timeout(timeoutMs),
+                });
+              try {
+                let response = await ask('HEAD', 'manual');
+                if (response.type === 'opaqueredirect') {
+                  try {
+                    response = await ask('HEAD', 'follow');
+                  } catch {
+                    // The redirect leaves the hosts this audit may load (e.g. the platform's sign-in).
+                    return leavesStore;
+                  }
                 }
+                // Some servers don't answer HEAD: ask for the page then.
+                return response.status === 405
+                  ? (await ask('GET', 'follow')).status
+                  : response.status;
+              } catch {
+                return 0;
               }
-              // Some servers don't answer HEAD: ask for the page then.
-              return response.status === 405
-                ? (await ask('GET', 'follow')).status
-                : response.status;
-            } catch {
-              return 0;
-            }
-          },
-          { url: href, leavesStore: LEAVES_STORE, timeoutMs: PAGE_FETCH_MS },
-        );
+            },
+            { url: href, leavesStore: LEAVES_STORE, timeoutMs: PAGE_FETCH_MS },
+          );
+        };
+        // No answer at all may be the connection, not the link: it gets a second chance.
+        let status = await ask();
+        if (status === 0) {
+          status = await ask();
+        }
         if (status === LEAVES_STORE) {
           leaving.push(href);
         } else if (status === 429) {

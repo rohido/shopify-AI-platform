@@ -48,6 +48,8 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
     LOCAL_LIGHTHOUSE: 'false',
     // Fixture stores don't throttle: no gap between page loads.
     BROWSER_PAGE_INTERVAL_MS: '0',
+    BROWSER_CART_INTERVAL_MS: '0',
+    BROWSER_BLOCK_COOLDOWNS_S: '1',
     ...overrides,
   });
 }

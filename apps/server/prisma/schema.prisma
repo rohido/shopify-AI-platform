@@ -270,6 +270,10 @@ model Project {
   configuration               Json                @default("{}")
   /// AES-256-GCM envelope (common/crypto/secret-box.ts); never returned by the API.
   storefrontPasswordEncrypted String?             @map("storefront_password_encrypted")
+  /// The merchant's crawler access signature (P9-09), encrypted JSON; bound to the store's domain.
+  crawlerSignatureEncrypted   String?             @map("crawler_signature_encrypted")
+  /// When the platform stops accepting it, as far as the signature says.
+  crawlerSignatureExpiresAt   DateTime?           @map("crawler_signature_expires_at") @db.Timestamptz(3)
   /// Value of the DNS TXT record proving domain ownership: `qa-verify=<token>`.
   verificationToken           String              @default(dbgenerated("replace((gen_random_uuid())::text, '-'::text, ''::text)")) @map("verification_token")
   verificationStatus          VerificationStatus  @default(UNVERIFIED) @map("verification_status")

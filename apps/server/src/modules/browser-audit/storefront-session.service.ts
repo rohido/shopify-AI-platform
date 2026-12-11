@@ -1,33 +1,41 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { type StorefrontCookie, startEgressProxy, unlockStorefrontInBrowser } from '@qa/browser';
+import {
+  StoreBlockedError,
+  type StorefrontCookie,
+  startEgressProxy,
+  unlockStorefrontInBrowser,
+  type WaitOptions,
+} from '@qa/browser';
 import {
   type AuditConfiguration,
   auditConfigurationSchema,
   resolveAuditConfiguration,
 } from '@qa/core';
-import { CookieJar, createSafeFetcher, siteHostsFor, unlockStorefront } from '@qa/crawler';
+import {
+  CookieJar,
+  createSafeFetcher,
+  type StoreHeaders,
+  siteHostsFor,
+  unlockStorefront,
+} from '@qa/crawler';
 import { type CrawledPage, type SampledPage, sampleTemplates } from '@qa/engine';
 import { SHOPIFY_ASSET_HOSTS } from '@qa/shopify';
 import { UnrecoverableError } from 'bullmq';
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
+import { crawlerAccessSelect, storeHeadersFor } from '../../common/crawler/crawler-access.js';
 import {
   CRAWLER_NETWORK_OPTIONS,
   type CrawlerNetworkOptions,
 } from '../../common/crawler/crawler-network.module.js';
 import { SecretBoxService } from '../../common/crypto/secret-box.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { RunLifecycleService } from '../orchestrator/run-lifecycle.service.js';
 import { BrowserPool } from './browser-pool.service.js';
 
 const MAX_BODY_BYTES = 20 * 1024 * 1024;
 /** Caps of a session's egress proxy: a browser module's whole run, cached files excluded. */
 const PROXY_MAX_CONNECTIONS = 5_000;
 const PROXY_MAX_BYTES = 750 * 1024 * 1024;
-/**
- * The bot check storefronts may show (Cloudflare's challenge platform). It loads as it would for
- * shoppers; if it can't pass without a person, the page is reported as blocked (D-043).
- */
-const BOT_CHECK_HOSTS: readonly string[] = ['challenges.cloudflare.com'];
-
 /** Everything a browser module needs about the store for one audit. */
 export interface StorefrontSession {
   testRunId: string;
@@ -52,6 +60,15 @@ export interface StorefrontSession {
    */
   storefrontCookies(): Promise<StorefrontCookie[]>;
   userAgent: string;
+  /** The merchant's crawler access signature as headers, for the store's hosts only (P9-09). */
+  storeHeaders: StoreHeaders | undefined;
+  /** What happens while the store keeps the audit out: the run page says so, a cancel ends it. */
+  wait: WaitOptions;
+  /**
+   * Waits until the store may be contacted; false when it keeps refusing. For work that doesn't
+   * go through the browser sessions' own gate (local Lighthouse).
+   */
+  admitted(): Promise<boolean>;
   close(): Promise<void>;
 }
 
@@ -60,6 +77,8 @@ interface UnlockTarget {
   password: string;
   proxyUrl: string;
   isAllowedHost: (host: string) => boolean;
+  wait: WaitOptions;
+  storeHeaders: StoreHeaders | undefined;
 }
 
 /**
@@ -74,18 +93,19 @@ export class StorefrontSessionService {
     private readonly prisma: PrismaService,
     private readonly secrets: SecretBoxService,
     private readonly browsers: BrowserPool,
+    private readonly lifecycle: RunLifecycleService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(CRAWLER_NETWORK_OPTIONS) private readonly network: CrawlerNetworkOptions,
   ) {}
 
-  async open(testRunId: string): Promise<StorefrontSession> {
+  async open(testRunId: string, jobType: string): Promise<StorefrontSession> {
     const run = await this.prisma.testRun.findUnique({
       where: { id: testRunId },
       select: {
         organizationId: true,
         projectId: true,
         configuration: true,
-        project: { select: { websiteUrl: true, storefrontPasswordEncrypted: true } },
+        project: { select: { ...crawlerAccessSelect, storefrontPasswordEncrypted: true } },
       },
     });
     if (!run) {
@@ -115,7 +135,7 @@ export class StorefrontSessionService {
       maxPages: configuration.maxSampledPages,
     });
     const isAllowedHost = (host: string) =>
-      siteHosts.has(host) || SHOPIFY_ASSET_HOSTS.includes(host) || BOT_CHECK_HOSTS.includes(host);
+      siteHosts.has(host) || SHOPIFY_ASSET_HOSTS.includes(host);
     const proxy = await startEgressProxy({
       isAllowedHost,
       ...this.network,
@@ -123,6 +143,8 @@ export class StorefrontSessionService {
       maxBytes: PROXY_MAX_BYTES,
     });
     const passwordEncrypted = run.project.storefrontPasswordEncrypted;
+    const wait = this.waiting(testRunId, jobType, origin);
+    const storeHeaders = storeHeadersFor(run.project, this.secrets);
     let unlocking: Promise<StorefrontCookie[]> | undefined;
     return {
       testRunId,
@@ -142,12 +164,39 @@ export class StorefrontSessionService {
               password: this.secrets.decrypt(passwordEncrypted),
               proxyUrl: proxy.url,
               isAllowedHost,
+              wait,
+              storeHeaders,
             })
           : Promise.resolve([]);
         return unlocking;
       },
       userAgent: this.config.crawlerUserAgent,
+      wait,
+      storeHeaders,
+      admitted: () => this.browsers.gate.open(new URL(origin).hostname, wait),
       close: () => proxy.close(),
+    };
+  }
+
+  /** Shows on the run page why a browser job stands still, and ends the wait with the audit. */
+  private waiting(testRunId: string, jobType: string, origin: string): WaitOptions {
+    const note = (message: string | null) =>
+      void this.lifecycle
+        .updateJobResult(testRunId, jobType, message ? { message } : {})
+        .catch((error: unknown) => this.logger.warn({ err: error }, 'Progress update failed'));
+    return {
+      onWait: (until, kind) => {
+        const minutes = Math.max(1, Math.round((until.getTime() - Date.now()) / 60_000));
+        this.logger.warn(
+          { testRunId, jobType, origin, kind, until },
+          'The store refused the audit',
+        );
+        note(
+          `Paused: the store’s ${kind === 'CHALLENGE' ? 'bot protection' : 'rate limit'} stopped the audit. It goes on in about ${minutes} minute${minutes === 1 ? '' : 's'}.`,
+        );
+      },
+      onWaitOver: () => note(null),
+      shouldStop: () => this.lifecycle.isCancelled(testRunId),
     };
   }
 
@@ -166,12 +215,18 @@ export class StorefrontSessionService {
         userAgent: this.config.crawlerUserAgent,
         gate: this.browsers.gate,
         assetCache: this.browsers.assetCache,
+        wait: target.wait,
+        ...(target.storeHeaders ? { storeHeaders: target.storeHeaders } : {}),
       });
       if (result.status === 'INVALID_PASSWORD') {
         this.logger.warn({ origin: target.origin }, 'The store rejected its storefront password');
       }
       return result.status === 'OK' ? result.cookies : [];
     } catch (error) {
+      if (error instanceof StoreBlockedError) {
+        // The store keeps refusing: asking over HTTP would only be one more request.
+        return [];
+      }
       this.logger.warn(
         { err: error, origin: target.origin },
         'Storefront unlock in the browser failed; trying over HTTP',
@@ -182,6 +237,7 @@ export class StorefrontSessionService {
       timeoutMs: 20_000,
       retries: 1,
       maxBodyBytes: MAX_BODY_BYTES,
+      ...(target.storeHeaders ? { storeHeaders: target.storeHeaders } : {}),
       ...this.network,
     });
     try {

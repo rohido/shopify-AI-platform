@@ -20,6 +20,7 @@ import {
 } from '@qa/crawler';
 import { type Job, UnrecoverableError } from 'bullmq';
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
+import { crawlerAccessSelect, storeHeadersFor } from '../../common/crawler/crawler-access.js';
 import {
   CRAWLER_NETWORK_OPTIONS,
   type CrawlerNetworkOptions,
@@ -75,9 +76,9 @@ export class DiscoveryHandler implements QueueHandler {
         project: {
           select: {
             id: true,
-            websiteUrl: true,
             verificationStatus: true,
             storefrontPasswordEncrypted: true,
+            ...crawlerAccessSelect,
           },
         },
       },
@@ -88,7 +89,12 @@ export class DiscoveryHandler implements QueueHandler {
     const parsed = auditConfigurationSchema.safeParse(run.configuration);
     const configuration = parsed.success ? parsed.data : resolveAuditConfiguration();
     const policy = crawlPolicyFor(run.project.verificationStatus, configuration);
-    const fetcher = createSafeFetcher({ userAgent: this.config.crawlerUserAgent, ...this.network });
+    const storeHeaders = storeHeadersFor(run.project, this.secrets);
+    const fetcher = createSafeFetcher({
+      userAgent: this.config.crawlerUserAgent,
+      ...(storeHeaders ? { storeHeaders } : {}),
+      ...this.network,
+    });
     const cookieJar = new CookieJar();
 
     try {

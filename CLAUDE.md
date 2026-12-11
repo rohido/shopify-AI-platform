@@ -50,6 +50,9 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   zod-validated config/env or from the caller (a fixture's options, a test's config); URLs are
   built from that base plus route constants. Fixed identifiers of standards (schema.org
   vocabulary, XML namespaces) are named constants defined once. Aditya asked for this on 2026-11-30.
+- Logic is dynamic, not tuned to one store: limits, pacing and timeouts come from config (with a
+  documented default) or are derived at run time from the store's data and answers; nothing is
+  written for a single store or theme. Asked for on 2026-12-11.
 
 **Modularity**
 
@@ -120,15 +123,24 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   A page can't evaluate anything while its own navigation waits in a route handler. Never add
   proxy-bypass entries, drop the `--host-resolver-rules` NOTFOUND rule or use
   `context.request`/`route.fetch` (Node-side requests).
-- Real stores throttle browser bursts (D-043): every browser check gets the worker's
+- Real stores refuse unknown bots (D-043, D-054): every browser check gets the worker's
   `BrowserPool.gate` and `assetCache` (a `documentCache` only for read-only rendering, never for
-  journeys) and navigates with `gotoUnblocked`, so a 429/challenge page is reported as blocked
-  and a password page as locked, never judged. Fixtures don't throttle: test the blocked path
-  with the fixture's `rateLimit` fault, the locked one with its `password` option.
+  journeys) and navigates with `gotoUnblocked`. The first refusal closes the store for every
+  session; whoever runs the check waits with `gate.open` and starts it again (`pastBlocks` for
+  journeys, so a session body must reset any state it keeps outside itself; the next session
+  carries the stopped one's cookies and empties the cart it left). Never retry on the
+  spot, run the bot check or add its host. Fixtures: `challenge`/`rateLimit` faults,
+  `challengeFrom(path, ms)` for a check that comes halfway and lifts, `password` for a locked
+  store.
 - Never `route.fulfill` with headers straight from `response.headers()`: over HTTP/2 Chromium
   joins repeated headers with newlines, Chromium refuses such a fulfill and Playwright swallows
   the error, so the request hangs until the page times out. Use `fulfillableHeaders` (session.ts).
   HTTP/1.1 fixtures never show this.
+- Playwright routes only a redirect's first request; Chromium follows the rest itself, and the
+  hop after a `route.fulfill`ed redirect carries none of the headers a `route.continue` would have
+  added. Headers every store request needs (crawler access, P9-09) go on the context
+  (`SessionOptions.storeHeaders` → `extraHTTPHeaders`) and the guard strips them for other hosts.
+  `page.setExtraHTTPHeaders` inside a route handler hangs that page's navigation.
 - Storefront cookies come from `session.storefrontCookies()` (unlocked in the browser on first
   call, D-046). Call it only in modules that open the store.
 - Local Lighthouse (P7-06) runs its own Chromium behind its own per-run egress proxy, with the
@@ -138,10 +150,14 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   POSTs (`isForbiddenUx`), plus contact/newsletter submissions the platform is sure to refuse
   (`isSafeFormSubmission`: empty or “@”-less email). Never widen that to anything a store could
   accept: no real submission, subscription or email may ever leave an audit (PRD §4.5).
-- Real stores throttle repeated audits. On 2026-12-10 Rohido answered 429 midway through all four
-  UX runs (from the cart journeys on, also after an hour's break), while the same journeys passed
-  the day before. Blocked journeys end ERRORED (“Blocked by the store”), never as defects, and the
-  journeys before the block still count. Don't chase it with more runs the same day (P9-08).
+- What stops audits of real stores is Cloudflare's bot check (429 + `cf-mitigated: challenge`, no
+  Retry-After), and what brings it up is changing the cart a few times in a row, not page loads
+  or speed. Any new cart POST in a journey goes through `beforeCartWrite` and belongs in the one
+  cart visit (`cart.ts`), which runs last. To see what happened, trace the requests of one run
+  before guessing.
+- `session.log.blockedRequests` keeps only the latest 200 refusals (one Shopify page refuses ~15
+  analytics calls). To see what a step caused, take `log.refusals` before it and read
+  `refusedSince(log, mark)` after; never keep indices into the array.
 - Locators re-resolve on every call: after an action that navigates, a locator for an element
   marked on the old page (`data-qa-*`) waits the session's 20 s default in `isChecked()`,
   `evaluate()` and friends. Give such follow-up calls a short timeout. A locator whose selector

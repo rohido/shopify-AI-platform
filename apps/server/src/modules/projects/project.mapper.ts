@@ -28,6 +28,8 @@ export const projectSelect = {
   status: true,
   configuration: true,
   storefrontPasswordEncrypted: true,
+  crawlerSignatureEncrypted: true,
+  crawlerSignatureExpiresAt: true,
   verificationStatus: true,
   createdAt: true,
   updatedAt: true,
@@ -74,6 +76,10 @@ export function toProjectDto(row: ProjectRow): ProjectDto {
     updatedAt: row.updatedAt.toISOString(),
     lastRun: lastRun ? toRunSummaryDto(lastRun) : null,
     hasStorefrontPassword: row.storefrontPasswordEncrypted !== null,
+    crawlerAccess:
+      row.crawlerSignatureEncrypted === null
+        ? null
+        : { expiresAt: row.crawlerSignatureExpiresAt?.toISOString() ?? null },
     verificationStatus: row.verificationStatus,
     store: row.integration,
   };

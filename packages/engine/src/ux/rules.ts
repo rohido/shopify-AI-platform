@@ -24,8 +24,10 @@ const evidenceOf = (result: UxResult) => ({
 });
 
 /**
- * One rule per UX test: a FAILED outcome is an issue, an ERRORED run is reported for
- * information (the test couldn't judge), a SKIPPED test is not applicable.
+ * One rule per UX test: a FAILED outcome is an issue, a PASSED one verifies it. A test that
+ * couldn't be judged (ERRORED) says nothing about the store: it neither touches an open issue nor
+ * counts as a passed check; `auditBlocked` and `auditUnfinished` report it. SKIPPED tests are not
+ * applicable.
  */
 function uxTestRule(
   spec: Omit<RuleMeta, 'module' | 'category' | 'scope'> & { testId: string },
@@ -35,27 +37,100 @@ function uxTestRule(
     ...ux,
     ...meta,
     evaluate(input) {
-      const results = input.results.filter(
-        (result) => result.testId === testId && result.status !== 'SKIPPED',
+      const judged = input.results.filter(
+        (result) =>
+          result.testId === testId && (result.status === 'PASSED' || result.status === 'FAILED'),
       );
       const key = (result: UxResult) => `ux:${testId}@${result.viewport}`;
-      const findings: Finding[] = results
-        .filter((result) => result.status === 'FAILED' || result.status === 'ERRORED')
-        .map((result) => ({
-          entityKey: key(result),
-          pageUrl: result.pageUrl,
-          title:
-            result.status === 'ERRORED' ? `Test could not finish — ${result.name}` : meta.title,
-          detail: result.status === 'ERRORED' ? (result.failureReason ?? 'Error') : result.actual,
-          ...(result.status === 'ERRORED'
-            ? { severity: 'INFO' as const, findingType: 'INFO' as const }
-            : {}),
-          evidence: [evidenceOf(result)],
-        }));
-      return { applicable: results.length, findings, checked: results.map(key) };
+      return {
+        applicable: judged.length,
+        checked: judged.map(key),
+        findings: judged
+          .filter((result) => result.status === 'FAILED')
+          .map((result) => ({
+            entityKey: key(result),
+            pageUrl: result.pageUrl,
+            detail: result.actual,
+            evidence: [evidenceOf(result)],
+          })),
+      };
     },
   });
 }
+
+// ---------- tests that couldn't be judged (P9-08) ----------
+
+/** One informational finding for all the tests a cause kept from being judged. */
+function unjudgedRule(
+  meta: Omit<RuleMeta, 'module' | 'category' | 'scope' | 'severity' | 'findingType'>,
+  key: string,
+  applies: (result: UxResult) => boolean,
+): Rule<UxAuditInput> {
+  return defineRule<UxAuditInput>({
+    ...ux,
+    ...meta,
+    severity: 'INFO',
+    findingType: 'INFO',
+    evaluate(input) {
+      const unjudged = input.results.filter(
+        (result) => result.status === 'ERRORED' && applies(result),
+      );
+      const first = unjudged[0];
+      return {
+        applicable: input.results.length,
+        checked: [key],
+        findings: first
+          ? [
+              {
+                entityKey: key,
+                pageUrl: first.pageUrl,
+                detail: `${unjudged.length} of ${input.results.length} tests couldn’t be judged`,
+                evidence: [
+                  {
+                    kind: 'table',
+                    label: 'Tests without a verdict',
+                    columns: ['Test', 'Viewport', 'Reason'],
+                    rows: unjudged.map((result) => [
+                      result.name,
+                      result.viewport,
+                      result.failureReason ?? result.actual,
+                    ]),
+                    total: unjudged.length,
+                  },
+                ],
+              },
+            ]
+          : [],
+      };
+    },
+  });
+}
+
+export const auditBlocked = unjudgedRule(
+  {
+    id: 'ux.audit.blocked',
+    title: 'The store’s bot protection stopped part of the audit',
+    description:
+      'The store answered the audit’s browser with a bot check or a rate limit. The audit stopped asking, waited and tried again, but some shopping journeys stayed without a verdict. Issues found earlier on those journeys stay open; nothing about them is known from this audit.',
+    recommendation:
+      'Authorize the audit: in the Shopify admin open Online Store → Preferences → Crawler access, create a signature for this domain and add it in the project settings. Without it the next audit tries again.',
+  },
+  'ux:audit:blocked',
+  (result) => result.blocked === true,
+);
+
+export const auditUnfinished = unjudgedRule(
+  {
+    id: 'ux.audit.unfinished',
+    title: 'Some shopping journeys could not finish',
+    description:
+      'An unexpected error or a timeout stopped these journeys before they could be judged. Issues found earlier on them stay open.',
+    recommendation:
+      'Run the audit again; if it keeps happening, check that the page loads reliably.',
+  },
+  'ux:audit:unfinished',
+  (result) => result.blocked !== true,
+);
 
 export const consoleErrors = uxTestRule({
   testId: 'page.console_errors',

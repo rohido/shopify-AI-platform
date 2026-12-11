@@ -3,9 +3,6 @@ import { AssetCache, HostGate, launchBrowser } from '@qa/browser';
 import type { Browser } from 'playwright-core';
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 
-/** Requests in flight per store host across all of this worker's browser sessions. */
-const REQUESTS_PER_HOST = 4;
-
 /**
  * One headless Chromium per worker process, started on first use and restarted if it crashed.
  * Pages never share state: every capture or test opens its own context.
@@ -16,7 +13,7 @@ export class BrowserPool implements OnModuleDestroy {
   private browser: Promise<Browser> | null = null;
   /**
    * Shared by the UI and UX jobs of this worker, so their sessions together stay polite to a
-   * store and all back off when it answers 429.
+   * store and all stop when it refuses one of them (D-054).
    */
   readonly gate: HostGate;
   /** One copy of a store's CDN files for all sessions (a shopper's browser cache, in effect). */
@@ -24,7 +21,11 @@ export class BrowserPool implements OnModuleDestroy {
 
   constructor(@Inject(APP_CONFIG) private readonly config: AppConfig) {
     // Page loads on one host are spaced out (BROWSER_PAGE_INTERVAL_MS; tests use 0).
-    this.gate = new HostGate(REQUESTS_PER_HOST, config.browserPageIntervalMs);
+    this.gate = new HostGate({
+      navigationIntervalMs: config.browserPageIntervalMs,
+      writeIntervalMs: config.browserCartIntervalMs,
+      challengeCooldownsMs: config.browserBlockCooldownsMs,
+    });
   }
 
   async get(): Promise<Browser> {

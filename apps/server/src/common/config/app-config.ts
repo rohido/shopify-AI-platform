@@ -40,6 +40,20 @@ const envSchema = z.object({
   BROWSER_EXECUTABLE_PATH: z.string().min(1).optional(),
   /** Gap between browser page loads on one store host; real stores throttle bursts (D-043). */
   BROWSER_PAGE_INTERVAL_MS: z.coerce.number().int().min(0).max(30_000).default(2_000),
+  /**
+   * Gap between changes to a store's cart: what brings up its bot check (D-054). Like the page
+   * interval, it doubles each time the store refuses the audit.
+   */
+  BROWSER_CART_INTERVAL_MS: z.coerce.number().int().min(0).max(60_000).default(10_000),
+  /**
+   * Seconds the browser checks stay away from a store after its first, second… bot check in one
+   * audit (D-054); after the last one they give up on it.
+   */
+  BROWSER_BLOCK_COOLDOWNS_S: z
+    .string()
+    .regex(/^\d+(,\d+)*$/, 'must be seconds, comma-separated')
+    .default('600,900')
+    .transform((value) => value.split(',').map(Number)),
   /** `file` writes emails to MAIL_DIR (development); `ses` sends through Amazon SES. */
   MAIL_DRIVER: z.enum(['file', 'ses']).default('file'),
   MAIL_FROM: z.string().min(3),
@@ -79,6 +93,8 @@ export interface AppConfig {
   shopifyInsecureHttp: boolean;
   browserExecutablePath: string | null;
   browserPageIntervalMs: number;
+  browserCartIntervalMs: number;
+  browserBlockCooldownsMs: readonly number[];
   mail: { driver: 'file' | 'ses'; from: string; dir: string; sesRegion: string | null };
   pagespeedApiKey: string | null;
   localLighthouse: boolean;
@@ -160,6 +176,8 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
     ),
     browserExecutablePath: env.BROWSER_EXECUTABLE_PATH ?? null,
     browserPageIntervalMs: env.BROWSER_PAGE_INTERVAL_MS,
+    browserCartIntervalMs: env.BROWSER_CART_INTERVAL_MS,
+    browserBlockCooldownsMs: env.BROWSER_BLOCK_COOLDOWNS_S.map((seconds) => seconds * 1000),
     mail: {
       driver: env.MAIL_DRIVER,
       from: env.MAIL_FROM,

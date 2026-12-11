@@ -1,7 +1,13 @@
 'use client';
 
 import type { ProjectDto } from '@qa/core';
-import { CheckCircle2Icon, CopyIcon, KeyRoundIcon, ShieldQuestionIcon } from 'lucide-react';
+import {
+  CheckCircle2Icon,
+  CopyIcon,
+  KeyRoundIcon,
+  ShieldCheckIcon,
+  ShieldQuestionIcon,
+} from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
@@ -18,7 +24,7 @@ import {
 } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner';
 import { useCheckVerification, useUpdateProject, useVerification } from '@/lib/api/projects';
-import { formatDateTime } from '@/lib/format';
+import { formatDate, formatDateTime } from '@/lib/format';
 import { errorMessage } from '@/lib/forms';
 
 /** Write-only storefront password for password-protected (dev/staging) Shopify stores. */
@@ -94,6 +100,116 @@ export function StorefrontPasswordCard({
             >
               {update.isPending ? <Spinner data-icon="inline-start" /> : null}
               Save password
+            </Button>
+          </CardFooter>
+        </>
+      ) : null}
+    </Card>
+  );
+}
+
+const NO_SIGNATURE = { signatureInput: '', signature: '' };
+
+/**
+ * Write-only crawler access signature (P9-09): the merchant's own authorization for this audit,
+ * without which Shopify holds its requests to the strictest bot limits.
+ */
+export function CrawlerAccessCard({
+  project,
+  editable,
+}: {
+  project: ProjectDto;
+  editable: boolean;
+}) {
+  const update = useUpdateProject(project.id);
+  const [values, setValues] = useState(NO_SIGNATURE);
+  const [error, setError] = useState<string>();
+  const access = project.crawlerAccess;
+  const expired = access?.expiresAt ? new Date(access.expiresAt) <= new Date() : false;
+  const complete = values.signatureInput.trim() !== '' && values.signature.trim() !== '';
+
+  function save(crawlerSignature: typeof NO_SIGNATURE | null) {
+    setError(undefined);
+    update.mutate(
+      { crawlerSignature },
+      {
+        onSuccess: () => {
+          setValues(NO_SIGNATURE);
+          toast.success(crawlerSignature ? 'Crawler access saved' : 'Crawler access removed');
+        },
+        onError: (failure) => setError(errorMessage(failure)),
+      },
+    );
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2">
+          <ShieldCheckIcon className="size-4" />
+          Crawler access
+          {access ? (
+            <Badge variant={expired ? 'destructive' : 'secondary'}>
+              {expired
+                ? 'Expired'
+                : access.expiresAt
+                  ? `Until ${formatDate(access.expiresAt)}`
+                  : 'Set'}
+            </Badge>
+          ) : null}
+        </CardTitle>
+        <CardDescription>
+          Shopify holds bots that don’t identify themselves to its strictest limits, which can stop
+          an audit midway. Let this one through: in the Shopify admin, open Online Store →
+          Preferences → Crawler access, create a signature for {project.normalizedDomain} and paste
+          its values here. Stored encrypted, never shown again and sent to your store only.
+        </CardDescription>
+      </CardHeader>
+      {editable ? (
+        <>
+          <CardContent>
+            <form
+              id={`crawler-access-${project.id}`}
+              className="space-y-4"
+              onSubmit={(event) => {
+                event.preventDefault();
+                if (complete) {
+                  save(values);
+                }
+              }}
+            >
+              <TextField
+                label="Signature-Input"
+                placeholder='sig1=("@authority" …);expires=…'
+                autoComplete="off"
+                spellCheck={false}
+                value={values.signatureInput}
+                onChange={(event) => setValues({ ...values, signatureInput: event.target.value })}
+              />
+              <TextField
+                label="Signature"
+                placeholder="sig1=:…:"
+                autoComplete="off"
+                spellCheck={false}
+                value={values.signature}
+                error={error}
+                onChange={(event) => setValues({ ...values, signature: event.target.value })}
+              />
+            </form>
+          </CardContent>
+          <CardFooter className="justify-end gap-2 pt-4">
+            {access ? (
+              <Button variant="outline" disabled={update.isPending} onClick={() => save(null)}>
+                Remove
+              </Button>
+            ) : null}
+            <Button
+              type="submit"
+              form={`crawler-access-${project.id}`}
+              disabled={update.isPending || !complete}
+            >
+              {update.isPending ? <Spinner data-icon="inline-start" /> : null}
+              {access ? 'Replace signature' : 'Save signature'}
             </Button>
           </CardFooter>
         </>

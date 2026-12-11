@@ -420,27 +420,33 @@ async function applyChoice(
 const viaAddress = (what: string) =>
   ` (through the page address: the ${what} control didn’t respond to a click)`;
 
+/** Product data read in this session: the steps look at much the same products. */
+type KnownProducts = Map<string, ProductFacts | null>;
+
 /** Product facts for the cards (in parallel, at most `MAX_CHECKED_PRODUCTS`). */
 async function productFacts(
   page: Page,
   handles: readonly string[],
-): Promise<Map<string, ProductFacts | null>> {
-  const raw: unknown[] = await page.evaluate(
-    ({ list, timeoutMs }) =>
-      Promise.all(
-        list.map((handle) =>
-          fetch(`/products/${handle}.js`, { signal: AbortSignal.timeout(timeoutMs) })
-            .then((response) => (response.ok ? response.json() : null))
-            .catch(() => null),
+  known: KnownProducts,
+): Promise<KnownProducts> {
+  const missing = handles.slice(0, MAX_CHECKED_PRODUCTS).filter((handle) => !known.has(handle));
+  if (missing.length > 0) {
+    const raw: unknown[] = await page.evaluate(
+      ({ list, timeoutMs }) =>
+        Promise.all(
+          list.map((handle) =>
+            fetch(`/products/${handle}.js`, { signal: AbortSignal.timeout(timeoutMs) })
+              .then((response) => (response.ok ? response.json() : null))
+              .catch(() => null),
+          ),
         ),
-      ),
-    { list: handles.slice(0, MAX_CHECKED_PRODUCTS), timeoutMs: PAGE_FETCH_MS },
-  );
-  return new Map(
-    handles
-      .slice(0, MAX_CHECKED_PRODUCTS)
-      .map((handle, index) => [handle, parseProductFacts(raw[index])]),
-  );
+      { list: missing, timeoutMs: PAGE_FETCH_MS },
+    );
+    for (const [index, handle] of missing.entries()) {
+      known.set(handle, parseProductFacts(raw[index]));
+    }
+  }
+  return known;
 }
 
 /** The filter step: apply one filter, then check every product shown against the product data. */
@@ -449,6 +455,7 @@ async function filterStep(
   page: Page,
   total: number,
   before: readonly CollectionCard[],
+  known: KnownProducts,
 ): Promise<Outcome> {
   const choice = chooseFilter(await filterChoices(page), total);
   if (!choice) {
@@ -475,10 +482,7 @@ async function filterStep(
     handlesOf(before),
   );
   const { cards } = await readCards(page);
-  const facts = await productFacts(
-    page,
-    cards.map((card) => card.handle),
-  );
+  const facts = await productFacts(page, handlesOf(cards), known);
   const wrong = cards.flatMap((card) => {
     const product = facts.get(card.handle);
     return product && matchesFilter(product, choice.name, choice.value) === false
@@ -513,7 +517,12 @@ async function filterStep(
 }
 
 /** The sort step: choose “Price, low to high” like a shopper, then check the order. */
-async function sortStep(ctx: Ctx, page: Page, before: readonly CollectionCard[]): Promise<Outcome> {
+async function sortStep(
+  ctx: Ctx,
+  page: Page,
+  before: readonly CollectionCard[],
+  known: KnownProducts,
+): Promise<Outcome> {
   const control = await page.evaluate(
     ({ mark, value }) => {
       const select = [
@@ -564,7 +573,7 @@ async function sortStep(ctx: Ctx, page: Page, before: readonly CollectionCard[])
   // another variant's price.
   const { cards } = await readCards(page);
   const shown = cards.slice(0, MAX_CHECKED_PRODUCTS);
-  const facts = await productFacts(page, handlesOf(shown));
+  const facts = await productFacts(page, handlesOf(shown), known);
   const outcome = judgePriceOrder(shown, await currencyOf(page), facts);
   return {
     ...outcome,
@@ -739,10 +748,11 @@ export function collectionJourneys(ctx: Ctx): Promise<UxTestResult[]> {
       await open(ctx, page, url);
     }
     const { cards: first } = await readCards(page);
+    const known: KnownProducts = new Map();
     await record('collection.pagination', await paginationStep(ctx, page, first, largest));
     await open(ctx, page, url);
-    await record('collection.sort', await sortStep(ctx, page, first));
+    await record('collection.sort', await sortStep(ctx, page, first, known));
     await open(ctx, page, url);
-    await record('collection.filter', await filterStep(ctx, page, largest, first));
+    await record('collection.filter', await filterStep(ctx, page, largest, first, known));
   });
 }
