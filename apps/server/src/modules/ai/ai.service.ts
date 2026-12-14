@@ -34,7 +34,12 @@ export class AiService implements OnModuleDestroy {
 
   /** One structured answer for `task`, from the task's model. */
   async complete<T>(task: AiTask, request: AiTaskRequest<T>): Promise<AiResult<T>> {
-    return this.clientOrThrow().complete({ ...request, model: this.modelFor(task) });
+    return this.completeOn(this.modelFor(task), request);
+  }
+
+  /** One structured answer from a named model: the model eval compares them (P12-05). */
+  async completeOn<T>(model: string, request: AiTaskRequest<T>): Promise<AiResult<T>> {
+    return this.clientOrThrow().complete({ ...request, model });
   }
 
   /** Input tokens the request is estimated at, before deciding to send it (budgets, P12-02). */

@@ -1388,3 +1388,30 @@ trouble: callers get an answer, or a skip or failure reason, and the audit goes 
 - **Usage.** `GET /organizations/:id/ai/usage` (members) shows the month's spend, budget, requests,
   cache hits, failures, tokens and spend per task; `PUT …/ai/budget` (admins, audit-logged) sets or
   clears the workspace's budget. Settings shows both.
+
+### D-064 · Content-quality eval: a labelled set, item-level scoring and a first quality bar (Phase 12) · 2026-12-14
+
+Which model runs content quality is decided by measurement, not by price alone (P12-05, D-026).
+
+- **The task** lives in the engine (`contentQualityRequest`): fixed instructions first, the subject
+  second, temperature 0, six issue types (grammar, thin, incomplete, placeholder, unit mix-up,
+  contradiction). The eval sends exactly what audits will send.
+- **Evidence or nothing.** `verifiedContentIssues` keeps a quoted issue only when its words are in
+  the title or text as whole words (case, spacing and curly quotes ignored), drops INCOMPLETE on
+  articles and repeats. The eval scores what survives this check, as audits will.
+- **The labelled set** (`content-set.ts`): 20 product descriptions and 5 articles written clean,
+  each copied with one injected defect: 100 products and 20 articles, a fifth clean. Defects are
+  rotated so every type appears 8+ times; misspellings are never substrings of the right word, and
+  one clean text carries a matching dual-unit measurement (250 g / 8.8 oz) as a trap. A thin text
+  may also be called incomplete and the reverse, without counting as a false alarm.
+- **Scoring** is per item and issue type: an expected type reported is a hit, one not reported a
+  miss, a reported type neither expected nor acceptable a false alarm; a failed request misses its
+  expected issues.
+- **The first bar:** precision ≥ 80 %, recall ≥ 60 %, at most 20 % of clean texts flagged, at most
+  5 % failed requests. An advisory check that cries wolf gets ignored, so precision weighs more than
+  recall. The default model stays `qwen3.7-flash` unless it misses the bar; revisit the bar with the
+  first live results.
+- **Cost** comes from the provider's usage at `AI_PRICES`, with the cost of an audit projected for
+  500 products and 50 articles (D-026's typical store; `--products`, `--articles`).
+- **Running it** (`pnpm --filter @qa/server ai:eval`) needs the Model Studio key; until then it is
+  tested against the mock (a perfect and a careless model).

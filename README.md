@@ -157,6 +157,17 @@ workspace's own on the **Settings** page, which shows this month's usage), uncha
 answered from a cache, and email addresses, phone numbers and credentials are masked before anything
 is sent. Tests never reach a real provider: they use the mock in `@qa/ai/testing`.
 
+To compare models on content quality (P12-05), run the eval against the configured provider; it
+sends about 120 small requests per model (a fraction of a cent on `qwen3.7-flash`):
+
+```bash
+pnpm --filter @qa/server build
+pnpm --filter @qa/server ai:eval -- --models qwen3.7-flash,qwen3.8-flash --out ai-eval.json
+```
+
+It prints precision, recall, false alarms on clean texts and the projected cost of an audit for each
+model, against the quality bar in DECISIONS D-064.
+
 ## Email
 
 The API and worker send email through `MAIL_DRIVER`: `file` (default) writes every message to

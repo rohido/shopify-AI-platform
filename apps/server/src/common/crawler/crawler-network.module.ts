@@ -13,15 +13,19 @@ export type CrawlerNetworkOptions = Pick<
   'allowPrivateNetworks' | 'connectOverrides' | 'lookup'
 >;
 
+/** Dev host overrides when configured; production uses the defaults. */
+export function crawlerNetworkOptions(config: AppConfig): CrawlerNetworkOptions {
+  return Object.keys(config.crawlerHostOverrides).length > 0
+    ? { connectOverrides: config.crawlerHostOverrides }
+    : {};
+}
+
 @Module({
   providers: [
     {
       provide: CRAWLER_NETWORK_OPTIONS,
       inject: [APP_CONFIG],
-      useFactory: (config: AppConfig): CrawlerNetworkOptions =>
-        Object.keys(config.crawlerHostOverrides).length > 0
-          ? { connectOverrides: config.crawlerHostOverrides }
-          : {},
+      useFactory: crawlerNetworkOptions,
     },
   ],
   exports: [CRAWLER_NETWORK_OPTIONS],
