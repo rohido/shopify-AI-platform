@@ -1,4 +1,5 @@
 import type { SecurityFacts, SecurityScanLevel, SeoFacts } from '@qa/core';
+import { rateLimitObservation } from './rate-limits.js';
 import {
   documents,
   documentUrl,
@@ -12,6 +13,9 @@ import {
   type ThirdPartyDomain,
   thirdPartyDomains,
 } from './rules/security/content-rules.js';
+import { corsResponses } from './rules/security/cors-rules.js';
+import { framingProblem } from './rules/security/frame-protection.js';
+import { ownLoginPages } from './rules/security/login-rules.js';
 import { pageTexts } from './rules/seo/content-rules.js';
 import type { RuleRunResult } from './runner.js';
 import { suspicionOf } from './third-parties.js';
@@ -209,6 +213,40 @@ export function securityFacts(
       sameSite,
     })),
     thirdParties: thirdPartyDomains(input).map((domain) => thirdPartyFact(domain, input)),
+    login: loginFact(input),
+    cors: corsFact(input),
+    rateLimits: rateLimitObservation(input),
+  };
+}
+
+/** The login pages read at the STANDARD level (P11-05); null when none were read. */
+function loginFact(input: CrawlAuditInput): SecurityFacts['login'] {
+  const scan = input.login;
+  if (!scan) {
+    return null;
+  }
+  return {
+    candidates: scan.candidates.length,
+    pages: ownLoginPages(input).map((page) => ({
+      url: page.finalUrl,
+      framable: framingProblem(page.headers) !== null,
+    })),
+    offSite: [...new Set(scan.pages.flatMap((page) => (page.offSite ? [page.offSite] : [])))],
+  };
+}
+
+const MAX_CORS_ORIGINS = 10;
+
+/** Which origins the site's own responses let read them (P11-05). */
+function corsFact(input: CrawlAuditInput): NonNullable<SecurityFacts['cors']> {
+  const responses = corsResponses(input);
+  return {
+    responses: responses.length,
+    origins: [...new Set(responses.map((response) => response.allowOrigin.trim()))].slice(
+      0,
+      MAX_CORS_ORIGINS,
+    ),
+    credentials: responses.some((response) => response.credentials),
   };
 }
 

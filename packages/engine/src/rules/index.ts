@@ -17,6 +17,8 @@ import * as uxRules from '../ux/rules.js';
 import type { UxAuditInput } from '../ux/types.js';
 import { optionEditorsOf } from './option-editors.js';
 import * as securityContent from './security/content-rules.js';
+import * as securityCors from './security/cors-rules.js';
+import * as securityLogin from './security/login-rules.js';
 import * as securityThirdParty from './security/third-party-rules.js';
 import * as securityTransport from './security/transport-rules.js';
 import * as seoContent from './seo/content-rules.js';
@@ -44,6 +46,8 @@ export const SECURITY_RULES: readonly Rule<CrawlAuditInput>[] = [
   ...rulesIn<CrawlAuditInput>(securityTransport),
   ...rulesIn<CrawlAuditInput>(securityContent),
   ...rulesIn<CrawlAuditInput>(securityThirdParty),
+  ...rulesIn<CrawlAuditInput>(securityLogin),
+  ...rulesIn<CrawlAuditInput>(securityCors),
 ];
 
 /** Content & Store Data rule packs, one per sub-module job (MODULE_JOBS.CONTENT). */

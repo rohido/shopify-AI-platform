@@ -11,6 +11,7 @@ import type {
 } from '@qa/core';
 import type { z } from 'zod';
 import type { FileScan } from './exposed-files.js';
+import type { LoginScan } from './login-pages.js';
 
 /** Static description of a check; copied onto every issue it raises. */
 export interface RuleMeta {
@@ -261,6 +262,8 @@ export interface CrawlAuditInput {
   scripts?: ScriptScan | null;
   /** Sensitive-file probes at the STANDARD level on self-hosted sites; null/absent otherwise. */
   files?: FileScan | null;
+  /** Login pages read at the STANDARD level on self-hosted sites (P11-05); null/absent otherwise. */
+  login?: LoginScan | null;
   /** Third-party context the security job adds (P11-04, D-060); null/absent elsewhere. */
   thirdParty?: {
     /** When earlier audits first saw each domain (ISO); null on the first audit, the baseline. */

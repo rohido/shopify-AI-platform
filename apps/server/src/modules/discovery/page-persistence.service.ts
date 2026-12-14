@@ -2,6 +2,7 @@ import { gzipSync } from 'node:zlib';
 import { Inject, Injectable } from '@nestjs/common';
 import type { PageSnapshotMetadata } from '@qa/core';
 import type { CrawledPage, PageExtract } from '@qa/crawler';
+import { CORS_HEADERS, RATE_LIMIT_HEADERS } from '@qa/engine';
 import { toJsonObject } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
@@ -9,6 +10,8 @@ import type { AssetType, Prisma } from '../../generated/prisma/client.js';
 
 /** Response headers worth keeping as evidence (SEO + security modules read them). */
 const EVIDENCE_HEADERS = [
+  ...CORS_HEADERS,
+  ...RATE_LIMIT_HEADERS,
   'cache-control',
   'content-security-policy',
   'content-type',

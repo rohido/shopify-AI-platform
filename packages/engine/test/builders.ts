@@ -1,5 +1,5 @@
 import type { PageSnapshotMetadata } from '@qa/core';
-import type { AuditPage, CrawlAuditInput, Rule } from '../src/index.js';
+import type { AuditPage, CrawlAuditInput, LoginPage, LoginScan, Rule } from '../src/index.js';
 import { runRules } from '../src/index.js';
 
 export const ORIGIN = 'https://demo-store.com';
@@ -135,4 +135,25 @@ export function run(
       confidence: item.confidence,
     })),
   };
+}
+
+/** A login page the STANDARD level read, framed by nobody unless a test says otherwise. */
+export function loginPage(path: string, overrides: Partial<LoginPage> = {}): LoginPage {
+  const url = `${ORIGIN}${path}`;
+  return {
+    url,
+    finalUrl: url,
+    status: 200,
+    headers: { 'content-security-policy': "frame-ancestors 'none'" },
+    passwordField: true,
+    offSite: null,
+    ...overrides,
+  };
+}
+
+export function loginScan(
+  pages: LoginPage[],
+  candidates: string[] = pages.map((login) => login.url),
+): LoginScan {
+  return { candidates, pages, unreachable: [] };
 }

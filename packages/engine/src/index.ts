@@ -6,8 +6,10 @@ export * from './content/types.js';
 export * from './exposed-files.js';
 export * from './facts.js';
 export * from './history/seo-changes.js';
+export * from './login-pages.js';
 export * from './performance/sampling.js';
 export * from './performance/types.js';
+export * from './rate-limits.js';
 export * from './rules/helpers.js';
 export * from './rules/index.js';
 export {

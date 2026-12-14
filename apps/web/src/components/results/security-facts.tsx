@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/table';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { CATEGORY_LABELS, SCAN_LEVEL_INFO } from '@/lib/security';
+import { SecurityAccessCard } from './security-access-card';
 
 function Flag({ ok, label }: { ok: boolean; label: string }) {
   return ok ? (
@@ -41,7 +42,10 @@ function HeaderStateCell({ state, name }: { state: HeaderState; name: string }) 
   }
 }
 
-/** Security dashboard: transport, header matrix, cookie flags and third-party inventory. */
+/**
+ * Security dashboard: transport, header matrix, cookie flags, login/CORS/rate limits and the
+ * third-party inventory.
+ */
 export function SecurityFactsView({ facts }: { facts: SecurityFacts }) {
   const { https, httpRedirect } = facts;
   const level = SCAN_LEVEL_INFO[facts.scanLevel];
@@ -223,6 +227,8 @@ export function SecurityFactsView({ facts }: { facts: SecurityFacts }) {
             )}
           </CardContent>
         </Card>
+        {/* Audits before P11-05 have none of these facts. */}
+        {facts.cors ? <SecurityAccessCard facts={facts} /> : null}
         {/* Five columns: the inventory gets the full width. */}
         <Card size="sm" className="md:col-span-2">
           <CardHeader>

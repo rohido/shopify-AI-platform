@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { CrawlAuditInput, Finding } from '../../types.js';
 import { defineRule } from '../../types.js';
 import { documentUrl, isHttps, primaryPage } from '../helpers.js';
+import { framingProblem } from './frame-protection.js';
 
 const security = { module: 'SECURITY', category: 'SECURITY' } as const;
 const DAY_MS = 86_400_000;
@@ -11,7 +12,8 @@ const DAY_MS = 86_400_000;
 export const PLATFORM_MANAGED_NOTE =
   'Managed by Shopify on hosted storefronts — no action needed from the merchant.';
 
-const platformInfo = (title: string): Partial<Finding> => ({
+/** How a gap the hosting platform controls is reported: as information, not a defect. */
+export const platformInfo = (title: string): Partial<Finding> => ({
   severity: 'INFO',
   findingType: 'INFO',
   title: `${title} (platform-managed)`,
@@ -337,11 +339,5 @@ export const frameProtectionHeader = headerRule({
   severity: 'LOW',
   findingType: 'RECOMMENDATION',
   headers: ['x-frame-options', 'content-security-policy'],
-  problem: (headers) => {
-    const frameOptions = headers['x-frame-options']?.trim().toUpperCase();
-    const frameAncestors = /frame-ancestors/i.test(headers['content-security-policy'] ?? '');
-    return frameOptions === 'DENY' || frameOptions === 'SAMEORIGIN' || frameAncestors
-      ? null
-      : 'Neither X-Frame-Options nor CSP frame-ancestors is set';
-  },
+  problem: framingProblem,
 });

@@ -2,12 +2,10 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import {
-  ACTIVE_SCAN_CONSENT,
   type AuditConfiguration,
   type AuditModule,
   auditConfigurationSchema,
   createTestRunSchema,
-  SECURITY_SCAN_LEVELS,
   type SecurityScanLevel,
 } from '@qa/core';
 import { PlayIcon } from 'lucide-react';
@@ -34,14 +32,13 @@ import { Spinner } from '@/components/ui/spinner';
 import { useStartTestRun } from '@/lib/api/test-runs';
 import { applyServerErrors } from '@/lib/forms';
 import { MODULE_INFO, MODULE_ORDER } from '@/lib/modules';
-import { SCAN_LEVEL_INFO } from '@/lib/security';
+import { OFFERED_SCAN_LEVELS, SCAN_LEVEL_INFO } from '@/lib/security';
 
 const formSchema = z.object({
   modules: createTestRunSchema.shape.modules,
   maxPages: auditConfigurationSchema.shape.maxPages,
   maxDepth: auditConfigurationSchema.shape.maxDepth,
-  securityScanLevel: z.enum(SECURITY_SCAN_LEVELS),
-  activeScanConsent: z.boolean(),
+  securityScanLevel: z.enum(OFFERED_SCAN_LEVELS),
 });
 type FormInput = z.input<typeof formSchema>;
 type FormOutput = z.output<typeof formSchema>;
@@ -50,26 +47,17 @@ export function StartAuditDialog({
   projectId,
   defaults,
   verified,
-  canAuthorize,
   disabled,
 }: {
   projectId: string;
   defaults: AuditConfiguration;
   /** The domain is verified: deeper security scan levels are open (D-057). */
   verified: boolean;
-  /** The member may authorize active security tests (workspace admin or owner). */
-  canAuthorize: boolean;
   disabled?: boolean;
 }) {
   /** Why a scan level can't be chosen here, or null when it can. */
   const unavailable = (level: SecurityScanLevel): string | null =>
-    level === 'PASSIVE'
-      ? null
-      : !verified
-        ? 'Verify the domain in Settings first'
-        : level === 'AUTHORIZED_ACTIVE' && !canAuthorize
-          ? 'Only workspace admins can authorize active tests'
-          : null;
+    level === 'PASSIVE' || verified ? null : 'Verify the domain in Settings first';
   const [open, setOpen] = useState(false);
   const router = useRouter();
   const start = useStartTestRun(projectId);
@@ -80,18 +68,15 @@ export function StartAuditDialog({
       maxPages: defaults.maxPages,
       maxDepth: defaults.maxDepth,
       // A default the domain no longer allows starts at passive (the server would lower it too).
-      securityScanLevel: unavailable(defaults.securityScanLevel)
-        ? 'PASSIVE'
-        : defaults.securityScanLevel,
-      activeScanConsent: false,
+      securityScanLevel:
+        defaults.securityScanLevel === 'STANDARD' && !unavailable('STANDARD')
+          ? 'STANDARD'
+          : 'PASSIVE',
     },
   });
   const { errors, isSubmitting } = form.formState;
   const modules = form.watch('modules');
-  const level = form.watch('securityScanLevel');
-  const consent = form.watch('activeScanConsent');
   const security = modules.includes('SECURITY');
-  const needsConsent = security && level === 'AUTHORIZED_ACTIVE';
 
   const onSubmit = form.handleSubmit(async (values) => {
     const auditsSecurity = values.modules.includes('SECURITY');
@@ -103,10 +88,8 @@ export function StartAuditDialog({
           maxDepth: values.maxDepth,
           ...(auditsSecurity ? { securityScanLevel: values.securityScanLevel } : {}),
         },
-        activeScanConsent:
-          auditsSecurity &&
-          values.securityScanLevel === 'AUTHORIZED_ACTIVE' &&
-          values.activeScanConsent,
+        // No level offered here needs an admin's consent (D-061).
+        activeScanConsent: false,
       });
       toast.success('Audit started');
       setOpen(false);
@@ -204,7 +187,7 @@ export function StartAuditDialog({
                   <FieldSet>
                     <FieldLegend variant="label">Security scan level</FieldLegend>
                     <div className="grid gap-2">
-                      {SECURITY_SCAN_LEVELS.map((option) => {
+                      {OFFERED_SCAN_LEVELS.map((option) => {
                         const info = SCAN_LEVEL_INFO[option];
                         const reason = unavailable(option);
                         return (
@@ -240,25 +223,6 @@ export function StartAuditDialog({
                 )}
               />
             ) : null}
-            {needsConsent ? (
-              <Controller
-                control={form.control}
-                name="activeScanConsent"
-                render={({ field }) => (
-                  <label className="flex cursor-pointer items-start gap-3 rounded-lg border border-amber-500/50 bg-amber-500/5 p-3 text-sm">
-                    <Checkbox
-                      className="mt-0.5"
-                      checked={field.value}
-                      onCheckedChange={(next) => field.onChange(next === true)}
-                    />
-                    <span>
-                      {ACTIVE_SCAN_CONSENT} The confirmation is recorded with your name in the audit
-                      log.
-                    </span>
-                  </label>
-                )}
-              />
-            ) : null}
             {errors.root?.message ? (
               <p className="text-sm text-destructive" role="alert">
                 {errors.root.message}
@@ -269,7 +233,7 @@ export function StartAuditDialog({
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={isSubmitting || (needsConsent && !consent)}>
+            <Button type="submit" disabled={isSubmitting}>
               {isSubmitting ? <Spinner data-icon="inline-start" /> : null}
               Start audit
             </Button>

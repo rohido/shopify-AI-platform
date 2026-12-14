@@ -13,6 +13,7 @@ import { DomainBlocklistService } from './domain-blocklist.service.js';
 import { FileProbeService } from './file-probe.service.js';
 import { ImageProbeService, MEDIA_CDN, SHOPIFY_MEDIA_CDN } from './image-probe.service.js';
 import { IssueRecorder } from './issue-recorder.service.js';
+import { LoginProbeService } from './login-probe.service.js';
 import { PlatformDomainProbe } from './platform-domain.probe.js';
 import { RuleAuditService } from './rule-audit.service.js';
 import { ScriptScannerService } from './script-scanner.service.js';
@@ -41,6 +42,7 @@ import { TransportProbeService } from './transport-probe.service.js';
     SecretScannerService,
     ScriptScannerService,
     FileProbeService,
+    LoginProbeService,
     ThirdPartyInventoryService,
     DomainBlocklistService,
     ThirdPartySizeService,

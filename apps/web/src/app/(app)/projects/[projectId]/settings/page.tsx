@@ -56,11 +56,9 @@ import { Spinner } from '@/components/ui/spinner';
 import { useDeleteProject, useProject, useUpdateProject } from '@/lib/api/projects';
 import { applyServerErrors, errorMessage } from '@/lib/forms';
 import { useActiveOrg } from '@/lib/org-context';
-import { SCAN_LEVEL_INFO } from '@/lib/security';
+import { OFFERED_SCAN_LEVELS, SCAN_LEVEL_INFO } from '@/lib/security';
 
-/** Active tests are authorized one audit at a time, never as a default (D-057). */
-const DEFAULT_SCAN_LEVELS = ['PASSIVE', 'STANDARD'] as const;
-const SCAN_LEVEL_ITEMS = DEFAULT_SCAN_LEVELS.map((value) => ({
+const SCAN_LEVEL_ITEMS = OFFERED_SCAN_LEVELS.map((value) => ({
   value,
   label: SCAN_LEVEL_INFO[value].label,
 }));
@@ -72,7 +70,7 @@ const settingsSchema = z.object({
   maxPages: auditConfigurationSchema.shape.maxPages,
   maxDepth: auditConfigurationSchema.shape.maxDepth,
   includeExternalLinks: z.boolean(),
-  securityScanLevel: z.enum(DEFAULT_SCAN_LEVELS),
+  securityScanLevel: z.enum(OFFERED_SCAN_LEVELS),
 });
 type SettingsInput = z.input<typeof settingsSchema>;
 type SettingsOutput = z.output<typeof settingsSchema>;
@@ -226,10 +224,10 @@ function SettingsForm({ project, editable }: { project: ProjectDto; editable: bo
                       </SelectContent>
                     </Select>
                     <FieldDescription>
-                      {SCAN_LEVEL_INFO[field.value].description}{' '}
+                      {SCAN_LEVEL_INFO[field.value].description}
                       {field.value === 'STANDARD' && project.verificationStatus !== 'VERIFIED'
-                        ? 'Until the domain is verified, audits run passive checks only.'
-                        : 'Active tests are authorized when starting an audit.'}
+                        ? ' Until the domain is verified, audits run passive checks only.'
+                        : null}
                     </FieldDescription>
                   </Field>
                 )}
@@ -354,6 +352,6 @@ export default function ProjectSettingsPage() {
 }
 
 /** The project's default scan level as the form shows it (never active, D-057). */
-function defaultScanLevel(project: ProjectDto): (typeof DEFAULT_SCAN_LEVELS)[number] {
+function defaultScanLevel(project: ProjectDto): (typeof OFFERED_SCAN_LEVELS)[number] {
   return project.configuration.securityScanLevel === 'STANDARD' ? 'STANDARD' : 'PASSIVE';
 }

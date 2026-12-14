@@ -1287,3 +1287,34 @@ load, so it runs at every scan level (D-057).
 - **Weight:** the number of third-party script domains and the size of their scripts (the
   `Content-Length` of a HEAD request — files every visitor downloads anyway, capped by
   `SECURITY_THIRD_PARTY_SIZE_LIMIT`) against per-project rule options (defaults: 20 domains, 1 MB).
+
+### D-061 · Login pages, CORS and rate limits from the site's own responses; no test inputs (Phase 11) · 2026-12-14
+
+P11-05 was planned as active probes. Aditya chose (2026-12-14) to build it without them: no
+security check sends test inputs to a site — no form submissions, crafted parameters or Origin headers — at any
+scan level. What it does instead:
+
+- **Login pages** (STANDARD, self-hosted sites): likely login addresses come from the crawl (login
+  paths and "Log in"/"Sign in" links). The first `SECURITY_LOGIN_PAGE_LIMIT` (default 3) are opened
+  like a visitor would: a plain GET without the query, one at a time, redirects followed only on
+  the site's own hosts (a hand-off to another host is recorded, never followed), and the first
+  429 ends the round. A page counts when it shows a password field. `sec.login.frame_protection`
+  (MEDIUM warning) flags one other sites may frame. Platform-hosted storefronts aren't probed: the
+  platform serves their logins.
+- **Frame protection** is judged by one function for that rule and the site-wide
+  `sec.headers.frame_protection`: a CSP `frame-ancestors` directive wins over X-Frame-Options (as
+  in browsers), one that lets any site in (`*`, scheme-only sources) doesn't protect, and
+  X-Frame-Options must be DENY or SAMEORIGIN (browsers ignore ALLOW-FROM).
+- **CORS** (every level): the crawl keeps `Access-Control-Allow-Origin`/`-Credentials`. Without an
+  Origin of the audit's own only a fixed policy shows, and `sec.headers.cors` judges it: the "null"
+  origin (HIGH defect with credentials, MEDIUM warning without), a plain-HTTP origin (HIGH warning
+  with credentials, LOW without), a development address (MEDIUM/LOW warning), headers browsers
+  refuse (several origins, `*` with credentials: LOW recommendation). Information only on hosted
+  storefronts, whose headers the platform sets.
+- **Rate limiting** (every level) is an observation in the security facts: 429 answers and
+  announced limits (`RateLimit`, `RateLimit-Policy`, `X-RateLimit-*`, `Retry-After`) in the
+  audit's own responses. Nothing is sent to find out, so seeing none is never a finding.
+- **The AUTHORIZED_ACTIVE level** (D-057) now adds nothing over STANDARD. The start-audit dialog
+  offers Passive and Standard only; the level, its consent and its audit-log entry stay in the API
+  and data model, and older audits keep showing it. Removing it, or ever adding active tests, is
+  Aditya's call.

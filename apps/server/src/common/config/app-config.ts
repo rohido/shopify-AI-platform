@@ -87,6 +87,8 @@ const envSchema = z.object({
   SECURITY_DOMAIN_BLOCKLIST_MAX_MB: z.coerce.number().int().min(1).max(200).default(20),
   /** How many third-party scripts' sizes are asked for per audit (HEAD requests). */
   SECURITY_THIRD_PARTY_SIZE_LIMIT: z.coerce.number().int().min(0).max(1000).default(60),
+  /** At the STANDARD scan level: how many likely login pages are read per audit (P11-05). */
+  SECURITY_LOGIN_PAGE_LIMIT: z.coerce.number().int().min(0).max(20).default(3),
 });
 
 export interface AppConfig {
@@ -119,6 +121,7 @@ export interface AppConfig {
   figma: { apiUrl: string; maxBodyBytes: number; maxSelectedFrames: number };
   securityScripts: { limit: number; maxBytes: number };
   securityThirdParty: { blocklistUrl: string | null; blocklistMaxBytes: number; sizeLimit: number };
+  securityLogin: { pageLimit: number };
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -221,6 +224,7 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       blocklistMaxBytes: env.SECURITY_DOMAIN_BLOCKLIST_MAX_MB * 1024 * 1024,
       sizeLimit: env.SECURITY_THIRD_PARTY_SIZE_LIMIT,
     },
+    securityLogin: { pageLimit: env.SECURITY_LOGIN_PAGE_LIMIT },
   };
 }
 

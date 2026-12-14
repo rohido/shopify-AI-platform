@@ -112,6 +112,40 @@ export const securityFactsSchema = z.object({
     .default(null),
   /** Sensitive-file probes (P11-03): STANDARD level on self-hosted sites; null otherwise. */
   files: z.object({ probed: z.number(), exposed: z.number() }).nullable().default(null),
+  /**
+   * Login pages read at the STANDARD level on self-hosted sites (P11-05, D-061); null when not
+   * read (lower level, platform-hosted storefront, audits before P11-05).
+   */
+  login: z
+    .object({
+      /** Likely login addresses the crawled pages link to. */
+      candidates: z.number(),
+      /** Login forms the site serves itself, and whether other sites can frame them. */
+      pages: z.array(z.object({ url: z.string(), framable: z.boolean() })),
+      /** Hosts the site hands its login to (an identity provider, the platform). */
+      offSite: z.array(z.string()),
+    })
+    .nullable()
+    .default(null),
+  /** CORS headers on the site's own responses (P11-05); null on audits before it. */
+  cors: z
+    .object({
+      /** Responses that carried Access-Control-Allow-Origin. */
+      responses: z.number(),
+      origins: z.array(z.string()),
+      credentials: z.boolean(),
+    })
+    .nullable()
+    .default(null),
+  /** Rate limiting seen in this audit's responses (P11-05); null on audits before it. */
+  rateLimits: z
+    .object({
+      /** Responses that were 429 Too Many Requests. */
+      refused: z.number(),
+      announced: z.array(z.object({ name: z.string(), value: z.string(), url: z.string() })),
+    })
+    .nullable()
+    .default(null),
   /** Response headers/cookies are set by the hosting platform (e.g. Shopify), not the merchant. */
   platformManaged: z.boolean(),
   checkedUrl: z.string().nullable(),

@@ -4,6 +4,7 @@ import type { StoreHeaders } from '@qa/crawler';
 import {
   documents,
   firstPartyScripts,
+  loginPageCandidates,
   SECURITY_RULES,
   securityFacts,
   thirdPartyDomains,
@@ -18,6 +19,7 @@ import { ModuleJobRunner } from '../orchestrator/module-job.runner.js';
 import { CrawlInputLoader } from './crawl-input.loader.js';
 import { DomainBlocklistService } from './domain-blocklist.service.js';
 import { FileProbeService } from './file-probe.service.js';
+import { LoginProbeService } from './login-probe.service.js';
 import { RuleAuditService } from './rule-audit.service.js';
 import { ScriptScannerService } from './script-scanner.service.js';
 import { SecretScannerService } from './secret-scanner.service.js';
@@ -42,6 +44,7 @@ export class SecurityAuditHandler implements QueueHandler {
     private readonly scanner: SecretScannerService,
     private readonly scripts: ScriptScannerService,
     private readonly files: FileProbeService,
+    private readonly logins: LoginProbeService,
     private readonly inventory: ThirdPartyInventoryService,
     private readonly blocklist: DomainBlocklistService,
     private readonly sizes: ThirdPartySizeService,
@@ -63,9 +66,11 @@ export class SecurityAuditHandler implements QueueHandler {
         return htmlKey ? [{ url: page.finalUrl ?? page.url, htmlKey }] : [];
       });
       const level = context.configuration.securityScanLevel;
-      // Scripts and file probes are extra requests: STANDARD and up only (D-057).
+      // Scripts, file and login probes are extra requests: STANDARD and up only (D-057).
       const standard = scanLevelAllows(level, 'STANDARD');
-      const { origin, platformHosted } = context.input;
+      const { origin, platformHosted, siteHosts } = context.input;
+      // A platform-hosted storefront serves every path and its login pages itself.
+      const selfHosted = standard && platformHosted === null;
       const headers = standard ? await this.storeHeaders(context.projectId) : undefined;
       // Third-party risk works on what pages load anyway: every level (D-060).
       const domains = thirdPartyDomains(context.input);
@@ -76,7 +81,7 @@ export class SecurityAuditHandler implements QueueHandler {
             .flatMap((domain) => domain.scriptUrls),
         ),
       ];
-      const [transport, pageSecrets, scriptScan, files, known, blocklist, scriptBytes] =
+      const [transport, pageSecrets, scriptScan, files, login, known, blocklist, scriptBytes] =
         await Promise.all([
           this.transport.probe(origin),
           this.scanner.scan(scanned),
@@ -89,8 +94,10 @@ export class SecurityAuditHandler implements QueueHandler {
                 headers,
               )
             : null,
-          // A platform-hosted storefront serves every path itself: no file of the merchant's there.
-          standard && platformHosted === null ? this.files.probe(origin, headers) : null,
+          selfHosted ? this.files.probe(origin, headers) : null,
+          selfHosted
+            ? this.logins.probe(loginPageCandidates(context.input), siteHosts, headers)
+            : null,
           this.inventory.known(context.projectId, testRunId),
           this.blocklist.current(),
           this.sizes.sizes(strangerScripts),
@@ -101,6 +108,7 @@ export class SecurityAuditHandler implements QueueHandler {
         secrets: [...pageSecrets, ...(scriptScan?.secrets ?? [])],
         scripts: scriptScan?.scripts ?? null,
         files,
+        login,
         thirdParty: {
           known,
           blocklist: blocklist.hosts,
