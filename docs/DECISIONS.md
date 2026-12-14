@@ -1441,3 +1441,23 @@ The first AI use case in audits (P12-03): the content-quality task of D-064 on t
   provider's answers under the same model name never reach a real run.
 - **UI:** the Content results get a Content quality tab (what was reviewed, from cache, skipped and
   why, the model; then the findings); project settings get the AI analysis switch.
+
+### D-066 · AI summary of an audit: check-level digest, verified rule ids, written after finalize (Phase 12) · 2026-12-14
+
+The second AI use case (P12-03): an executive summary with what to fix first, and issue grouping.
+
+- **When:** `run.finalize` marks the run's `aiSummary` PENDING and queues `ai.summary` on its own
+  queue (`ai-summary`) when the audit finished (not FAILED), the platform has an AI provider and the
+  audit didn't turn AI off. The audit's result never waits for it; the audit page polls until it's
+  written. Without AI there is no summary at all (null), not an empty one.
+- **What the model sees:** a digest of the audit, never the store's data — overall and module scores,
+  finding counts by severity, and up to 60 checks with open findings in this audit (rule id, title,
+  module, severity, finding type, how many items, how many new), most severe and widest first, plus
+  how many findings this audit fixed. So it is always public data (D-063).
+- **What it writes:** a headline, two or three paragraphs, up to five priorities and up to six
+  themes (checks that share a cause and are fixed together — the issue grouping). Rule ids the audit
+  doesn't have are dropped; a priority left without one, or a theme left with fewer than two, goes
+  (P12-04). The audit page links every named check to its findings.
+- **Stored on the run** (`test_runs.ai_summary`): PENDING, READY with the text and model, or
+  SKIPPED/FAILED with the reason (budget, nothing to summarize, provider failure). A summary already
+  written is kept when the job is retried, so it's never paid twice.

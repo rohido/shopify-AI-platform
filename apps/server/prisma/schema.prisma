@@ -322,6 +322,8 @@ model TestRun {
   configuration  Json
   /// Aggregated result counters (job counts, later scores).
   summary        Json?
+  /// The AI summary (P12-03): PENDING, READY with its text, or SKIPPED/FAILED with why; null without AI.
+  aiSummary      Json?         @map("ai_summary")
   errorMessage   String?       @map("error_message")
   startedAt      DateTime?     @map("started_at") @db.Timestamptz(3)
   completedAt    DateTime?     @map("completed_at") @db.Timestamptz(3)

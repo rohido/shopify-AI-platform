@@ -33,6 +33,8 @@ export function useTestRun(runId: string) {
   return useQuery({
     queryKey: queryKeys.run(orgId, runId),
     queryFn: ({ signal }) => api<TestRunDetailDto>(`/test-runs/${runId}`, { orgId, signal }),
+    // The AI summary is written after the audit finished: look again until it's there.
+    refetchInterval: (query) => (query.state.data?.aiSummary?.status === 'PENDING' ? 3_000 : false),
   });
 }
 

@@ -9,6 +9,7 @@ import { QueueModule } from './common/queue/queue.module.js';
 import { RedisModule } from './common/redis/redis.module.js';
 import { StorageModule } from './common/storage/artifact-storage.js';
 import { AiWorkerModule } from './modules/ai/ai.module.js';
+import { RunSummaryHandler } from './modules/ai/run-summary.handler.js';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module.js';
 import { ScheduleHandler } from './modules/automation/schedule.handler.js';
 import { SchedulesWorkerModule } from './modules/automation/schedules-worker.module.js';
@@ -87,6 +88,7 @@ export class WorkerModule {
             ScheduleHandler,
             PerformanceAuditHandler,
             FigmaSyncHandler,
+            RunSummaryHandler,
           ],
         },
       ],

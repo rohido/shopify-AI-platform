@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /**
  * What the AI layer is asked to do (PLAN P12-03). Every task runs on `AI_MODEL` unless
  * `AI_TASK_MODELS` gives it its own model (D-026: one model, `qwen3.7-flash`, by default).
@@ -24,3 +26,29 @@ export function isAiTask(value: string): value is AiTask {
  */
 export const AI_CALL_STATUSES = ['RESERVED', 'SUCCEEDED', 'FAILED', 'CACHED'] as const;
 export type AiCallStatus = (typeof AI_CALL_STATUSES)[number];
+
+const summaryGroup = z.object({ title: z.string(), ruleIds: z.array(z.string()) });
+
+/**
+ * The AI summary of an audit as stored on the run (P12-03, D-066): pending while it's written,
+ * ready with the text, or why there is none. Audits without AI have no summary at all.
+ */
+export const aiRunSummarySchema = z.discriminatedUnion('status', [
+  z.object({ status: z.literal('PENDING'), requestedAt: z.string() }),
+  z.object({
+    status: z.literal('READY'),
+    headline: z.string(),
+    summary: z.string(),
+    priorities: z.array(summaryGroup.extend({ why: z.string() })),
+    themes: z.array(summaryGroup.extend({ explanation: z.string() })),
+    model: z.string(),
+    generatedAt: z.string(),
+  }),
+  z.object({
+    status: z.enum(['SKIPPED', 'FAILED']),
+    reason: z.string(),
+    message: z.string(),
+    at: z.string(),
+  }),
+]);
+export type AiRunSummary = z.infer<typeof aiRunSummarySchema>;

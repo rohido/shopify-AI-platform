@@ -13,6 +13,7 @@ import { toast } from 'sonner';
 import { JobStatusBadge, RunStatusBadge } from '@/components/audits/run-status-badge';
 import { PageHeader } from '@/components/common/page-header';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
+import { AiSummaryCard } from '@/components/results/ai-summary-card';
 import { RunHealth } from '@/components/results/run-health';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -207,6 +208,8 @@ export default function AuditDetailPage() {
         results.data.modules.some((card) => card.state === 'SCORED')) ? (
         <RunHealth results={results.data} />
       ) : null}
+
+      <AiSummaryCard run={data} />
 
       <div className="grid gap-4 lg:grid-cols-3">
         <Card className="lg:col-span-2">

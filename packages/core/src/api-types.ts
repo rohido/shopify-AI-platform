@@ -1,4 +1,4 @@
-import type { AiTask } from './ai.js';
+import type { AiRunSummary, AiTask } from './ai.js';
 import type {
   AuditModule,
   CollectionType,
@@ -248,6 +248,8 @@ export interface TestRunDto {
 
 export interface TestRunDetailDto extends TestRunDto {
   jobs: TestJobDto[];
+  /** The AI summary (P12-03); null when the audit had no AI. */
+  aiSummary: AiRunSummary | null;
 }
 
 export interface JobCounts {

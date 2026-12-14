@@ -158,7 +158,9 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   trouble, it returns a skip or failure reason. Underneath, `AiService` picks the task's model,
   checks answers with zod and refuses requests estimated above `AI_MAX_INPUT_TOKENS`. Cached answers
   are keyed by provider address, model and content, so a mock's answers never reach a real run.
-  AI rules (`content.ai.*`, D-065) have weight 0 and are never DEFECTs: they must not move scores. Model Studio's `qwen3.7-flash` thinks by default and then refuses structured output:
+  AI rules (`content.ai.*`, D-065) have weight 0 and are never DEFECTs: they must not move scores.
+  The audit summary (D-066) runs on its own `ai-summary` queue after `run.finalize`: a worker for
+  a UI check needs it in `WORKER_QUEUES`, or the summary stays pending. Model Studio's `qwen3.7-flash` thinks by default and then refuses structured output:
   keep `enable_thinking: false` in `AI_EXTRA_BODY`. Tests never reach a real provider —
   `testConfig()` unsets `AI_API_KEY`; tests that need AI start the `@qa/ai/testing` mock.
 - Storefront cookies come from `session.storefrontCookies()` (unlocked in the browser on first

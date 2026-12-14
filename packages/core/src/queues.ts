@@ -20,6 +20,8 @@ export const QUEUES = {
   securityAudit: 'security-audit',
   figmaSync: 'figma-sync',
   aiAnalysis: 'ai-analysis',
+  /** The AI summary of a finished audit (P12-03), after `run.finalize`. */
+  aiSummary: 'ai-summary',
   reportGeneration: 'report-generation',
   /** Fires scheduled audits (BullMQ job schedulers, P6-05). */
   schedules: 'schedules',

@@ -1,6 +1,7 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   type AuditModule,
+  auditConfigurationSchema,
   DISCOVERY_JOB_TYPE,
   isTerminalRunStatus,
   MODULE_JOBS,
@@ -13,6 +14,7 @@ import {
 } from '@qa/core';
 import { overallScore } from '@qa/engine';
 import type { Job } from 'bullmq';
+import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { toJsonObject } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { DEFAULT_JOB_OPTIONS, QueueService } from '../../common/queue/queue.service.js';
@@ -36,6 +38,7 @@ export class OrchestratorHandler implements QueueHandler {
   private readonly logger = new Logger(OrchestratorHandler.name);
 
   constructor(
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly prisma: PrismaService,
     private readonly queues: QueueService,
     private readonly progress: RunProgressService,
@@ -218,7 +221,7 @@ export class OrchestratorHandler implements QueueHandler {
   private async finalize(testRunId: string): Promise<void> {
     const run = await this.prisma.testRun.findUnique({
       where: { id: testRunId },
-      select: { status: true },
+      select: { status: true, configuration: true },
     });
     if (!run || isTerminalRunStatus(run.status)) {
       await this.progress.publish(testRunId);
@@ -270,6 +273,9 @@ export class OrchestratorHandler implements QueueHandler {
         ...(status === 'FAILED' ? { errorMessage: 'All audit jobs failed' } : {}),
       },
     });
+    if (finished.count > 0 && status !== 'FAILED') {
+      await this.requestAiSummary(testRunId, run.configuration);
+    }
     await this.progress.publish(testRunId);
     if (finished.count > 0) {
       // Audit emails (P6-05); the job id makes a retried finalize send them once.
@@ -284,5 +290,32 @@ export class OrchestratorHandler implements QueueHandler {
         },
       );
     }
+  }
+
+  /**
+   * Asks for the AI summary of a finished audit (P12-03): only with an AI provider and the audit's
+   * consent. Marked pending first, so the audit page knows one is on its way.
+   */
+  private async requestAiSummary(testRunId: string, configuration: unknown): Promise<void> {
+    const parsed = auditConfigurationSchema.safeParse(configuration);
+    if (this.config.ai.apiKey === null || (parsed.success && !parsed.data.enableAiAnalysis)) {
+      return;
+    }
+    await this.prisma.testRun.update({
+      where: { id: testRunId },
+      data: {
+        aiSummary: toJsonObject({ status: 'PENDING', requestedAt: new Date().toISOString() }),
+      },
+    });
+    await this.queues.get(QUEUES.aiSummary).add(
+      'ai.summary',
+      { testRunId },
+      {
+        jobId: `ai-summary__${testRunId}`,
+        attempts: 2,
+        backoff: { type: 'exponential', delay: 10_000 },
+        removeOnComplete: true,
+      },
+    );
   }
 }

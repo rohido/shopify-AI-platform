@@ -108,6 +108,15 @@ describe('AI content review in audits (P12-03)', () => {
       { timeoutMs: 90_000 },
     );
   }
+  /** Content review requests only: each finished audit also asks for its summary (D-066). */
+  const reviewRequests = () =>
+    ai
+      .requests()
+      .filter(
+        (request) =>
+          (request.body.response_format as { json_schema?: { name?: string } } | undefined)
+            ?.json_schema?.name === 'content_quality',
+      ).length;
   const aiJob = (run: TestRunDetailDto) => run.jobs.find((job) => job.jobType === 'ai-content');
   const factsOf = async (run: TestRunDetailDto) => {
     const results = await owner.agent
@@ -130,7 +139,7 @@ describe('AI content review in audits (P12-03)', () => {
     expect(aiJob(run)?.status).toBe('COMPLETED');
     const facts = await factsOf(run);
     expect(facts).toMatchObject({ fromCache: 0, withIssues: 1, issues: 1 });
-    expect(facts?.reviewed).toBe(ai.requests().length);
+    expect(facts?.reviewed).toBe(reviewRequests());
     // Product 9 isn't on the online store and the last article is a draft: admin-only data.
     expect(facts?.unreviewed).toEqual([{ reason: 'PRIVATE_DATA', count: 2 }]);
     expect(await aiIssues()).toEqual([
@@ -148,10 +157,10 @@ describe('AI content review in audits (P12-03)', () => {
   });
 
   it('answers unchanged texts from the cache on the next audit, at no cost', async () => {
-    const before = ai.requests().length;
+    const before = reviewRequests();
     const run = await audit();
     const facts = await factsOf(run);
-    expect(ai.requests().length).toBe(before);
+    expect(reviewRequests()).toBe(before);
     expect(facts?.fromCache).toBe(facts?.reviewed);
     expect((await aiIssues()).map((issue) => issue.status)).toEqual(['OPEN']);
   });

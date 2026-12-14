@@ -1,5 +1,7 @@
 import {
+  type AiRunSummary,
   type AuditConfiguration,
+  aiRunSummarySchema,
   auditConfigurationSchema,
   overallScoreOf,
   resolveAuditConfiguration,
@@ -22,6 +24,7 @@ export const testRunSelect = {
   completedAt: true,
   cancelledAt: true,
   summary: true,
+  aiSummary: true,
   trigger: true,
   project: { select: { name: true } },
   triggeredBy: { select: { id: true, name: true, email: true } },
@@ -91,6 +94,16 @@ export function toTestJobDto(row: TestJobRow): TestJobDto {
   };
 }
 
+/** The stored AI summary, or null when there is none or it can't be read. */
+function aiSummaryOf(value: unknown): AiRunSummary | null {
+  const parsed = aiRunSummarySchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
 export function toTestRunDetailDto(row: TestRunRow, jobs: TestJobRow[]): TestRunDetailDto {
-  return { ...toTestRunDto(row), jobs: jobs.map(toTestJobDto) };
+  return {
+    ...toTestRunDto(row),
+    jobs: jobs.map(toTestJobDto),
+    aiSummary: aiSummaryOf(row.aiSummary),
+  };
 }
