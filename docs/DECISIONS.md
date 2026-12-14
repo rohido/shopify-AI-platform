@@ -1248,3 +1248,20 @@ At the STANDARD scan level (D-057) the security job reads the site's own scripts
   source maps (STANDARD) are separate rules. A rule that didn't see all it judges this run says so
   (`partial`); the issue recorder then resolves only what it re-checked, so a passive audit never
   closes what only a standard one can see.
+
+### D-059 · Sensitive files: a short list, recognized by content, self-hosted sites only (Phase 11) · 2026-12-14
+
+At the STANDARD scan level the security job asks a self-hosted site for eleven paths that leak
+credentials or code when published by mistake (P11-03): `.env`, `.env.production`,
+`.git/config`, `.git/HEAD`, `.npmrc`, `.aws/credentials`, `backup.sql`, `backup.zip`,
+`phpinfo.php`, `server-status`, `.DS_Store`. One request each, one at a time, redirects not
+followed, only the first 64 KB read.
+
+- **A 200 is not enough.** Many sites answer every path with their app's page; a path counts only
+  when the answer looks like the file itself (assignments, `[core]`, `ref: refs/heads/`, ZIP or
+  `.DS_Store` signatures, dump statements).
+- **Nothing it holds is kept** but variable names (`DATABASE_URL=…`) and credentials found inside,
+  redacted like any secret (D-058).
+- **Platform-hosted storefronts aren't probed:** Shopify serves every path of its storefronts, so a
+  merchant can't publish such a file there; probing would only cost requests. Their earlier
+  findings stay open (the rule reports `partial`).

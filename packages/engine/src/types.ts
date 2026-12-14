@@ -10,6 +10,7 @@ import type {
   Severity,
 } from '@qa/core';
 import type { z } from 'zod';
+import type { FileScan } from './exposed-files.js';
 
 /** Static description of a check; copied onto every issue it raises. */
 export interface RuleMeta {
@@ -157,8 +158,9 @@ export interface TlsFacts {
 /** Where a credential-shaped string was found (P11-02). */
 export interface SecretLocation {
   /** PAGE: a page's HTML, inline scripts included; SCRIPT: one of the site's own script files;
-   * SOURCE_MAP: an original source file a script's public source map carries. */
-  via: 'PAGE' | 'SCRIPT' | 'SOURCE_MAP';
+   * SOURCE_MAP: an original source file a script's public source map carries; FILE: a sensitive
+   * file the site publishes (P11-03). */
+  via: 'PAGE' | 'SCRIPT' | 'SOURCE_MAP' | 'FILE';
   /** The page, script or source map. */
   url: string;
   /** For a source map: the original file (its `sources` entry). */
@@ -257,6 +259,8 @@ export interface CrawlAuditInput {
   secrets: SecretMatch[];
   /** The site's own scripts as read at the STANDARD scan level; null/absent below it (D-057). */
   scripts?: ScriptScan | null;
+  /** Sensitive-file probes at the STANDARD level on self-hosted sites; null/absent otherwise. */
+  files?: FileScan | null;
   /** The store's catalogue from this audit's sync; null/absent without a connected store. */
   store?: StoreOfferIndex | null;
   /** How the platform's own store domain answers (P7-02); null/absent when not probed. */

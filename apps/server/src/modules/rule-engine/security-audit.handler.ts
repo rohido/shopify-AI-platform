@@ -10,6 +10,7 @@ import { PrismaService } from '../../common/prisma/prisma.service.js';
 import type { QueueHandler } from '../../worker/queue-handler.js';
 import { ModuleJobRunner } from '../orchestrator/module-job.runner.js';
 import { CrawlInputLoader } from './crawl-input.loader.js';
+import { FileProbeService } from './file-probe.service.js';
 import { RuleAuditService } from './rule-audit.service.js';
 import { ScriptScannerService } from './script-scanner.service.js';
 import { SecretScannerService } from './secret-scanner.service.js';
@@ -31,6 +32,7 @@ export class SecurityAuditHandler implements QueueHandler {
     private readonly transport: TransportProbeService,
     private readonly scanner: SecretScannerService,
     private readonly scripts: ScriptScannerService,
+    private readonly files: FileProbeService,
     private readonly prisma: PrismaService,
     private readonly secrets: SecretBoxService,
   ) {}
@@ -49,25 +51,31 @@ export class SecurityAuditHandler implements QueueHandler {
         return htmlKey ? [{ url: page.finalUrl ?? page.url, htmlKey }] : [];
       });
       const level = context.configuration.securityScanLevel;
-      const [transport, pageSecrets, scriptScan] = await Promise.all([
-        this.transport.probe(context.input.origin),
+      // Scripts and file probes are extra requests: STANDARD and up only (D-057).
+      const standard = scanLevelAllows(level, 'STANDARD');
+      const { origin, platformHosted } = context.input;
+      const headers = standard ? await this.storeHeaders(context.projectId) : undefined;
+      const [transport, pageSecrets, scriptScan, files] = await Promise.all([
+        this.transport.probe(origin),
         this.scanner.scan(scanned),
-        // The site's own scripts are extra requests: STANDARD and up only (D-057).
-        scanLevelAllows(level, 'STANDARD')
+        standard
           ? this.scripts.scan(
               firstPartyScripts(
                 context.input,
-                context.input.platformHosted === 'SHOPIFY' ? isShopifyPlatformScript : () => false,
+                platformHosted === 'SHOPIFY' ? isShopifyPlatformScript : () => false,
               ),
-              await this.storeHeaders(context.projectId),
+              headers,
             )
           : null,
+        // A platform-hosted storefront serves every path itself: no file of the merchant's there.
+        standard && platformHosted === null ? this.files.probe(origin, headers) : null,
       ]);
       const input = {
         ...context.input,
         transport,
         secrets: [...pageSecrets, ...(scriptScan?.secrets ?? [])],
         scripts: scriptScan?.scripts ?? null,
+        files,
       };
       return this.audit.execute({
         context,

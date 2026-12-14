@@ -178,6 +178,9 @@ export function securityFacts(
           skipped: input.scripts.skipped.length,
         }
       : null,
+    files: input.files
+      ? { probed: input.files.probed.length, exposed: input.files.exposed.length }
+      : null,
     platformManaged: input.platformHosted !== null,
     checkedUrl: page ? documentUrl(page) : null,
     https: https && {

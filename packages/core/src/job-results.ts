@@ -109,6 +109,8 @@ export const securityFactsSchema = z.object({
     .object({ scanned: z.number(), sourceMaps: z.number(), skipped: z.number() })
     .nullable()
     .default(null),
+  /** Sensitive-file probes (P11-03): STANDARD level on self-hosted sites; null otherwise. */
+  files: z.object({ probed: z.number(), exposed: z.number() }).nullable().default(null),
   /** Response headers/cookies are set by the hosting platform (e.g. Shopify), not the merchant. */
   platformManaged: z.boolean(),
   checkedUrl: z.string().nullable(),

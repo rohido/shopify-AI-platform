@@ -390,3 +390,45 @@ describe('public source maps', () => {
     );
   });
 });
+
+describe('sensitive files', () => {
+  const env = {
+    path: '/.env',
+    label: 'Environment file',
+    severity: 'CRITICAL' as const,
+    findingType: 'DEFECT' as const,
+    reveals: ['DATABASE_URL=…'],
+    credentials: ['Stripe live secret key: sk_live_…'],
+  };
+
+  it('reports each readable sensitive file with what it gives away', () => {
+    const data = input({
+      files: { probed: ['/.env', '/.git/config'], exposed: [env], unreachable: [] },
+    });
+    const { findings, execution } = run(content.sensitiveFile, data);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      entityKey: 'file:/.env',
+      title: 'Environment file publicly readable at /.env',
+      severity: 'CRITICAL',
+    });
+    expect(findings[0]?.evidence[0]).toMatchObject({ url: `${ORIGIN}/.env` });
+    expect(findings[0]?.evidence[2]).toMatchObject({
+      items: ['Stripe live secret key: sk_live_…'],
+    });
+    expect(execution).toMatchObject({ status: 'EXECUTED', partial: false });
+  });
+
+  it('vouches for nothing when the paths weren’t probed or didn’t answer', () => {
+    expect(run(content.sensitiveFile, input()).execution).toMatchObject({
+      status: 'NOT_APPLICABLE',
+      partial: true,
+    });
+    expect(
+      run(
+        content.sensitiveFile,
+        input({ files: { probed: ['/.env'], exposed: [], unreachable: ['/.env'] } }),
+      ).execution.partial,
+    ).toBe(true);
+  });
+});

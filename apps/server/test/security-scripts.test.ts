@@ -162,7 +162,10 @@ describe('the site’s own scripts at the STANDARD scan level (P11-02)', () => {
     ]);
     // Only prefixes and hashes are stored, never the values.
     const stored = JSON.stringify(
-      await t.prisma.issue.findMany({ where: { projectId: project.id } }),
+      await t.prisma.issue.findMany({
+        where: { projectId: project.id },
+        include: { occurrences: true },
+      }),
     );
     expect(stored).not.toContain(ADMIN_TOKEN.slice(6));
     expect(stored).not.toContain(STRIPE_KEY.slice(8));

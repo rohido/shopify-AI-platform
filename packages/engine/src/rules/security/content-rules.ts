@@ -336,6 +336,7 @@ const SEEN_IN: Record<SecretLocation['via'], string> = {
   PAGE: 'page source',
   SCRIPT: 'a script',
   SOURCE_MAP: 'a source map',
+  FILE: 'an exposed file',
 };
 
 /** A sighting in words: the page or script, or the original file inside a source map. */
@@ -401,7 +402,11 @@ export const secretInCode = defineRule<CrawlAuditInput>({
     'Revoke and rotate the credential, then remove it from the code or build that makes the script. Keys belong on a server, never in code a browser downloads.',
   evaluate(input) {
     const scripts = input.scripts ?? null;
-    const findings = secretFindings(input.secrets.filter((match) => match.location.via !== 'PAGE'));
+    const findings = secretFindings(
+      input.secrets.filter(
+        (match) => match.location.via === 'SCRIPT' || match.location.via === 'SOURCE_MAP',
+      ),
+    );
     return {
       applicable: scripts?.scanned.length ?? 0,
       findings,
@@ -460,6 +465,48 @@ export const sourceMapPublic = defineRule<CrawlAuditInput>({
       findings,
       checked: scanned.map((script) => scriptKey(script.url)),
       partial: !input.scripts || input.scripts.skipped.length > 0,
+    };
+  },
+});
+
+// ---------- sensitive files ----------
+
+export const sensitiveFile = defineRule<CrawlAuditInput>({
+  ...security,
+  id: 'sec.exposure.sensitive_file',
+  severity: 'CRITICAL',
+  findingType: 'DEFECT',
+  scope: 'SITE',
+  title: 'Sensitive file publicly readable',
+  description:
+    'Files like an environment file, a Git repository or a database dump hold passwords, keys and code. Anyone who knows the address can download them.',
+  recommendation:
+    'Remove the file from the web root (or block it in the server configuration), then rotate every credential it held.',
+  evaluate(input) {
+    const files = input.files ?? null;
+    const findings: Finding[] = (files?.exposed ?? []).map((file) => {
+      const evidence: EvidenceItem[] = [
+        { kind: 'url', label: 'Address', url: new URL(file.path, input.origin).href },
+        ...(file.reveals.length > 0 ? [evidenceList('What it gives away', file.reveals)] : []),
+        ...(file.credentials.length > 0
+          ? [evidenceList('Credentials inside (redacted)', file.credentials)]
+          : []),
+      ];
+      return {
+        entityKey: `file:${file.path}`,
+        pageUrl: null,
+        title: `${file.label} publicly readable at ${file.path}`,
+        severity: file.severity,
+        findingType: file.findingType,
+        evidence,
+      };
+    });
+    return {
+      applicable: files?.probed.length ?? 0,
+      findings,
+      checked: (files?.probed ?? []).map((path) => `file:${path}`),
+      // Not probed (lower level, platform-hosted) or not answered: nothing to vouch for.
+      partial: !files || files.unreachable.length > 0,
     };
   },
 });

@@ -58,6 +58,15 @@ export function SecurityFactsView({ facts }: { facts: SecurityFacts }) {
           {facts.scripts.skipped > 0 ? ` · ${facts.scripts.skipped} couldn’t be read` : ''}
         </p>
       ) : null}
+      {facts.files ? (
+        <p className="text-sm text-muted-foreground">
+          {facts.files.probed} sensitive file paths checked · {facts.files.exposed} readable
+        </p>
+      ) : facts.scripts && facts.platformManaged ? (
+        <p className="text-sm text-muted-foreground">
+          Sensitive files aren’t probed here: the platform serves every path of the storefront.
+        </p>
+      ) : null}
       {facts.platformManaged ? (
         <Alert>
           <InfoIcon />
