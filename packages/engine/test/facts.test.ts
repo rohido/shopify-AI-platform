@@ -106,7 +106,20 @@ describe('module facts', () => {
       { name: 'cart', secure: true, httpOnly: false, sameSite: 'lax' },
     ]);
     expect(facts.thirdParties).toEqual([
-      { host: 'cdn.example', owner: 'THIRD_PARTY', types: ['script'], urls: 1, pages: 1 },
+      {
+        host: 'cdn.example',
+        owner: 'THIRD_PARTY',
+        types: ['script'],
+        urls: 1,
+        pages: 1,
+        category: 'UNKNOWN',
+        vendor: null,
+        // No inventory context (an input without it): no first-seen date, nothing "new".
+        firstSeen: null,
+        isNew: false,
+        suspicious: [],
+        bytes: null,
+      },
     ]);
     expect(JSON.stringify(facts)).not.toContain('[redacted]');
   });

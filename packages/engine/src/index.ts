@@ -10,6 +10,10 @@ export * from './performance/sampling.js';
 export * from './performance/types.js';
 export * from './rules/helpers.js';
 export * from './rules/index.js';
+export {
+  type ThirdPartyDomain,
+  thirdPartyDomains,
+} from './rules/security/content-rules.js';
 export * from './runner.js';
 export * from './scripts.js';
 export * from './secrets.js';
@@ -17,6 +21,7 @@ export * from './storefront/facts.js';
 export * from './storefront/rules.js';
 export * from './storefront/types.js';
 export * from './storefront/visibility.js';
+export * from './third-parties.js';
 export * from './types.js';
 export * from './ui/facts.js';
 export { captureKey, isMobile } from './ui/rules.js';

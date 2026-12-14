@@ -79,6 +79,14 @@ const envSchema = z.object({
   SECURITY_SCRIPT_LIMIT: z.coerce.number().int().min(1).max(1000).default(80),
   /** The largest script or source map read, in MB. */
   SECURITY_SCRIPT_MAX_MB: z.coerce.number().int().min(1).max(100).default(5),
+  /**
+   * A feed of malicious domains (hostnames, or hosts-file lines), refreshed daily; off when unset
+   * (P11-04, D-060).
+   */
+  SECURITY_DOMAIN_BLOCKLIST_URL: z.url().optional(),
+  SECURITY_DOMAIN_BLOCKLIST_MAX_MB: z.coerce.number().int().min(1).max(200).default(20),
+  /** How many third-party scripts' sizes are asked for per audit (HEAD requests). */
+  SECURITY_THIRD_PARTY_SIZE_LIMIT: z.coerce.number().int().min(0).max(1000).default(60),
 });
 
 export interface AppConfig {
@@ -110,6 +118,7 @@ export interface AppConfig {
   localLighthouse: boolean;
   figma: { apiUrl: string; maxBodyBytes: number; maxSelectedFrames: number };
   securityScripts: { limit: number; maxBytes: number };
+  securityThirdParty: { blocklistUrl: string | null; blocklistMaxBytes: number; sizeLimit: number };
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -206,6 +215,11 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
     securityScripts: {
       limit: env.SECURITY_SCRIPT_LIMIT,
       maxBytes: env.SECURITY_SCRIPT_MAX_MB * 1024 * 1024,
+    },
+    securityThirdParty: {
+      blocklistUrl: env.SECURITY_DOMAIN_BLOCKLIST_URL ?? null,
+      blocklistMaxBytes: env.SECURITY_DOMAIN_BLOCKLIST_MAX_MB * 1024 * 1024,
+      sizeLimit: env.SECURITY_THIRD_PARTY_SIZE_LIMIT,
     },
   };
 }

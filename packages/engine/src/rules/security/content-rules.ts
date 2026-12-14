@@ -1,4 +1,10 @@
-import { type EvidenceItem, evidenceList, MAX_EVIDENCE_ITEMS } from '@qa/core';
+import {
+  type EvidenceItem,
+  evidenceList,
+  MAX_EVIDENCE_ITEMS,
+  type ThirdPartyCategory,
+} from '@qa/core';
+import { profileOf } from '../../third-parties.js';
 import type {
   AuditResource,
   CrawlAuditInput,
@@ -209,8 +215,9 @@ export const mixedPassiveContent = pageRule({
 
 // ---------- third parties ----------
 
-const PLATFORM_HOSTS =
-  /(^|\.)(shopify\.com|shopifycdn\.com|shopifysvc\.com|shopifycloud\.com|shop\.app)$/i;
+/** `TAG_MANAGER` → `tag manager`. */
+export const categoryLabel = (category: ThirdPartyCategory) =>
+  category.toLowerCase().replace('_', ' ');
 
 interface ThirdPartyUse {
   url: string;
@@ -232,22 +239,38 @@ function thirdPartyActive(input: CrawlAuditInput): ThirdPartyUse[] {
 export interface ThirdPartyDomain {
   host: string;
   owner: 'PLATFORM' | 'THIRD_PARTY';
+  category: ThirdPartyCategory;
+  vendor: string | null;
   types: string[];
   urls: number;
   pages: number;
+  /** Its script and frame addresses, and the pages loading them. */
+  resourceUrls: string[];
+  scriptUrls: string[];
+  pageUrls: string[];
 }
 
-/** External script/iframe hosts with usage counts, most widely used first. */
+/** External script/iframe hosts with what they are and where used, most widely used first. */
 export function thirdPartyDomains(input: CrawlAuditInput): ThirdPartyDomain[] {
   const byHost = groupBy(thirdPartyActive(input), (use) => hostOf(use.url) ?? use.url);
   return [...byHost]
-    .map(([host, uses]) => ({
-      host,
-      owner: PLATFORM_HOSTS.test(host) ? ('PLATFORM' as const) : ('THIRD_PARTY' as const),
-      types: [...new Set(uses.map((use) => use.type.toLowerCase()))],
-      urls: new Set(uses.map((use) => use.url)).size,
-      pages: new Set(uses.map((use) => use.page)).size,
-    }))
+    .map(([host, uses]) => {
+      const { vendor, category } = profileOf(host);
+      const pageUrls = [...new Set(uses.map((use) => use.page))];
+      const resourceUrls = [...new Set(uses.map((use) => use.url))];
+      return {
+        host,
+        owner: category === 'PLATFORM' ? ('PLATFORM' as const) : ('THIRD_PARTY' as const),
+        category,
+        vendor,
+        types: [...new Set(uses.map((use) => use.type.toLowerCase()))],
+        urls: resourceUrls.length,
+        pages: pageUrls.length,
+        resourceUrls,
+        scriptUrls: [...new Set(uses.filter((use) => use.type === 'SCRIPT').map((use) => use.url))],
+        pageUrls,
+      };
+    })
     .sort((a, b) => b.pages - a.pages || a.host.localeCompare(b.host));
 }
 
@@ -278,15 +301,26 @@ export const thirdPartyInventory = defineRule<CrawlAuditInput>({
                 {
                   kind: 'table',
                   label: 'Domains',
-                  columns: ['Domain', 'Owner', 'Types', 'Distinct URLs', 'Pages'],
+                  columns: [
+                    'Domain',
+                    'What it is',
+                    'Types',
+                    'Distinct URLs',
+                    'Pages',
+                    'First seen',
+                  ],
                   rows: rows
                     .slice(0, MAX_EVIDENCE_ITEMS)
                     .map((row) => [
                       row.host,
-                      row.owner === 'PLATFORM' ? 'Platform' : 'Third party',
+                      row.vendor
+                        ? `${row.vendor} (${categoryLabel(row.category)})`
+                        : 'Unknown vendor',
                       row.types.join(', '),
                       String(row.urls),
                       String(row.pages),
+                      input.thirdParty?.known?.[row.host]?.slice(0, 10) ??
+                        (input.thirdParty?.known ? 'this audit' : '—'),
                     ]),
                   ...(rows.length > MAX_EVIDENCE_ITEMS ? { total: rows.length } : {}),
                 },

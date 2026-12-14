@@ -13,6 +13,7 @@ export * from './schemas.js';
 export * from './security-scan.js';
 export * from './store-models.js';
 export * from './structured-data.js';
+export * from './third-parties.js';
 export * from './ui-models.js';
 export * from './url.js';
 export * from './variant-matrix.js';

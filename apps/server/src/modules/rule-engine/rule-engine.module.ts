@@ -9,6 +9,7 @@ import {
   ContentAuditService,
 } from './content-audit.service.js';
 import { CrawlInputLoader } from './crawl-input.loader.js';
+import { DomainBlocklistService } from './domain-blocklist.service.js';
 import { FileProbeService } from './file-probe.service.js';
 import { ImageProbeService, MEDIA_CDN, SHOPIFY_MEDIA_CDN } from './image-probe.service.js';
 import { IssueRecorder } from './issue-recorder.service.js';
@@ -22,6 +23,8 @@ import { StoreInputLoader } from './store-input.loader.js';
 import { StoreOfferLoader } from './store-offer.loader.js';
 import { StorefrontAuditHandler } from './storefront-audit.handler.js';
 import { StorefrontInputLoader } from './storefront-input.loader.js';
+import { ThirdPartyInventoryService } from './third-party-inventory.service.js';
+import { ThirdPartySizeService } from './third-party-size.service.js';
 import { TransportProbeService } from './transport-probe.service.js';
 
 /** Worker side of the rule-based modules: SEO, Security, the Content sub-modules and the storefront reconciliation. */
@@ -38,6 +41,9 @@ import { TransportProbeService } from './transport-probe.service.js';
     SecretScannerService,
     ScriptScannerService,
     FileProbeService,
+    ThirdPartyInventoryService,
+    DomainBlocklistService,
+    ThirdPartySizeService,
     TransportProbeService,
     { provide: MEDIA_CDN, useValue: SHOPIFY_MEDIA_CDN },
     ImageProbeService,

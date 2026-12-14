@@ -7,6 +7,7 @@ import {
 } from './performance.js';
 import { SECURITY_SCAN_LEVELS } from './security-scan.js';
 import { CATALOG_KINDS } from './store-models.js';
+import { THIRD_PARTY_CATEGORIES } from './third-parties.js';
 
 /**
  * Result the discovery job stores in `test_jobs.result`; audit modules read it back, so it is a
@@ -155,6 +156,16 @@ export const securityFactsSchema = z.object({
       types: z.array(z.string()),
       urls: z.number(),
       pages: z.number(),
+      /** P11-04 (D-060); audits before it have none of these. */
+      category: z.enum(THIRD_PARTY_CATEGORIES).default('UNKNOWN'),
+      vendor: z.string().nullable().default(null),
+      /** When an audit of the project first saw it (ISO); null before the inventory existed. */
+      firstSeen: z.string().nullable().default(null),
+      /** Seen for the first time in this audit, after a baseline. */
+      isNew: z.boolean().default(false),
+      suspicious: z.array(z.string()).default([]),
+      /** Its scripts' size (bytes) where the servers said; null when unknown. */
+      bytes: z.number().nullable().default(null),
     }),
   ),
 });

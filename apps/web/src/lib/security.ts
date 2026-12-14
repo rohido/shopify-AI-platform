@@ -1,4 +1,4 @@
-import type { SecurityScanLevel } from '@qa/core';
+import type { SecurityScanLevel, ThirdPartyCategory } from '@qa/core';
 
 /** UI copy for the security scan levels (D-057): what each one allows, and what it needs. */
 export const SCAN_LEVEL_INFO: Record<
@@ -23,4 +23,24 @@ export const SCAN_LEVEL_INFO: Record<
       'Also allows harmless test inputs to the site’s own forms and endpoints (inert markers, redirect parameters, CORS). Never destructive.',
     needs: 'Needs a verified domain and an admin’s consent for this audit',
   },
+};
+
+/** What a third-party domain is for, in words (D-060). */
+export const CATEGORY_LABELS: Record<ThirdPartyCategory, string> = {
+  PLATFORM: 'platform',
+  ANALYTICS: 'analytics',
+  TAG_MANAGER: 'tag manager',
+  ADVERTISING: 'advertising',
+  MARKETING: 'marketing',
+  REVIEWS: 'reviews',
+  SUPPORT: 'support',
+  PAYMENTS: 'payments',
+  SOCIAL: 'social',
+  MEDIA: 'media',
+  SECURITY: 'security',
+  CDN: 'public CDN',
+  FONTS: 'fonts',
+  CONSENT: 'consent',
+  PERSONALIZATION: 'personalization',
+  UNKNOWN: 'unknown',
 };

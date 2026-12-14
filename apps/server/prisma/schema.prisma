@@ -283,6 +283,8 @@ model Project {
   createdAt                   DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt                   DateTime?           @map("deleted_at") @db.Timestamptz(3)
+  /// The audit whose third-party inventory is the baseline: later audits flag domains it lacks (P11-04).
+  thirdPartyBaselineRunId     String?             @map("third_party_baseline_run_id") @db.Uuid
 
   organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   testRuns     TestRun[]
@@ -294,6 +296,7 @@ model Project {
   notification ProjectNotification?
   syncRuns     SyncRun[]
   figmaFiles   FigmaFile[]
+  thirdParties ThirdPartyHost[]
 
   @@index([organizationId, deletedAt])
   @@index([organizationId, normalizedDomain])
@@ -1314,4 +1317,21 @@ model FigmaFrame {
   @@unique([figmaFileId, nodeId])
   @@index([projectId])
   @@map("figma_frames")
+}
+
+/// A third-party domain the project's audits saw running code on the storefront (P11-04, D-060).
+model ThirdPartyHost {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  projectId      String   @map("project_id") @db.Uuid
+  host           String
+  firstSeenAt    DateTime @map("first_seen_at") @db.Timestamptz(3)
+  firstSeenRunId String   @map("first_seen_run_id") @db.Uuid
+  lastSeenAt     DateTime @map("last_seen_at") @db.Timestamptz(3)
+  lastSeenRunId  String   @map("last_seen_run_id") @db.Uuid
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, host])
+  @@map("third_party_hosts")
 }

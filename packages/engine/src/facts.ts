@@ -7,9 +7,14 @@ import {
   isIndexablePage,
   primaryPage,
 } from './rules/helpers.js';
-import { collectCookies, thirdPartyDomains } from './rules/security/content-rules.js';
+import {
+  collectCookies,
+  type ThirdPartyDomain,
+  thirdPartyDomains,
+} from './rules/security/content-rules.js';
 import { pageTexts } from './rules/seo/content-rules.js';
 import type { RuleRunResult } from './runner.js';
+import { suspicionOf } from './third-parties.js';
 import type { AuditPage, CrawlAuditInput } from './types.js';
 
 /**
@@ -203,6 +208,35 @@ export function securityFacts(
       httpOnly,
       sameSite,
     })),
-    thirdParties: thirdPartyDomains(input),
+    thirdParties: thirdPartyDomains(input).map((domain) => thirdPartyFact(domain, input)),
+  };
+}
+
+/** A third-party domain as the security dashboard lists it (P11-04, D-060). */
+function thirdPartyFact(
+  domain: ThirdPartyDomain,
+  input: CrawlAuditInput,
+): SecurityFacts['thirdParties'][number] {
+  const context = input.thirdParty ?? null;
+  const known = context?.known ?? null;
+  const stranger = domain.owner === 'THIRD_PARTY';
+  const sizes = domain.scriptUrls.flatMap((url) => {
+    const size = context?.scriptBytes[url];
+    return size === undefined ? [] : [size];
+  });
+  return {
+    host: domain.host,
+    owner: domain.owner,
+    types: domain.types,
+    urls: domain.urls,
+    pages: domain.pages,
+    category: domain.category,
+    vendor: domain.vendor,
+    firstSeen: known?.[domain.host] ?? null,
+    isNew: known !== null && stranger && known[domain.host] === undefined,
+    suspicious: stranger
+      ? (suspicionOf(domain.host, context?.blocklist ?? null)?.reasons ?? [])
+      : [],
+    bytes: sizes.length > 0 ? sizes.reduce((total, size) => total + size, 0) : null,
   };
 }

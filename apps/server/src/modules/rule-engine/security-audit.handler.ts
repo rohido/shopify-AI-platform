@@ -1,7 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { QUEUES, scanLevelAllows } from '@qa/core';
 import type { StoreHeaders } from '@qa/crawler';
-import { documents, firstPartyScripts, SECURITY_RULES, securityFacts } from '@qa/engine';
+import {
+  documents,
+  firstPartyScripts,
+  SECURITY_RULES,
+  securityFacts,
+  thirdPartyDomains,
+} from '@qa/engine';
 import { isShopifyPlatformScript } from '@qa/shopify';
 import type { Job } from 'bullmq';
 import { crawlerAccessSelect, storeHeadersFor } from '../../common/crawler/crawler-access.js';
@@ -10,10 +16,13 @@ import { PrismaService } from '../../common/prisma/prisma.service.js';
 import type { QueueHandler } from '../../worker/queue-handler.js';
 import { ModuleJobRunner } from '../orchestrator/module-job.runner.js';
 import { CrawlInputLoader } from './crawl-input.loader.js';
+import { DomainBlocklistService } from './domain-blocklist.service.js';
 import { FileProbeService } from './file-probe.service.js';
 import { RuleAuditService } from './rule-audit.service.js';
 import { ScriptScannerService } from './script-scanner.service.js';
 import { SecretScannerService } from './secret-scanner.service.js';
+import { ThirdPartyInventoryService } from './third-party-inventory.service.js';
+import { ThirdPartySizeService } from './third-party-size.service.js';
 import { TransportProbeService } from './transport-probe.service.js';
 
 /**
@@ -33,6 +42,9 @@ export class SecurityAuditHandler implements QueueHandler {
     private readonly scanner: SecretScannerService,
     private readonly scripts: ScriptScannerService,
     private readonly files: FileProbeService,
+    private readonly inventory: ThirdPartyInventoryService,
+    private readonly blocklist: DomainBlocklistService,
+    private readonly sizes: ThirdPartySizeService,
     private readonly prisma: PrismaService,
     private readonly secrets: SecretBoxService,
   ) {}
@@ -55,29 +67,48 @@ export class SecurityAuditHandler implements QueueHandler {
       const standard = scanLevelAllows(level, 'STANDARD');
       const { origin, platformHosted } = context.input;
       const headers = standard ? await this.storeHeaders(context.projectId) : undefined;
-      const [transport, pageSecrets, scriptScan, files] = await Promise.all([
-        this.transport.probe(origin),
-        this.scanner.scan(scanned),
-        standard
-          ? this.scripts.scan(
-              firstPartyScripts(
-                context.input,
-                platformHosted === 'SHOPIFY' ? isShopifyPlatformScript : () => false,
-              ),
-              headers,
-            )
-          : null,
-        // A platform-hosted storefront serves every path itself: no file of the merchant's there.
-        standard && platformHosted === null ? this.files.probe(origin, headers) : null,
-      ]);
+      // Third-party risk works on what pages load anyway: every level (D-060).
+      const domains = thirdPartyDomains(context.input);
+      const strangerScripts = [
+        ...new Set(
+          domains
+            .filter((domain) => domain.owner === 'THIRD_PARTY')
+            .flatMap((domain) => domain.scriptUrls),
+        ),
+      ];
+      const [transport, pageSecrets, scriptScan, files, known, blocklist, scriptBytes] =
+        await Promise.all([
+          this.transport.probe(origin),
+          this.scanner.scan(scanned),
+          standard
+            ? this.scripts.scan(
+                firstPartyScripts(
+                  context.input,
+                  platformHosted === 'SHOPIFY' ? isShopifyPlatformScript : () => false,
+                ),
+                headers,
+              )
+            : null,
+          // A platform-hosted storefront serves every path itself: no file of the merchant's there.
+          standard && platformHosted === null ? this.files.probe(origin, headers) : null,
+          this.inventory.known(context.projectId, testRunId),
+          this.blocklist.current(),
+          this.sizes.sizes(strangerScripts),
+        ]);
       const input = {
         ...context.input,
         transport,
         secrets: [...pageSecrets, ...(scriptScan?.secrets ?? [])],
         scripts: scriptScan?.scripts ?? null,
         files,
+        thirdParty: {
+          known,
+          blocklist: blocklist.hosts,
+          blocklistMissing: blocklist.missing,
+          scriptBytes,
+        },
       };
-      return this.audit.execute({
+      const outcome = await this.audit.execute({
         context,
         module: 'SECURITY',
         rules: SECURITY_RULES,
@@ -85,6 +116,14 @@ export class SecurityAuditHandler implements QueueHandler {
         complete: input.crawlComplete,
         facts: (result) => securityFacts(input, result, level),
       });
+      // Only once judged: a retried job still sees this audit's new domains as new.
+      await this.inventory.record(
+        context.organizationId,
+        context.projectId,
+        testRunId,
+        domains.map((domain) => domain.host),
+      );
+      return outcome;
     });
   }
 

@@ -17,6 +17,7 @@ import * as uxRules from '../ux/rules.js';
 import type { UxAuditInput } from '../ux/types.js';
 import { optionEditorsOf } from './option-editors.js';
 import * as securityContent from './security/content-rules.js';
+import * as securityThirdParty from './security/third-party-rules.js';
 import * as securityTransport from './security/transport-rules.js';
 import * as seoContent from './seo/content-rules.js';
 import * as seoHreflang from './seo/hreflang-rules.js';
@@ -42,6 +43,7 @@ export const SEO_RULES: readonly Rule<CrawlAuditInput>[] = [
 export const SECURITY_RULES: readonly Rule<CrawlAuditInput>[] = [
   ...rulesIn<CrawlAuditInput>(securityTransport),
   ...rulesIn<CrawlAuditInput>(securityContent),
+  ...rulesIn<CrawlAuditInput>(securityThirdParty),
 ];
 
 /** Content & Store Data rule packs, one per sub-module job (MODULE_JOBS.CONTENT). */

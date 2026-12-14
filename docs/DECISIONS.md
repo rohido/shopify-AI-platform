@@ -1265,3 +1265,25 @@ followed, only the first 64 KB read.
 - **Platform-hosted storefronts aren't probed:** Shopify serves every path of its storefronts, so a
   merchant can't publish such a file there; probing would only cost requests. Their earlier
   findings stay open (the rule reports `partial`).
+
+### D-060 · Third-party risk: categories, suspicious sources, weight, and what's new (Phase 11) · 2026-12-14
+
+Every external script or frame runs with the page's full power, card fields included: skimmers
+arrive as a new or hijacked third-party domain (P11-04). All of this works on what pages already
+load, so it runs at every scan level (D-057).
+
+- **Categories** come from a vendor list in the engine (analytics, advertising, marketing,
+  reviews, support, payments, social, media, tag managers, security, public CDNs, fonts, consent,
+  personalization, the platform). A domain on none of them is "unknown" — itself a signal.
+- **Suspicious sources** are judged by traits, no reputation service needed: a known-compromised
+  script domain (a short built-in list of publicly documented incidents, e.g. polyfill.io in 2024)
+  or one on the configured blocklist feed (`SECURITY_DOMAIN_BLOCKLIST_URL`, hostnames or hosts-file
+  lines, refreshed daily, off by default) is CRITICAL; a bare IP address, a punycode name, a tunnel
+  or dynamic-DNS host, or a name one or two letters away from a known vendor's is a HIGH warning.
+- **What's new since the last audit:** each project keeps an inventory of the third-party domains
+  its audits saw, with first and last seen. The first audit sets the baseline; after that, a domain
+  never seen before is a warning — LOW for a known vendor (likely an app just installed), HIGH for an
+  unknown one ("confirm you added it"). It warns once: the next audit knows the domain.
+- **Weight:** the number of third-party script domains and the size of their scripts (the
+  `Content-Length` of a HEAD request — files every visitor downloads anyway, capped by
+  `SECURITY_THIRD_PARTY_SIZE_LIMIT`) against per-project rule options (defaults: 20 domains, 1 MB).

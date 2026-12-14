@@ -11,8 +11,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { formatDateTime } from '@/lib/format';
-import { SCAN_LEVEL_INFO } from '@/lib/security';
+import { formatDate, formatDateTime } from '@/lib/format';
+import { CATEGORY_LABELS, SCAN_LEVEL_INFO } from '@/lib/security';
 
 function Flag({ ok, label }: { ok: boolean; label: string }) {
   return ok ? (
@@ -223,7 +223,8 @@ export function SecurityFactsView({ facts }: { facts: SecurityFacts }) {
             )}
           </CardContent>
         </Card>
-        <Card size="sm">
+        {/* Five columns: the inventory gets the full width. */}
+        <Card size="sm" className="md:col-span-2">
           <CardHeader>
             <CardTitle>Third-party scripts & frames</CardTitle>
             <CardDescription>Every external domain running code on the storefront</CardDescription>
@@ -236,25 +237,47 @@ export function SecurityFactsView({ facts }: { facts: SecurityFacts }) {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Domain</TableHead>
-                    <TableHead>Type</TableHead>
+                    <TableHead>What it is</TableHead>
                     <TableHead className="text-right">Pages</TableHead>
+                    <TableHead className="text-right">Scripts</TableHead>
+                    <TableHead>First seen</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {facts.thirdParties.map((party) => (
                     <TableRow key={party.host}>
                       <TableCell className="text-sm">
-                        {party.host}
-                        {party.owner === 'PLATFORM' ? (
-                          <Badge variant="secondary" className="ml-2">
-                            platform
-                          </Badge>
-                        ) : null}
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          {party.host}
+                          {party.owner === 'PLATFORM' ? (
+                            <Badge variant="secondary">platform</Badge>
+                          ) : null}
+                          {party.isNew ? <Badge variant="outline">new</Badge> : null}
+                          {party.suspicious.length > 0 ? (
+                            <Badge variant="destructive" title={party.suspicious.join('; ')}>
+                              suspicious
+                            </Badge>
+                          ) : null}
+                        </span>
                       </TableCell>
                       <TableCell className="text-muted-foreground">
-                        {party.types.join(', ')}
+                        {party.vendor
+                          ? `${party.vendor} · ${CATEGORY_LABELS[party.category]}`
+                          : 'Unknown vendor'}
                       </TableCell>
                       <TableCell className="text-right tabular-nums">{party.pages}</TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {party.bytes === null
+                          ? '—'
+                          : `${Math.max(1, Math.round(party.bytes / 1024))} KB`}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground whitespace-nowrap">
+                        {party.firstSeen
+                          ? formatDate(party.firstSeen)
+                          : party.isNew
+                            ? 'this audit'
+                            : '—'}
+                      </TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

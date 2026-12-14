@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { CrawlAuditInput } from '../src/index.js';
 import { runRules, SECURITY_RULES } from '../src/index.js';
 import * as content from '../src/rules/security/content-rules.js';
+import * as thirdParty from '../src/rules/security/third-party-rules.js';
 import * as transport from '../src/rules/security/transport-rules.js';
 import { input, ORIGIN, page, run } from './builders.js';
 
@@ -232,8 +233,8 @@ describe('mixed content & third parties', () => {
     expect(findings[0]?.evidence[0]).toMatchObject({
       kind: 'table',
       rows: [
-        ['cdn.example', 'Third party', 'script', '1', '2'],
-        ['cdn.shopify.com', 'Platform', 'script', '1', '2'],
+        ['cdn.example', 'Unknown vendor', 'script', '1', '2', '—'],
+        ['cdn.shopify.com', 'Shopify (platform)', 'script', '1', '2', '—'],
       ],
     });
     expect(execution.failed).toBe(0);
@@ -430,5 +431,99 @@ describe('sensitive files', () => {
         input({ files: { probed: ['/.env'], exposed: [], unreachable: ['/.env'] } }),
       ).execution.partial,
     ).toBe(true);
+  });
+});
+
+describe('third-party risk', () => {
+  const script = (url: string) => ({ url, type: 'SCRIPT' as const, thirdParty: true });
+  const loaded = (...urls: string[]) =>
+    input({ pages: [page('/', { resources: urls.map(script) })] });
+  const withContext = (
+    data: CrawlAuditInput,
+    context: Partial<NonNullable<CrawlAuditInput['thirdParty']>>,
+  ): CrawlAuditInput => ({
+    ...data,
+    thirdParty: {
+      known: null,
+      blocklist: null,
+      blocklistMissing: false,
+      scriptBytes: {},
+      ...context,
+    },
+  });
+
+  it('flags hijacked and suspicious script domains, never the platform', () => {
+    const data = loaded(
+      'https://cdn.polyfill.io/v3/polyfill.min.js',
+      'https://stripe-js.com/v3.js',
+      'https://cdn.shopify.com/s/files/app.js',
+      'https://static.klaviyo.com/onsite.js',
+    );
+    const { findings, execution } = run(thirdParty.suspiciousThirdParty, data);
+    expect(findings.map((f) => [f.entityKey, f.severity, f.findingType])).toEqual([
+      ['domain:cdn.polyfill.io', 'CRITICAL', 'DEFECT'],
+      ['domain:stripe-js.com', 'HIGH', 'WARNING'],
+    ]);
+    expect(execution).toMatchObject({ applicable: 3, partial: false });
+    // A blocklist that didn't load can't vouch for anything.
+    expect(
+      run(thirdParty.suspiciousThirdParty, withContext(data, { blocklistMissing: true })).execution
+        .partial,
+    ).toBe(true);
+  });
+
+  it('warns about domains no earlier audit saw, once there is a baseline', () => {
+    const data = loaded(
+      'https://static.klaviyo.com/onsite.js',
+      'https://widgets.example.org/w.js',
+      'https://cdn.judge.me/widget.js',
+    );
+    expect(run(thirdParty.newThirdParty, data).execution).toMatchObject({
+      status: 'NOT_APPLICABLE',
+      partial: true,
+    });
+    const { findings } = run(
+      thirdParty.newThirdParty,
+      withContext(data, { known: { 'static.klaviyo.com': '2026-12-01T00:00:00.000Z' } }),
+    );
+    expect(findings.map((f) => [f.entityKey, f.severity])).toEqual([
+      ['new-domain:cdn.judge.me', 'LOW'],
+      ['new-domain:widgets.example.org', 'HIGH'],
+    ]);
+  });
+
+  it('recommends trimming third parties past the project’s limits', () => {
+    const data = withContext(loaded('https://a.example.org/a.js', 'https://b.example.net/b.js'), {
+      scriptBytes: {
+        'https://a.example.org/a.js': 300 * 1024,
+        'https://b.example.net/b.js': 50 * 1024,
+      },
+    });
+    expect(run(thirdParty.thirdPartyWeight, data).findings).toEqual([]);
+    const strict = run(thirdParty.thirdPartyWeight, data, { maxDomains: 1, maxScriptKb: 100 });
+    expect(strict.findings[0]).toMatchObject({
+      entityKey: 'site',
+      title: '2 third-party domains, 350 KB of their scripts',
+    });
+    expect(strict.findings[0]?.evidence[1]).toMatchObject({
+      rows: [
+        ['a.example.org', 'Unknown vendor', '1', '300 KB'],
+        ['b.example.net', 'Unknown vendor', '1', '50 KB'],
+      ],
+    });
+  });
+
+  it('lists when each domain was first seen in the inventory', () => {
+    const data = withContext(
+      loaded('https://static.klaviyo.com/onsite.js', 'https://widgets.example.org/w.js'),
+      { known: { 'static.klaviyo.com': '2026-12-01T09:00:00.000Z' } },
+    );
+    const table = run(content.thirdPartyInventory, data).findings[0]?.evidence[0];
+    expect(table).toMatchObject({
+      rows: [
+        ['static.klaviyo.com', 'Klaviyo (marketing)', 'script', '1', '1', '2026-12-01'],
+        ['widgets.example.org', 'Unknown vendor', 'script', '1', '1', 'this audit'],
+      ],
+    });
   });
 });

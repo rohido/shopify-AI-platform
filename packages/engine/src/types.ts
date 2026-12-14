@@ -261,6 +261,17 @@ export interface CrawlAuditInput {
   scripts?: ScriptScan | null;
   /** Sensitive-file probes at the STANDARD level on self-hosted sites; null/absent otherwise. */
   files?: FileScan | null;
+  /** Third-party context the security job adds (P11-04, D-060); null/absent elsewhere. */
+  thirdParty?: {
+    /** When earlier audits first saw each domain (ISO); null on the first audit, the baseline. */
+    known: Readonly<Record<string, string>> | null;
+    /** The configured blocklist of malicious domains; null when none is configured. */
+    blocklist: ReadonlySet<string> | null;
+    /** A blocklist is configured but couldn't be loaded this time. */
+    blocklistMissing: boolean;
+    /** Third-party script sizes in bytes, where the servers said (`Content-Length`). */
+    scriptBytes: Readonly<Record<string, number>>;
+  } | null;
   /** The store's catalogue from this audit's sync; null/absent without a connected store. */
   store?: StoreOfferIndex | null;
   /** How the platform's own store domain answers (P7-02); null/absent when not probed. */
