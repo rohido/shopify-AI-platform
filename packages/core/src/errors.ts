@@ -22,6 +22,7 @@ export const ERROR_CODES = [
   'SHOPIFY_APP_NOT_CONFIGURED',
   'STORE_CONNECTION_FAILED',
   'STORE_NOT_CONNECTED',
+  'FIGMA_NOT_CONNECTED',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

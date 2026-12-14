@@ -29,6 +29,7 @@
     "@qa/core": "workspace:*",
     "@qa/crawler": "workspace:*",
     "@qa/engine": "workspace:*",
+    "@qa/figma": "workspace:*",
     "@qa/shopify": "workspace:*",
     "bullmq": "6.7.10",
     "ioredis": "6.1.0",

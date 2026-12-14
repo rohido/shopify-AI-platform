@@ -2,6 +2,8 @@ import type {
   AuditModule,
   CollectionType,
   DiscoverySource,
+  FigmaConnectionStatus,
+  FigmaFileStatus,
   FindingType,
   IssueCategory,
   IssueChangeReason,
@@ -788,4 +790,57 @@ export interface InvitationPreviewDto {
   email: string;
   role: MemberRole;
   expired: boolean;
+}
+
+/** The workspace's Figma account (D-056); the token itself is never sent back. */
+export interface FigmaConnectionDto {
+  status: FigmaConnectionStatus;
+  /** Why Figma refused the token, once it did. */
+  statusMessage: string | null;
+  /** The Figma account the token belongs to. */
+  handle: string;
+  connectedAt: string;
+}
+
+/** One screen of a design file. */
+export interface FigmaFrameDto {
+  id: string;
+  /** Figma's id for the frame. */
+  nodeId: string;
+  name: string;
+  page: string;
+  section: string | null;
+  width: number;
+  height: number;
+  /** Chosen for comparison: its render is downloaded and kept. */
+  selected: boolean;
+  /** Painting layers read from it. */
+  layers: number;
+  /** The stored render (cut at the image format's height limit); `current` once it shows the file's version. */
+  image: { width: number; height: number; current: boolean } | null;
+}
+
+export interface FigmaFileDto {
+  id: string;
+  fileKey: string;
+  name: string;
+  /** The link it was added with. */
+  link: string;
+  /** Figma's version id of the frames we hold; null before the first read. */
+  version: string | null;
+  status: FigmaFileStatus;
+  /** Why the last sync failed. */
+  error: string | null;
+  /** When Figma's request limit lets the next sync through. */
+  retryAt: string | null;
+  syncedAt: string | null;
+  frames: FigmaFrameDto[];
+}
+
+/** GET /projects/:id/design */
+export interface ProjectDesignDto {
+  connection: FigmaConnectionDto | null;
+  files: FigmaFileDto[];
+  /** How many frames a file may have chosen (`FIGMA_MAX_SELECTED_FRAMES`). */
+  maxSelectedFrames: number;
 }

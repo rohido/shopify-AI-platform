@@ -408,3 +408,26 @@ export const createInvitationSchema = z.object({
   role: z.enum(MEMBER_ROLES).exclude(['OWNER']),
 });
 export type CreateInvitationInput = z.infer<typeof createInvitationSchema>;
+
+/** A Figma personal access token (D-056), pasted from Figma's settings. */
+export const connectFigmaSchema = z.object({
+  token: z
+    .string()
+    .trim()
+    .min(20, 'Paste the personal access token Figma showed you')
+    .max(300)
+    .regex(/^[\x21-\x7e]+$/, 'Paste the token exactly as Figma shows it'),
+});
+export type ConnectFigmaInput = z.infer<typeof connectFigmaSchema>;
+
+/** A design file, by the link Figma's web app shows for it. */
+export const addFigmaFileSchema = z.object({
+  link: z.string().trim().min(1, 'Paste the link to the Figma file').max(2000),
+});
+export type AddFigmaFileInput = z.infer<typeof addFigmaFileSchema>;
+
+/** The frames of a file chosen for comparison (all others are unchosen). */
+export const selectFigmaFramesSchema = z.object({
+  frameIds: z.array(z.uuid()).max(1000),
+});
+export type SelectFigmaFramesInput = z.infer<typeof selectFigmaFramesSchema>;

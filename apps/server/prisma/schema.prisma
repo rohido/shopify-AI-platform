@@ -195,10 +195,11 @@ model Organization {
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  members     OrganizationMember[]
-  projects    Project[]
-  testRuns    TestRun[]
-  invitations Invitation[]
+  members         OrganizationMember[]
+  projects        Project[]
+  testRuns        TestRun[]
+  invitations     Invitation[]
+  figmaConnection FigmaConnection?
 
   @@map("organizations")
 }
@@ -292,6 +293,7 @@ model Project {
   schedule     AuditSchedule?
   notification ProjectNotification?
   syncRuns     SyncRun[]
+  figmaFiles   FigmaFile[]
 
   @@index([organizationId, deletedAt])
   @@index([organizationId, normalizedDomain])
@@ -1220,4 +1222,96 @@ model EmailMessage {
 
   @@index([organizationId, createdAt])
   @@map("email_messages")
+}
+
+enum FigmaConnectionStatus {
+  ACTIVE
+  INVALID
+}
+
+enum FigmaFileStatus {
+  PENDING
+  SYNCING
+  READY
+  FAILED
+}
+
+/// The workspace's Figma account (D-056): a personal access token now, OAuth when going SaaS.
+model FigmaConnection {
+  id             String                @id @default(uuid(7)) @db.Uuid
+  organizationId String                @unique @map("organization_id") @db.Uuid
+  tokenEncrypted String                @map("token_encrypted")
+  figmaUserId    String                @map("figma_user_id")
+  handle         String
+  status         FigmaConnectionStatus @default(ACTIVE)
+  statusMessage  String?               @map("status_message")
+  connectedById  String?               @map("connected_by") @db.Uuid
+  connectedAt    DateTime              @default(now()) @map("connected_at") @db.Timestamptz(3)
+  createdAt      DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime              @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("figma_connections")
+}
+
+/// A Figma file a project's store is compared with (P10-01).
+model FigmaFile {
+  id             String          @id @default(uuid(7)) @db.Uuid
+  organizationId String          @map("organization_id") @db.Uuid
+  projectId      String          @map("project_id") @db.Uuid
+  fileKey        String          @map("file_key")
+  link           String
+  name           String
+  /// Figma's version id of the document the frames were read from; null before the first read.
+  version        String?
+  status         FigmaFileStatus @default(PENDING)
+  error          String?
+  /// When Figma's request limit lets the next sync through (its Retry-After).
+  retryAt        DateTime?       @map("retry_at") @db.Timestamptz(3)
+  syncedAt       DateTime?       @map("synced_at") @db.Timestamptz(3)
+  createdAt      DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  frames  FigmaFrame[]
+
+  @@unique([projectId, fileKey])
+  @@index([organizationId])
+  @@map("figma_files")
+}
+
+/// One screen of a design file, with its painting layers normalized (@qa/core design.ts).
+model FigmaFrame {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  projectId      String   @map("project_id") @db.Uuid
+  figmaFileId    String   @map("figma_file_id") @db.Uuid
+  nodeId         String   @map("node_id")
+  name           String
+  page           String
+  section        String?
+  width          Float
+  height         Float
+  background     String?
+  /// DesignNode[] (@qa/core design.ts).
+  layers         Json
+  /// How many layers `layers` holds (lists don't load them).
+  layerCount     Int      @default(0) @map("layer_count")
+  /// Chosen for comparison: its render is downloaded and kept.
+  selected       Boolean  @default(false)
+  imageKey       String?  @map("image_key")
+  thumbKey       String?  @map("thumb_key")
+  imageWidth     Int?     @map("image_width")
+  imageHeight    Int?     @map("image_height")
+  /// The file version the stored render shows.
+  imageVersion   String?  @map("image_version")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  file FigmaFile @relation(fields: [figmaFileId], references: [id], onDelete: Cascade)
+
+  @@unique([figmaFileId, nodeId])
+  @@index([projectId])
+  @@map("figma_frames")
 }

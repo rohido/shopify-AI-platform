@@ -30,7 +30,8 @@ apps/server     NestJS 12 — src/main.ts = API, src/worker.ts = BullMQ workers 
   src/modules/  one folder per feature: controller + service + processor + tests
   prisma/       schema.prisma + migrations (generated client in src/generated, git-ignored)
 packages/core   shared contracts: enums, zod schemas, queue payloads, normalized domain models
-packages/*      pure engines added per phase: crawler (P1), engine (P2), shopify (P3), browser (P5)
+packages/*      pure engines added per phase: crawler (P1), engine (P2), shopify (P3), browser (P5),
+                figma (P10)
 docs/           PLAN.md (status), DECISIONS.md (why)
 ```
 
@@ -141,6 +142,11 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   added. Headers every store request needs (crawler access, P9-09) go on the context
   (`SessionOptions.storeHeaders` → `extraHTTPHeaders`) and the guard strips them for other hosts.
   `page.setExtraHTTPHeaders` inside a route handler hangs that page's navigation.
+- Figma counts file, node and image requests (tier 1) per seat and plan: a View/Collab seat or a
+  free-plan file gets about 20 a month (D-056). Only `FigmaSyncHandler` calls tier-1 endpoints, and
+  only when the file's version changed or a chosen frame lacks a current render; audits never call
+  Figma. Never retry a Figma request (the client has retries off): record the failure instead.
+  Tests assert tier-1 counts on the mock (`calls()`).
 - Storefront cookies come from `session.storefrontCookies()` (unlocked in the browser on first
   call, D-046). Call it only in modules that open the store.
 - Local Lighthouse (P7-06) runs its own Chromium behind its own per-run egress proxy, with the

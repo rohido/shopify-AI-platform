@@ -70,6 +70,19 @@ SHOPIFY_INSECURE_HTTP=true
 Open the project's **Store** tab, choose **Access token**, and use `demo-store` with the token the
 mock prints. The mock catalogue contains deliberate data problems for the content audits.
 
+To try the Figma design comparison without a Figma account, run the mock Figma API:
+
+```bash
+cp packages/figma/.env.example packages/figma/.env       # MOCK_FIGMA_HOST, MOCK_FIGMA_PORT
+pnpm --filter @qa/figma mock                             # figma.local on port 4650
+# apps/server/.env (development only)
+FIGMA_API_URL=http://figma.local
+CRAWLER_HOST_OVERRIDES=…,figma.local=127.0.0.1:4650
+```
+
+Open a project's **Design** tab, connect Figma with the token the mock prints and add the file link
+it prints; its frames show up to choose from.
+
 ## Commands
 
 | Command           | What it does                                                             |

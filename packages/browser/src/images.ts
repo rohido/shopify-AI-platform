@@ -1,12 +1,32 @@
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
 
-/** Screenshots are stored as WebP (PRD cost rule): ~10× smaller than PNG at this quality. */
+/** The longest side a WebP image can have (the format's own limit). */
+export const WEBP_MAX_SIDE = 16_383;
+
+/**
+ * Screenshots and design renders are stored as WebP (PRD cost rule): ~10× smaller than PNG at
+ * this quality. What lies beyond the format's limit is cut off, not scaled down, so a very long
+ * page keeps its scale (its top is what gets compared).
+ */
 export async function toWebp(
   png: Buffer,
   quality = 80,
 ): Promise<{ image: Buffer; width: number; height: number }> {
-  const { data, info } = await sharp(png).webp({ quality }).toBuffer({ resolveWithObject: true });
+  const image = sharp(png);
+  const { width = 0, height = 0 } = await image.metadata();
+  const fits = width <= WEBP_MAX_SIDE && height <= WEBP_MAX_SIDE;
+  const { data, info } = await (fits
+    ? image
+    : image.extract({
+        left: 0,
+        top: 0,
+        width: Math.min(width, WEBP_MAX_SIDE),
+        height: Math.min(height, WEBP_MAX_SIDE),
+      })
+  )
+    .webp({ quality })
+    .toBuffer({ resolveWithObject: true });
   return { image: data, width: info.width, height: info.height };
 }
 

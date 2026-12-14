@@ -59,6 +59,9 @@ importers:
       '@qa/engine':
         specifier: workspace:*
         version: link:../../packages/engine
+      '@qa/figma':
+        specifier: workspace:*
+        version: link:../../packages/figma
       '@qa/shopify':
         specifier: workspace:*
         version: link:../../packages/shopify
@@ -280,6 +283,28 @@ importers:
       '@qa/core':
         specifier: workspace:*
         version: link:../core
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/node':
+        specifier: 26.6.11
+        version: 26.6.11
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(vite@8.3.8(@types/node@26.6.11)(jiti@2.7.0))
+
+  packages/figma:
+    dependencies:
+      '@qa/core':
+        specifier: workspace:*
+        version: link:../core
+      '@qa/crawler':
+        specifier: workspace:*
+        version: link:../crawler
       zod:
         specifier: 4.6.7
         version: 4.6.7

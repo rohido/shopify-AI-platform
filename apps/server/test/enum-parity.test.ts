@@ -3,6 +3,8 @@ import {
   COLLECTION_TYPES,
   DISCOVERY_SOURCES,
   EMAIL_STATUSES,
+  FIGMA_CONNECTION_STATUSES,
+  FIGMA_FILE_STATUSES,
   INVENTORY_POLICIES,
   MEMBER_ROLES,
   PAGE_TYPES,
@@ -30,6 +32,8 @@ import {
   CollectionType,
   DiscoverySource,
   EmailStatus,
+  FigmaConnectionStatus,
+  FigmaFileStatus,
   InventoryPolicy,
   MemberRole,
   PageType,
@@ -79,6 +83,8 @@ describe('enum parity between Prisma and @qa/core', () => {
     ['RunTrigger', RunTrigger, RUN_TRIGGERS],
     ['UxTestStatus', UxTestStatus, UX_TEST_STATUSES],
     ['EmailStatus', EmailStatus, EMAIL_STATUSES],
+    ['FigmaConnectionStatus', FigmaConnectionStatus, FIGMA_CONNECTION_STATUSES],
+    ['FigmaFileStatus', FigmaFileStatus, FIGMA_FILE_STATUSES],
   ])('%s', (_name, prismaEnum, coreValues) => {
     expect(Object.values(prismaEnum)).toEqual([...coreValues]);
   });

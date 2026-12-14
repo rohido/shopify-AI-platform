@@ -1171,3 +1171,32 @@ domain and at most three months.
   a store stops an unsigned audit, the finding tells the merchant how to authorize it.
 - **Our own signature** (a key directory on our domain, registered with Shopify) would cover every
   store without merchant action; it needs the production domain and is left for Phase 13.
+
+### D-056 · Figma designs: one connection per workspace, files per project, few API calls (Phase 10) · 2026-12-11
+
+Since 2025-11-17 Figma's REST API counts file, node and image requests (tier 1) per seat and plan:
+up to 20 a month for View/Collab seats and for files on the free Starter plan, 10–20 a minute
+for Full/Dev seats on paid plans. Personal access tokens last at most 90 days.
+
+- **One Figma connection per workspace** (organization). An agency keeps its designs in one Figma
+  account, and a token that expires every three months is replaced once, not per project.
+  Personal access token now (scopes `current_user:read`, `file_content:read`,
+  `file_metadata:read`), checked with `GET /v1/me` (tier 3), encrypted at rest, never returned or
+  logged; Figma OAuth when going SaaS (same storage, plus refresh). A token Figma refuses marks
+  the connection invalid and the page asks for a new one.
+- **Design files per project, read only when they changed.** A file is added by its link. Each
+  sync asks for its version with the metadata call (tier 3) and reads the document (tier 1) only
+  when the version is new: one tier-1 request per design change. Every top-level frame (sections
+  included) is kept with its visible layers normalized: box, text and type style, solid and image
+  fills, strokes, radii, shadows, opacity (`@qa/core` design model; Figma's own shapes stay in
+  `packages/figma`).
+- **Images only for chosen frames**, all in one images request (tier 1) at scale 1 with the
+  frame's own bounds, downloaded at once (Figma's links expire after 30 days) and stored as
+  WebP. `FIGMA_MAX_SELECTED_FRAMES` caps the choice; a document over `FIGMA_MAX_FILE_MB` is refused
+  with the reason.
+- **Audits never call Figma.** Comparisons (P10-03) use the stored frames, so an expired token or
+  a used-up limit only stops re-syncing.
+- **A limit Figma reports is shown, not retried.** The sync fails with when to try again
+  (`Retry-After`) and which limit it was (plan tier and seat headers).
+- **Local work** uses a mock Figma API (`pnpm --filter @qa/figma mock`) serving a small store
+  design: tests count its tier-1 requests.

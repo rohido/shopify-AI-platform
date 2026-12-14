@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { imageSignals } from '../src/index.js';
+import { imageSignals, toWebp, WEBP_MAX_SIDE } from '../src/index.js';
 
 /** A deterministic product-shot-like scene: shapes with crisp edges on a light background. */
 function scene(seed: number, fill = '#1f3a5f', size = 800): Promise<Buffer> {
@@ -89,5 +89,23 @@ describe('image signals (P8-04)', () => {
     const [blank, tiny] = await Promise.all([imageSignals(flat), imageSignals(small)]);
     expect(blank.contrast).toBeLessThan(1);
     expect(tiny).toMatchObject({ width: 300, sharpness: null });
+  });
+});
+
+describe('WebP storage', () => {
+  it('cuts what lies beyond the format’s limit instead of scaling the page down', async () => {
+    const tall = await sharp({
+      create: { width: 40, height: WEBP_MAX_SIDE + 600, channels: 3, background: '#336699' },
+    })
+      .png()
+      .toBuffer();
+    const stored = await toWebp(tall);
+    expect([stored.width, stored.height]).toEqual([40, WEBP_MAX_SIDE]);
+    const small = await toWebp(
+      await sharp({ create: { width: 30, height: 20, channels: 3, background: '#000' } })
+        .png()
+        .toBuffer(),
+    );
+    expect([small.width, small.height]).toEqual([30, 20]);
   });
 });

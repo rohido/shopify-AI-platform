@@ -28,6 +28,9 @@ export const queryKeys = {
     ['org', orgId, 'run', runId, 'results', module] as const,
   store: (orgId: string, projectId: string) =>
     ['org', orgId, 'projects', projectId, 'store'] as const,
+  /** A project's design files; every project's view shows the workspace's Figma connection. */
+  design: (orgId: string, projectId: string) =>
+    ['org', orgId, 'projects', projectId, 'design'] as const,
   storeList: (
     orgId: string,
     projectId: string,

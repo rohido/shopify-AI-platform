@@ -116,6 +116,10 @@ export function runProgressChannel(testRunId: string): string {
   return `qa:run-progress:${testRunId}`;
 }
 
+/** Reads a design file from Figma: its frames when the version changed, renders of chosen ones. */
+export const figmaSyncJobPayloadSchema = z.object({ figmaFileId: z.uuid() });
+export type FigmaSyncJobPayload = z.infer<typeof figmaSyncJobPayloadSchema>;
+
 export const reportJobPayloadSchema = z.object({ reportId: z.uuid() });
 export type ReportJobPayload = z.infer<typeof reportJobPayloadSchema>;
 

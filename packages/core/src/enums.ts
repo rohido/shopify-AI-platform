@@ -164,6 +164,14 @@ export type StoreConnectionStatus = (typeof STORE_CONNECTION_STATUSES)[number];
 export const SYNC_RUN_STATUSES = ['PENDING', 'RUNNING', 'COMPLETED', 'FAILED'] as const;
 export type SyncRunStatus = (typeof SYNC_RUN_STATUSES)[number];
 
+/** A workspace's Figma connection (D-056): INVALID once Figma refuses its token. */
+export const FIGMA_CONNECTION_STATUSES = ['ACTIVE', 'INVALID'] as const;
+export type FigmaConnectionStatus = (typeof FIGMA_CONNECTION_STATUSES)[number];
+
+/** A design file's last sync with Figma. */
+export const FIGMA_FILE_STATUSES = ['PENDING', 'SYNCING', 'READY', 'FAILED'] as const;
+export type FigmaFileStatus = (typeof FIGMA_FILE_STATUSES)[number];
+
 export const SYNC_TRIGGERS = ['CONNECT', 'MANUAL', 'AUDIT', 'WEBHOOK'] as const;
 export type SyncTrigger = (typeof SYNC_TRIGGERS)[number];
 

@@ -69,6 +69,12 @@ const envSchema = z.object({
    * password-protected store): lab metrics only (P7-06).
    */
   LOCAL_LIGHTHOUSE: z.stringbool().default(true),
+  /** Figma's REST API (D-056); a local mock (`pnpm --filter @qa/figma mock`) in development. */
+  FIGMA_API_URL: z.url().default('https://api.figma.com'),
+  /** The largest Figma document or frame render taken in, in MB (D-056). */
+  FIGMA_MAX_FILE_MB: z.coerce.number().int().min(1).max(1024).default(64),
+  /** How many frames of one design file may be chosen for comparison; each is rendered and kept. */
+  FIGMA_MAX_SELECTED_FRAMES: z.coerce.number().int().min(1).max(500).default(30),
 });
 
 export interface AppConfig {
@@ -98,6 +104,7 @@ export interface AppConfig {
   mail: { driver: 'file' | 'ses'; from: string; dir: string; sesRegion: string | null };
   pagespeedApiKey: string | null;
   localLighthouse: boolean;
+  figma: { apiUrl: string; maxBodyBytes: number; maxSelectedFrames: number };
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -186,7 +193,20 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
     },
     pagespeedApiKey: env.PAGESPEED_API_KEY ?? null,
     localLighthouse: env.LOCAL_LIGHTHOUSE,
+    figma: {
+      apiUrl: parseFigmaApiUrl(env.FIGMA_API_URL, env.NODE_ENV === 'production'),
+      maxBodyBytes: env.FIGMA_MAX_FILE_MB * 1024 * 1024,
+      maxSelectedFrames: env.FIGMA_MAX_SELECTED_FRAMES,
+    },
   };
+}
+
+/** The workspace's Figma token travels with every request: never in clear in production. */
+function parseFigmaApiUrl(raw: string, isProduction: boolean): string {
+  if (isProduction && new URL(raw).protocol !== 'https:') {
+    throw new Error('FIGMA_API_URL must use HTTPS in production');
+  }
+  return raw.replace(/\/+$/, '');
 }
 
 function parseShopifyApp(clientId?: string, clientSecret?: string): AppConfig['shopifyApp'] {

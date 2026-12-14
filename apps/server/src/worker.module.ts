@@ -16,6 +16,8 @@ import { UiAuditHandler } from './modules/browser-audit/ui-audit.handler.js';
 import { UxAuditHandler } from './modules/browser-audit/ux-audit.handler.js';
 import { DiscoveryHandler } from './modules/discovery/discovery.handler.js';
 import { DiscoveryModule } from './modules/discovery/discovery.module.js';
+import { FigmaWorkerModule } from './modules/figma/figma.module.js';
+import { FigmaSyncHandler } from './modules/figma/figma-sync.handler.js';
 import { NotificationHandler } from './modules/notifications/notification.handler.js';
 import { NotificationsWorkerModule } from './modules/notifications/notifications-worker.module.js';
 import { OrchestratorHandler } from './modules/orchestrator/orchestrator.handler.js';
@@ -60,6 +62,7 @@ export class WorkerModule {
         NotificationsWorkerModule,
         SchedulesWorkerModule,
         PerformanceModule,
+        FigmaWorkerModule,
       ],
       providers: [
         OutboxDispatcher,
@@ -81,6 +84,7 @@ export class WorkerModule {
             NotificationHandler,
             ScheduleHandler,
             PerformanceAuditHandler,
+            FigmaSyncHandler,
           ],
         },
       ],
