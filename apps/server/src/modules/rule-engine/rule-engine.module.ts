@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import type { ContentJobType } from '@qa/engine';
 import { CrawlerNetworkModule } from '../../common/crawler/crawler-network.module.js';
+import { AiWorkerModule } from '../ai/ai.module.js';
 import { OrchestratorModule } from '../orchestrator/orchestrator.module.js';
 import {
   CONTENT_AUDIT_HANDLERS,
@@ -30,7 +31,7 @@ import { TransportProbeService } from './transport-probe.service.js';
 
 /** Worker side of the rule-based modules: SEO, Security, the Content sub-modules and the storefront reconciliation. */
 @Module({
-  imports: [OrchestratorModule, CrawlerNetworkModule],
+  imports: [OrchestratorModule, CrawlerNetworkModule, AiWorkerModule],
   providers: [
     CrawlInputLoader,
     StoreInputLoader,

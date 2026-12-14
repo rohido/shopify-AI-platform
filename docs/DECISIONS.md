@@ -1415,3 +1415,29 @@ Which model runs content quality is decided by measurement, not by price alone (
   500 products and 50 articles (D-026's typical store; `--products`, `--articles`).
 - **Running it** (`pnpm --filter @qa/server ai:eval`) needs the Model Studio key; until then it is
   tested against the mock (a perfect and a careless model).
+
+### D-065 · AI content review in audits: advisory findings that quote the text (Phase 12) · 2026-12-14
+
+The first AI use case in audits (P12-03): the content-quality task of D-064 on the store's own texts.
+
+- **A CONTENT sub-job** (`ai-content`, queue `ai-analysis`) reads the synced snapshot like the other
+  content jobs and is skipped, never failed, when store data is off, the store isn't connected, the
+  project turns AI off (`enableAiAnalysis`, default on) or the platform has no AI provider.
+- **What it reads:** live products with a description and articles with a body, most recently
+  updated first, through the AI gateway (D-063). Published items are public data; products not on
+  the online store and draft articles are private and stay home until `AI_PRIVATE_DATA_ALLOWED`.
+  Texts unchanged since their last review come from the cache for free; new requests stop at
+  `AI_CONTENT_MAX_REQUESTS` (500) and at the budgets, and what's left waits for the next audit.
+  `AI_CONCURRENCY` (4) requests run at once.
+- **Findings:** eleven rules (`content.ai.product_*`, `content.ai.article_*`), one per issue type and
+  record kind, in a new issue category `CONTENT_QUALITY`. Each finding quotes the text (only quotes
+  `verifiedContentIssues` found as whole words) or says what is missing, carries the model's
+  confidence, a table of what was found with the suggested fix, and which model reviewed it.
+  Weight 0 and never DEFECTs: AI findings never move a score and never override a deterministic
+  check (P12-04). THIN is only reported for texts long enough to pass the word-count rules, so the
+  AI adds "long but says nothing", never a second "too short". Texts left unreviewed make the rules
+  partial, so their earlier findings stay open.
+- **Cache key** includes the provider's address next to model and content: a mock's or another
+  provider's answers under the same model name never reach a real run.
+- **UI:** the Content results get a Content quality tab (what was reviewed, from cache, skipped and
+  why, the model; then the findings); project settings get the AI analysis switch.

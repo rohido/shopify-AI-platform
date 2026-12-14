@@ -64,6 +64,13 @@ const NEEDS: Record<ContentJobType, Needs> = {
     collections: true,
     articles: true,
   },
+  'ai-content': {
+    descriptions: true,
+    media: false,
+    inventory: false,
+    collections: false,
+    articles: true,
+  },
 };
 
 const NO_TEXT: HtmlFacts = { text: '', wordCount: 0, headings: [], images: [], links: [] };

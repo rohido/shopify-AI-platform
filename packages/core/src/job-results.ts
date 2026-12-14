@@ -314,6 +314,20 @@ export const mediaFactsSchema = z.object({
 });
 export type MediaFacts = z.infer<typeof mediaFactsSchema>;
 
+/** The AI content review of an audit (P12-03): what it read and why the rest wasn't. */
+export const contentAiFactsSchema = z.object({
+  kind: z.literal('CONTENT_AI'),
+  reviewed: count,
+  /** Texts unchanged since an earlier review: answered from the cache, at no cost. */
+  fromCache: count,
+  withIssues: count,
+  issues: count,
+  /** Texts not reviewed this audit, by reason (budget, request limit, private data, failure). */
+  unreviewed: z.array(z.object({ reason: z.string(), count })),
+  models: z.array(z.string()),
+});
+export type ContentAiFacts = z.infer<typeof contentAiFactsSchema>;
+
 /** UI Basic run facts (P5): what was rendered, at which viewports. */
 export const uiFactsSchema = z.object({
   kind: z.literal('UI'),
@@ -416,6 +430,7 @@ export const moduleFactsSchema = z.discriminatedUnion('kind', [
   collectionFactsSchema,
   blogFactsSchema,
   mediaFactsSchema,
+  contentAiFactsSchema,
 ]);
 export type ModuleFacts = z.infer<typeof moduleFactsSchema>;
 

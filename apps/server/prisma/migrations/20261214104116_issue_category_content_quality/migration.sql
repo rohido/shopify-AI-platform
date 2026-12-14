@@ -1,0 +1,2 @@
+-- AlterEnum
+ALTER TYPE "IssueCategory" ADD VALUE 'CONTENT_QUALITY';

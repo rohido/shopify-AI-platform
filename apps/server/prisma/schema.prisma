@@ -151,6 +151,7 @@ enum IssueCategory {
   BLOG
   MEDIA
   SECURITY
+  CONTENT_QUALITY
 }
 
 enum RuleScope {

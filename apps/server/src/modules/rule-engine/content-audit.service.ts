@@ -13,6 +13,7 @@ import {
   CONTENT_RULES_BY_JOB,
   type ContentJobType,
   collectionFacts,
+  contentAiFacts,
   imagesToAnalyse,
   inventoryFacts,
   mediaFacts,
@@ -24,6 +25,7 @@ import {
 import { type Job, UnrecoverableError } from 'bullmq';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import type { QueueHandler } from '../../worker/queue-handler.js';
+import { ContentReviewService } from '../ai/content-review.service.js';
 import { type ModuleJobOutcome, ModuleJobRunner } from '../orchestrator/module-job.runner.js';
 import { ImageProbeService, MAX_ANALYSED_IMAGES } from './image-probe.service.js';
 import { RuleAuditService } from './rule-audit.service.js';
@@ -36,6 +38,7 @@ export const CONTENT_JOB_QUEUES: Record<ContentJobType, QueueName> = {
   'collection-audit': QUEUES.collectionAudit,
   'blog-audit': QUEUES.blogAudit,
   'media-audit': QUEUES.mediaAudit,
+  'ai-content': QUEUES.aiAnalysis,
 };
 
 const FACTS: Record<
@@ -47,6 +50,7 @@ const FACTS: Record<
   'collection-audit': (input) => collectionFacts(input),
   'blog-audit': (input) => blogFacts(input),
   'media-audit': mediaFacts,
+  'ai-content': (input) => contentAiFacts(input),
 };
 
 /**
@@ -62,6 +66,7 @@ export class ContentAuditService {
     private readonly loader: StoreInputLoader,
     private readonly audit: RuleAuditService,
     private readonly images: ImageProbeService,
+    private readonly reviews: ContentReviewService,
   ) {}
 
   handle(job: Job, jobType: ContentJobType): Promise<void> {
@@ -93,7 +98,9 @@ export class ContentAuditService {
       ? 'Store data checks are turned off for this audit'
       : jobType === 'inventory-audit' && !configuration.enableInventoryAudit
         ? 'Inventory checks are turned off for this audit'
-        : null;
+        : jobType === 'ai-content' && !configuration.enableAiAnalysis
+          ? 'AI analysis is turned off for this audit'
+          : null;
     if (disabled) {
       return { status: 'SKIPPED', result: { reason: 'DISABLED', message: disabled } };
     }
@@ -117,7 +124,26 @@ export class ContentAuditService {
         },
       };
     }
-    const input = jobType === 'media-audit' ? await this.withImages(loaded) : loaded;
+    if (jobType === 'ai-content' && !this.reviews.enabled) {
+      // AI is optional (P12-04): without a provider the audit is complete without it.
+      return {
+        status: 'SKIPPED',
+        result: { reason: 'AI_UNAVAILABLE', message: 'No AI provider is configured' },
+      };
+    }
+    const input =
+      jobType === 'media-audit'
+        ? await this.withImages(loaded)
+        : jobType === 'ai-content'
+          ? {
+              ...loaded,
+              contentReviews: await this.reviews.review(loaded, {
+                organizationId: run.organizationId,
+                projectId: run.projectId,
+                testRunId,
+              }),
+            }
+          : loaded;
     return this.audit.execute({
       context: {
         testRunId,

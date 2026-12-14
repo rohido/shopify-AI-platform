@@ -1,6 +1,7 @@
 import type {
   BlogFacts,
   CollectionFacts,
+  ContentAiFacts,
   InventoryFacts,
   MediaFacts,
   ProductFacts,
@@ -240,5 +241,19 @@ export function mediaFacts(input: StoreAuditInput, result: RuleRunResult): Media
     analysedImages: Object.keys(input.imageSignals).length,
     blurryImages: failedOf(result, 'content.media.blurry'),
     duplicatePictures: failedOf(result, 'content.media.duplicate_across_products'),
+  };
+}
+
+/** What the AI content review read this audit (P12-03). */
+export function contentAiFacts(input: StoreAuditInput): ContentAiFacts {
+  const reviews = input.contentReviews?.reviews ?? [];
+  return {
+    kind: 'CONTENT_AI',
+    reviewed: reviews.length,
+    fromCache: reviews.filter((review) => review.cached).length,
+    withIssues: reviews.filter((review) => review.issues.length > 0).length,
+    issues: reviews.reduce((total, review) => total + review.issues.length, 0),
+    unreviewed: input.contentReviews?.unreviewed ?? [],
+    models: [...new Set(reviews.map((review) => review.model))],
   };
 }

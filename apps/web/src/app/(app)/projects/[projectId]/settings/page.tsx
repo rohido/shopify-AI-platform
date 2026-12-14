@@ -70,6 +70,7 @@ const settingsSchema = z.object({
   maxPages: auditConfigurationSchema.shape.maxPages,
   maxDepth: auditConfigurationSchema.shape.maxDepth,
   includeExternalLinks: z.boolean(),
+  enableAiAnalysis: z.boolean(),
   securityScanLevel: z.enum(OFFERED_SCAN_LEVELS),
 });
 type SettingsInput = z.input<typeof settingsSchema>;
@@ -91,6 +92,7 @@ function SettingsForm({ project, editable }: { project: ProjectDto; editable: bo
       maxPages: project.configuration.maxPages,
       maxDepth: project.configuration.maxDepth,
       includeExternalLinks: project.configuration.includeExternalLinks,
+      enableAiAnalysis: project.configuration.enableAiAnalysis,
       securityScanLevel: defaultScanLevel(project),
     },
   });
@@ -106,6 +108,7 @@ function SettingsForm({ project, editable }: { project: ProjectDto; editable: bo
           maxPages: values.maxPages,
           maxDepth: values.maxDepth,
           includeExternalLinks: values.includeExternalLinks,
+          enableAiAnalysis: values.enableAiAnalysis,
           securityScanLevel: values.securityScanLevel,
         },
       });
@@ -116,6 +119,7 @@ function SettingsForm({ project, editable }: { project: ProjectDto; editable: bo
         maxPages: saved.configuration.maxPages,
         maxDepth: saved.configuration.maxDepth,
         includeExternalLinks: saved.configuration.includeExternalLinks,
+        enableAiAnalysis: saved.configuration.enableAiAnalysis,
         securityScanLevel: defaultScanLevel(saved),
       });
       toast.success('Settings saved');
@@ -245,6 +249,24 @@ function SettingsForm({ project, editable }: { project: ProjectDto; editable: bo
                     />
                     <Label htmlFor="includeExternalLinks" className="font-normal">
                       Check external links for broken destinations
+                    </Label>
+                  </Field>
+                )}
+              />
+              <Controller
+                control={form.control}
+                name="enableAiAnalysis"
+                render={({ field }) => (
+                  <Field orientation="horizontal">
+                    <Checkbox
+                      id="enableAiAnalysis"
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                      disabled={!editable}
+                    />
+                    <Label htmlFor="enableAiAnalysis" className="font-normal">
+                      Review product descriptions and articles with AI (advisory; needs the
+                      platform’s AI provider)
                     </Label>
                   </Field>
                 )}

@@ -71,14 +71,43 @@ describe('AI cost controls (P12-02)', () => {
     mock.queue(completion(ANSWER, { input: 100, output: 20 }));
     const first = await ai.run('CONTENT_QUALITY', scope(), request('Soft organic cotton tee.'));
     const again = await ai.run('CONTENT_QUALITY', scope(), request('Soft organic cotton tee.'));
-    expect(first).toEqual({ status: 'DONE', data: ANSWER, cached: false, costMicroUsd: 6 });
-    expect(again).toEqual({ status: 'DONE', data: ANSWER, cached: true, costMicroUsd: 0 });
+    expect(first).toEqual({
+      status: 'DONE',
+      data: ANSWER,
+      model: 'qwen3.7-flash',
+      cached: false,
+      costMicroUsd: 6,
+    });
+    expect(again).toEqual({
+      status: 'DONE',
+      data: ANSWER,
+      model: 'qwen3.7-flash',
+      cached: true,
+      costMicroUsd: 0,
+    });
     expect(mock.requests().length - sentBefore).toBe(1);
     // 100 input tokens at $0.03/M and 20 output at $0.13/M: 5.6 micro-dollars, rounded up.
     expect(await calls()).toEqual([
       { status: 'SUCCEEDED', costMicroUsd: 6, error: null, testRunId: null },
       { status: 'CACHED', costMicroUsd: 0, error: null, testRunId: null },
     ]);
+  });
+
+  it('never serves one provider’s answer to another under the same model name', async () => {
+    mock.queue(completion(ANSWER));
+    const sentBefore = mock.requests().length;
+    await gateway().run('CONTENT_QUALITY', scope(), request('Shared text'));
+    const elsewhere = gateway({ AI_BASE_URL: mock.baseUrl.replace('/v1', '/v1/') });
+    expect(await elsewhere.run('CONTENT_QUALITY', scope(), request('Shared text'))).toMatchObject({
+      cached: true,
+    });
+    // Another provider gets asked itself (this one refuses the unknown address).
+    const other = gateway({ AI_BASE_URL: `${mock.baseUrl}/other` });
+    expect(await other.run('CONTENT_QUALITY', scope(), request('Shared text'))).toMatchObject({
+      status: 'FAILED',
+      kind: 'BAD_REQUEST',
+    });
+    expect(mock.requests().length - sentBefore).toBe(1);
   });
 
   it('masks credentials and personal data before anything leaves', async () => {

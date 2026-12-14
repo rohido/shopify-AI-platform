@@ -145,6 +145,7 @@ describe('Content & Store Data audit (Phase 4)', () => {
       'blog-audit',
       'media-audit',
       'content-linking',
+      'ai-content',
     ]);
     const products = results.facts.find((facts) => facts.kind === 'CONTENT_PRODUCTS');
     expect(products).toMatchObject({

@@ -123,6 +123,7 @@ export function ContentDashboard({ results }: { results: ModuleResultsDto }) {
   const params = useSearchParams();
   const requested = params.get('tab') ?? 'overview';
   const tab = TAB_VALUES.has(requested) ? requested : 'overview';
+  const aiJob = results.jobs.find((job) => job.jobType === 'ai-content');
   const findingsIn = (areas: string[]) =>
     results.executions
       .filter((execution) => areas.includes(execution.area))
@@ -149,7 +150,7 @@ export function ContentDashboard({ results }: { results: ModuleResultsDto }) {
             {area.label} · {findingsIn(area.areas)}
           </TabsTrigger>
         ))}
-        <TabsTrigger value="quality">Content quality</TabsTrigger>
+        <TabsTrigger value="quality">Content quality · {findingsIn(['ai'])}</TabsTrigger>
       </TabsList>
 
       <TabsContent value="overview" className="space-y-4 pt-4">
@@ -180,20 +181,38 @@ export function ContentDashboard({ results }: { results: ModuleResultsDto }) {
         </TabsContent>
       ))}
 
-      <TabsContent value="quality" className="pt-4">
-        <Empty className="border border-dashed">
-          <EmptyHeader>
-            <EmptyMedia variant="icon">
-              <SparklesIcon />
-            </EmptyMedia>
-            <EmptyTitle>AI content review arrives in Phase 12</EmptyTitle>
-            <EmptyDescription>
-              Grammar, repeated paragraphs, thin or incomplete copy and inconsistent units will be
-              reviewed by the AI layer as advisory recommendations, each quoting the original text.
-              The deterministic checks in the other tabs already run on every audit.
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
+      <TabsContent value="quality" className="space-y-4 pt-4">
+        {/* Only the visible tab mounts its issue list: the lists share URL filters. */}
+        {tab === 'quality' ? (
+          <>
+            {results.facts.some((facts) => facts.kind === 'CONTENT_AI') ? (
+              <ContentFactsView
+                facts={results.facts.filter((facts) => facts.kind === 'CONTENT_AI')}
+              />
+            ) : (
+              <Empty className="border border-dashed">
+                <EmptyHeader>
+                  <EmptyMedia variant="icon">
+                    <SparklesIcon />
+                  </EmptyMedia>
+                  <EmptyTitle>No AI review in this audit</EmptyTitle>
+                  <EmptyDescription>
+                    {aiJob?.message ??
+                      'The AI review reads product descriptions and articles for grammar, placeholders, contradictions, mixed-up units and missing details. It runs when the platform has an AI provider.'}
+                  </EmptyDescription>
+                </EmptyHeader>
+              </Empty>
+            )}
+            <IssuesView
+              projectId={results.projectId}
+              scope={{
+                testRunId: results.testRunId,
+                module: 'CONTENT',
+                category: 'CONTENT_QUALITY',
+              }}
+            />
+          </>
+        ) : null}
       </TabsContent>
     </Tabs>
   );

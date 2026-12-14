@@ -15,13 +15,15 @@ export type AiDataClass = 'PUBLIC' | 'PRIVATE';
 
 export interface AiGatewayRequest<T> extends AiTaskRequest<T> {
   dataClass: AiDataClass;
+  /** Answer only from the cache: the caller's request allowance is used up (skipped as LIMIT). */
+  cacheOnly?: boolean;
 }
 
-export type AiSkipReason = 'DISABLED' | 'PRIVATE_DATA' | 'BUDGET' | 'TOO_LARGE';
+export type AiSkipReason = 'DISABLED' | 'PRIVATE_DATA' | 'BUDGET' | 'TOO_LARGE' | 'LIMIT';
 
 /** AI never stops an audit (P12-04): callers get an answer, or a reason they got none. */
 export type AiOutcome<T> =
-  | { status: 'DONE'; data: T; cached: boolean; costMicroUsd: number }
+  | { status: 'DONE'; data: T; model: string; cached: boolean; costMicroUsd: number }
   | { status: 'SKIPPED'; reason: AiSkipReason; message: string }
   | { status: 'FAILED'; kind: AiErrorKind; message: string };
 
@@ -48,7 +50,7 @@ export class AiGatewayService {
     if (!this.ai.enabled) {
       return skipped('DISABLED', 'No AI provider is configured');
     }
-    const { dataClass, ...rest } = request;
+    const { dataClass, cacheOnly, ...rest } = request;
     if (dataClass === 'PRIVATE' && !this.config.ai.privateDataAllowed) {
       return skipped(
         'PRIVATE_DATA',
@@ -61,11 +63,14 @@ export class AiGatewayService {
       maxOutputTokens: rest.maxOutputTokens ?? this.config.ai.maxOutputTokens,
     };
     const model = this.ai.modelFor(task);
-    const key = cacheKeyOf(task, model, prepared);
+    const key = cacheKeyOf(this.config.ai.baseUrl, task, model, prepared);
     const hit = await this.cached(scope.organizationId, key, prepared);
     if (hit !== undefined) {
       await this.budgets.recordCached(scope, task, model);
-      return { status: 'DONE', data: hit, cached: true, costMicroUsd: 0 };
+      return { status: 'DONE', data: hit, model, cached: true, costMicroUsd: 0 };
+    }
+    if (cacheOnly) {
+      return skipped('LIMIT', 'The request allowance of this run is used up');
     }
     const estimated = this.ai.estimate(task, prepared);
     if (estimated > this.config.ai.maxInputTokens) {
@@ -100,7 +105,7 @@ export class AiGatewayService {
         costMicroUsd: cost,
       });
       await this.store(scope.organizationId, task, key, result.data);
-      return { status: 'DONE', data: result.data, cached: false, costMicroUsd: cost };
+      return { status: 'DONE', data: result.data, model, cached: false, costMicroUsd: cost };
     } catch (error) {
       const failure = error instanceof AiError ? error : null;
       await this.budgets.settle(callId, {
@@ -163,10 +168,19 @@ const skipped = <T>(reason: AiSkipReason, message: string): AiOutcome<T> => ({
   message,
 });
 
-/** Same task, model, schema, instructions and (redacted) content → same answer. */
-function cacheKeyOf(task: AiTask, model: string, request: AiTaskRequest<unknown>): string {
+/**
+ * Same provider, task, model, schema, instructions and (redacted) content → same answer. The
+ * provider's address keeps another provider's (or a mock's) answers under the same model name out.
+ */
+function cacheKeyOf(
+  provider: string,
+  task: AiTask,
+  model: string,
+  request: AiTaskRequest<unknown>,
+): string {
   return sha256(
     JSON.stringify({
+      provider,
       task,
       model,
       schemaName: request.schemaName,

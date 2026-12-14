@@ -1,6 +1,7 @@
 import type {
   BlogFacts,
   CollectionFacts,
+  ContentAiFacts,
   InventoryFacts,
   MediaFacts,
   ModuleFacts,
@@ -171,6 +172,34 @@ function Media({ facts }: { facts: MediaFacts }) {
       <Metric label="Images analysed" value={facts.analysedImages} />
       <Metric label="Look blurry" {...flag(facts.blurryImages)} />
       <Metric label="Same picture, other products" {...flag(facts.duplicatePictures)} />
+    </Section>
+  );
+}
+
+const UNREVIEWED_REASONS: Record<string, string> = {
+  BUDGET: 'AI budget used up',
+  LIMIT: 'over the request limit',
+  PRIVATE_DATA: 'unpublished, kept private',
+  TOO_LARGE: 'too long',
+  FAILED: 'AI provider failed',
+};
+
+/** What the AI content review read (P12-03): its findings are advisory and don't move the score. */
+function AiReview({ facts }: { facts: ContentAiFacts }) {
+  return (
+    <Section title="AI content review">
+      <Metric label="Texts reviewed" value={facts.reviewed} />
+      <Metric label="Unchanged since last review" value={facts.fromCache} />
+      <Metric label="Texts with issues" {...flag(facts.withIssues)} />
+      <Metric label="Issues found" value={facts.issues} />
+      {facts.unreviewed.map((entry) => (
+        <Metric
+          key={entry.reason}
+          label={`Not reviewed: ${UNREVIEWED_REASONS[entry.reason] ?? entry.reason.toLowerCase()}`}
+          value={entry.count}
+        />
+      ))}
+      {facts.models.length > 0 ? <Metric label="Model" value={facts.models.join(', ')} /> : null}
     </Section>
   );
 }
@@ -408,6 +437,8 @@ export function ContentFactsView({ facts }: { facts: ModuleFacts[] }) {
             return <Blogs key={item.kind} facts={item} />;
           case 'CONTENT_MEDIA':
             return <Media key={item.kind} facts={item} />;
+          case 'CONTENT_AI':
+            return <AiReview key={item.kind} facts={item} />;
           case 'STOREFRONT':
             return (
               <div key={item.kind} className="space-y-4">

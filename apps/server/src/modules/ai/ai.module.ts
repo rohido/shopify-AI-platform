@@ -6,6 +6,7 @@ import { AiService } from './ai.service.js';
 import { AiBudgetService } from './ai-budget.service.js';
 import { AiGatewayService } from './ai-gateway.service.js';
 import { AiUsageService } from './ai-usage.service.js';
+import { ContentReviewService } from './content-review.service.js';
 
 /** API side: the workspace's AI usage and budget (P12-02). */
 @Module({
@@ -18,7 +19,7 @@ export class AiModule {}
 /** Worker side: the AI provider behind its cost controls (D-026, D-062, D-063). */
 @Module({
   imports: [CrawlerNetworkModule],
-  providers: [AiService, AiBudgetService, AiGatewayService],
-  exports: [AiGatewayService],
+  providers: [AiService, AiBudgetService, AiGatewayService, ContentReviewService],
+  exports: [AiGatewayService, ContentReviewService],
 })
 export class AiWorkerModule {}

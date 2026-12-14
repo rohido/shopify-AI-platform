@@ -83,9 +83,9 @@ describe('test runs', () => {
     });
     await site.store.close();
     // Discovery crawls first; SEO runs its rule pack plus the performance job (skipped without a
-    // PageSpeed API key); Security runs; CONTENT fans out into six sub-module jobs that skip
-    // without a connected store (internal linking arrives in Phase 8).
-    expect(finished.jobs).toHaveLength(10);
+    // PageSpeed API key); Security runs; CONTENT fans out into seven sub-module jobs (the last the
+    // AI content review) that skip without a connected store.
+    expect(finished.jobs).toHaveLength(11);
     const discovery = finished.jobs.find((job) => job.jobType === 'discovery');
     expect(discovery).toMatchObject({ status: 'COMPLETED', module: null });
     expect(discovery?.result?.crawl).toMatchObject({ crawled: expect.any(Number) });

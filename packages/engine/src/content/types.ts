@@ -8,6 +8,7 @@ import type {
   StoreProduct,
   StoreVariant,
 } from '@qa/core';
+import type { ContentIssue } from '../ai/content-quality.js';
 
 /**
  * Rich-text HTML (descriptions, article bodies) reduced to what content rules judge. Produced by
@@ -83,8 +84,27 @@ export interface StoreAuditInput {
   imageBytes: Readonly<Record<string, number>>;
   /** Downloaded and measured images by URL (P8-04, a sample); empty outside the media audit. */
   imageSignals: Readonly<Record<string, ImageAnalysis>>;
+  /** The AI content review of this audit (P12-03); null/absent outside it or without AI. */
+  contentReviews?: ContentReviews | null;
   /** When the store data was synced (ISO), or null if unknown. */
   snapshotAt: string | null;
   /** Evaluation time (ISO); injected so rules stay deterministic. */
   now: string;
+}
+
+/** One product description or article the AI reviewed this audit (P12-03). */
+export interface ContentReview {
+  kind: 'PRODUCT' | 'ARTICLE';
+  externalId: string;
+  /** Issues whose quotes the text backs up (`verifiedContentIssues`). */
+  issues: ContentIssue[];
+  model: string;
+  /** Answered from the result cache: the text hasn't changed since it was reviewed. */
+  cached: boolean;
+}
+
+export interface ContentReviews {
+  reviews: ContentReview[];
+  /** Texts left unreviewed this audit, by reason (budget, request limit, private data, failure). */
+  unreviewed: { reason: string; count: number }[];
 }

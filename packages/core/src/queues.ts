@@ -58,6 +58,7 @@ export const MODULE_JOBS: Record<AuditModule, readonly ModuleJobSpec[]> = {
     { jobType: 'blog-audit', queue: QUEUES.blogAudit },
     { jobType: 'media-audit', queue: QUEUES.mediaAudit },
     { jobType: 'content-linking', queue: QUEUES.contentLinking },
+    { jobType: 'ai-content', queue: QUEUES.aiAnalysis },
   ],
 };
 

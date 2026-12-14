@@ -1,4 +1,5 @@
 import type { AuditModule, RuleOptionEditor } from '@qa/core';
+import * as contentAi from '../content/rules/ai-rules.js';
 import * as contentBlog from '../content/rules/blog-rules.js';
 import * as contentCollectionExpectations from '../content/rules/collection-expectation-rules.js';
 import * as contentCollection from '../content/rules/collection-rules.js';
@@ -64,6 +65,8 @@ export const CONTENT_RULES_BY_JOB = {
   ],
   'blog-audit': rulesIn<StoreAuditInput>(contentBlog),
   'media-audit': rulesIn<StoreAuditInput>(contentMedia),
+  /** The AI content review (P12-03): runs only with an AI provider and the project's consent. */
+  'ai-content': rulesIn<StoreAuditInput>(contentAi),
 } as const satisfies Record<string, readonly Rule<StoreAuditInput>[]>;
 export type ContentJobType = keyof typeof CONTENT_RULES_BY_JOB;
 

@@ -125,6 +125,13 @@ const envSchema = z.object({
    * provider: off until its data-processing terms are confirmed (D-026).
    */
   AI_PRIVATE_DATA_ALLOWED: z.stringbool().default(false),
+  /** AI requests in flight at once per job (P12-03). */
+  AI_CONCURRENCY: z.coerce.number().int().min(1).max(32).default(4),
+  /**
+   * Texts an audit's content review sends to the provider at most; unchanged texts come from the
+   * cache and don't count. The rest waits for the next audit.
+   */
+  AI_CONTENT_MAX_REQUESTS: z.coerce.number().int().min(0).max(100_000).default(500),
 });
 
 export interface AppConfig {
@@ -175,6 +182,8 @@ export interface AppConfig {
     maxOutputTokens: number;
     cacheDays: number;
     privateDataAllowed: boolean;
+    concurrency: number;
+    contentMaxRequests: number;
   };
 }
 
@@ -302,6 +311,8 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       maxOutputTokens: env.AI_MAX_OUTPUT_TOKENS,
       cacheDays: env.AI_CACHE_DAYS,
       privateDataAllowed: env.AI_PRIVATE_DATA_ALLOWED,
+      concurrency: env.AI_CONCURRENCY,
+      contentMaxRequests: env.AI_CONTENT_MAX_REQUESTS,
     },
   };
 }

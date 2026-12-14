@@ -48,6 +48,7 @@ const JOB_LABELS: Record<string, string> = {
   'blog-audit': 'Blogs & articles',
   'media-audit': 'Images & media',
   'content-linking': 'Storefront & linking',
+  'ai-content': 'AI content review',
 };
 
 export function jobLabel(jobType: string): string {

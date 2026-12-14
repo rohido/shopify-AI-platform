@@ -28,6 +28,8 @@ export const ISSUE_CATEGORIES = [
   'BLOG',
   'MEDIA',
   'SECURITY',
+  /** Grammar, placeholders, contradictions and the like, from the AI content review (P12-03). */
+  'CONTENT_QUALITY',
 ] as const;
 export type IssueCategory = (typeof ISSUE_CATEGORIES)[number];
 

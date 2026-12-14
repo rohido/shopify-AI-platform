@@ -127,6 +127,8 @@ export const auditConfigurationSchema = z.object({
   enableInventoryAudit: z.boolean(),
   enableContentRelationshipAudit: z.boolean(),
   enableSecurityAudit: z.boolean(),
+  /** AI explanations and content review (Phase 12); they run only when the platform has a provider. */
+  enableAiAnalysis: z.boolean().default(true),
   /** How far security checks may go (D-057); the server lowers or refuses what the domain doesn't allow. */
   securityScanLevel: z.enum(SECURITY_SCAN_LEVELS).default('PASSIVE'),
   /** Browser work runs on sampled templates (D-020): pages per page type, and a total cap. */
@@ -146,6 +148,7 @@ export const DEFAULT_AUDIT_CONFIGURATION: AuditConfiguration = {
   enableInventoryAudit: true,
   enableContentRelationshipAudit: true,
   enableSecurityAudit: true,
+  enableAiAnalysis: true,
   securityScanLevel: 'PASSIVE',
   samplesPerPageType: 2,
   maxSampledPages: 15,
