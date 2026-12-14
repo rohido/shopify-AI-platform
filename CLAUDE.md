@@ -31,7 +31,7 @@ apps/server     NestJS 12 — src/main.ts = API, src/worker.ts = BullMQ workers 
   prisma/       schema.prisma + migrations (generated client in src/generated, git-ignored)
 packages/core   shared contracts: enums, zod schemas, queue payloads, normalized domain models
 packages/*      pure engines added per phase: crawler (P1), engine (P2), shopify (P3), browser (P5),
-                figma (P10)
+                figma (P10), ai (P12)
 docs/           PLAN.md (status), DECISIONS.md (why)
 ```
 
@@ -152,6 +152,11 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   The level is settled once, when the audit is created (`decideScanLevel`, D-057); handlers never
   raise or re-decide it. No security check sends test inputs to a site — form submissions, crafted
   parameters or Origin headers (D-061).
+- AI requests go only through `AiService` (D-026, D-062): a model per task from config, structured
+  answers checked by zod, every request estimated and refused above `AI_MAX_INPUT_TOKENS` before
+  it is sent. Model Studio's `qwen3.7-flash` thinks by default and then refuses structured output:
+  keep `enable_thinking: false` in `AI_EXTRA_BODY`. Tests never reach a real provider —
+  `testConfig()` unsets `AI_API_KEY`; tests that need AI start the `@qa/ai/testing` mock.
 - Storefront cookies come from `session.storefrontCookies()` (unlocked in the browser on first
   call, D-046). Call it only in modules that open the store.
 - Local Lighthouse (P7-06) runs its own Chromium behind its own per-run egress proxy, with the

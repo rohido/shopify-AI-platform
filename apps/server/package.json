@@ -25,6 +25,7 @@
     "@node-rs/argon2": "2.2.2",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
+    "@qa/ai": "workspace:*",
     "@qa/browser": "workspace:*",
     "@qa/core": "workspace:*",
     "@qa/crawler": "workspace:*",

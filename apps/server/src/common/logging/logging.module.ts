@@ -14,6 +14,7 @@ export const REDACTED_LOG_PATHS = [
   '*.token',
   '*.accessToken',
   '*.secret',
+  '*.apiKey',
 ];
 
 @Module({})

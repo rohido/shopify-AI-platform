@@ -105,6 +105,7 @@ apps/
                   src/worker.ts  BullMQ workers (WORKER_QUEUES picks which queues to consume)
 packages/
   core/         Shared contracts: enums, zod schemas, queue payloads, API response types
+  ai/           OpenAI-compatible AI client (Model Studio): structured answers, sized requests
 infra/docker/   Dockerfiles (server image runs API or worker; web is a Next standalone server)
 docs/           PLAN.md, DECISIONS.md
 ```
@@ -144,6 +145,14 @@ Without the key, and for password-protected stores, the worker runs Lighthouse i
 mobile lab settings, no real-user data) through an egress proxy that only reaches public addresses.
 It needs the headless shell (`pnpm --filter @qa/browser install-browser`); set `LOCAL_LIGHTHOUSE=false`
 to skip performance instead.
+
+## AI analysis
+
+AI features (Phase 12) use Qwen on Alibaba Cloud Model Studio through its OpenAI-compatible API
+(DECISIONS D-026). Create an API key in Model Studio's international (Singapore) console and set
+`AI_API_KEY` in `apps/server/.env`; the other `AI_*` settings in `.env.example` have working defaults.
+Without a key the platform runs without AI. Tests never reach a real provider: they use the mock in
+`@qa/ai/testing`.
 
 ## Email
 

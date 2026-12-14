@@ -8,6 +8,7 @@ import { PrismaModule } from './common/prisma/prisma.module.js';
 import { QueueModule } from './common/queue/queue.module.js';
 import { RedisModule } from './common/redis/redis.module.js';
 import { StorageModule } from './common/storage/artifact-storage.js';
+import { AiModule } from './modules/ai/ai.module.js';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module.js';
 import { ScheduleHandler } from './modules/automation/schedule.handler.js';
 import { SchedulesWorkerModule } from './modules/automation/schedules-worker.module.js';
@@ -63,6 +64,7 @@ export class WorkerModule {
         SchedulesWorkerModule,
         PerformanceModule,
         FigmaWorkerModule,
+        AiModule,
       ],
       providers: [
         OutboxDispatcher,

@@ -1,4 +1,4 @@
-import { ALL_QUEUES, isQueueName, type QueueName } from '@qa/core';
+import { AI_TASKS, type AiTask, ALL_QUEUES, isAiTask, isQueueName, type QueueName } from '@qa/core';
 import { z } from 'zod';
 
 const envSchema = z.object({
@@ -89,6 +89,24 @@ const envSchema = z.object({
   SECURITY_THIRD_PARTY_SIZE_LIMIT: z.coerce.number().int().min(0).max(1000).default(60),
   /** At the STANDARD scan level: how many likely login pages are read per audit (P11-05). */
   SECURITY_LOGIN_PAGE_LIMIT: z.coerce.number().int().min(0).max(20).default(3),
+  /** The AI provider's API key; without one the platform runs without AI (D-026, P12-04). */
+  AI_API_KEY: z.string().min(1).optional(),
+  /** An OpenAI-compatible API base; Model Studio's international (Singapore) endpoint by default. */
+  AI_BASE_URL: z.url().default('https://dashscope-intl.aliyuncs.com/compatible-mode/v1'),
+  /** The model every AI task runs on unless AI_TASK_MODELS names another. */
+  AI_MODEL: z.string().min(1).default('qwen3.7-flash'),
+  /** Per-task models, `TASK=model,…` with tasks from AI_TASKS (e.g. VISUAL_DIFF=qwen3.8-flash). */
+  AI_TASK_MODELS: z.string().default(''),
+  /** Estimated input tokens one request may have: 32K keeps every request in the cheapest tier. */
+  AI_MAX_INPUT_TOKENS: z.coerce.number().int().min(1000).max(1_000_000).default(32_000),
+  AI_TIMEOUT_SECONDS: z.coerce.number().int().min(5).max(300).default(60),
+  /** Retries of throttled or failed requests (never of invalid answers). */
+  AI_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+  /**
+   * JSON object of provider-specific fields sent with every request. Model Studio's Qwen3.7 thinks
+   * by default and then can't give structured answers, so thinking is switched off.
+   */
+  AI_EXTRA_BODY: z.string().default('{"enable_thinking":false}'),
 });
 
 export interface AppConfig {
@@ -122,6 +140,17 @@ export interface AppConfig {
   securityScripts: { limit: number; maxBytes: number };
   securityThirdParty: { blocklistUrl: string | null; blocklistMaxBytes: number; sizeLimit: number };
   securityLogin: { pageLimit: number };
+  ai: {
+    /** Null: AI is off and every AI feature skips itself (P12-04). */
+    apiKey: string | null;
+    baseUrl: string;
+    /** The model of each task. */
+    models: Readonly<Record<AiTask, string>>;
+    maxInputTokens: number;
+    timeoutMs: number;
+    maxRetries: number;
+    extraBody: Readonly<Record<string, unknown>>;
+  };
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -211,7 +240,7 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
     pagespeedApiKey: env.PAGESPEED_API_KEY ?? null,
     localLighthouse: env.LOCAL_LIGHTHOUSE,
     figma: {
-      apiUrl: parseFigmaApiUrl(env.FIGMA_API_URL, env.NODE_ENV === 'production'),
+      apiUrl: parseApiUrl('FIGMA_API_URL', env.FIGMA_API_URL, env.NODE_ENV === 'production'),
       maxBodyBytes: env.FIGMA_MAX_FILE_MB * 1024 * 1024,
       maxSelectedFrames: env.FIGMA_MAX_SELECTED_FRAMES,
     },
@@ -225,15 +254,59 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       sizeLimit: env.SECURITY_THIRD_PARTY_SIZE_LIMIT,
     },
     securityLogin: { pageLimit: env.SECURITY_LOGIN_PAGE_LIMIT },
+    ai: {
+      apiKey: env.AI_API_KEY ?? null,
+      baseUrl: parseApiUrl('AI_BASE_URL', env.AI_BASE_URL, env.NODE_ENV === 'production'),
+      models: parseTaskModels(env.AI_TASK_MODELS, env.AI_MODEL),
+      maxInputTokens: env.AI_MAX_INPUT_TOKENS,
+      timeoutMs: env.AI_TIMEOUT_SECONDS * 1000,
+      maxRetries: env.AI_MAX_RETRIES,
+      extraBody: parseExtraBody(env.AI_EXTRA_BODY),
+    },
   };
 }
 
 /** The workspace's Figma token travels with every request: never in clear in production. */
-function parseFigmaApiUrl(raw: string, isProduction: boolean): string {
+/** An API base without its trailing slash; API keys travel to it, so HTTPS in production. */
+function parseApiUrl(name: string, raw: string, isProduction: boolean): string {
   if (isProduction && new URL(raw).protocol !== 'https:') {
-    throw new Error('FIGMA_API_URL must use HTTPS in production');
+    throw new Error(`${name} must use HTTPS in production`);
   }
   return raw.replace(/\/+$/, '');
+}
+
+/** `TASK=model,…` over the default model for every task. */
+function parseTaskModels(raw: string, defaultModel: string): Record<AiTask, string> {
+  const models = Object.fromEntries(AI_TASKS.map((task) => [task, defaultModel])) as Record<
+    AiTask,
+    string
+  >;
+  for (const entry of raw
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)) {
+    const [task, model] = entry.split('=').map((part) => part.trim());
+    if (!task || !model || !isAiTask(task)) {
+      throw new Error(
+        `AI_TASK_MODELS entry "${entry}" must look like TASK=model, with TASK one of ${AI_TASKS.join(', ')}`,
+      );
+    }
+    models[task] = model;
+  }
+  return models;
+}
+
+function parseExtraBody(raw: string): Record<string, unknown> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('AI_EXTRA_BODY must be a JSON object');
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    throw new Error('AI_EXTRA_BODY must be a JSON object');
+  }
+  return parsed as Record<string, unknown>;
 }
 
 function parseShopifyApp(clientId?: string, clientSecret?: string): AppConfig['shopifyApp'] {

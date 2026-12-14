@@ -50,6 +50,10 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
     BROWSER_PAGE_INTERVAL_MS: '0',
     BROWSER_CART_INTERVAL_MS: '0',
     BROWSER_BLOCK_COOLDOWNS_S: '1',
+    // Never a real AI provider: a key in the developer's .env would make tests spend money. Tests
+    // that need AI pass a mock's key and address.
+    AI_API_KEY: undefined,
+    AI_BASE_URL: undefined,
     ...overrides,
   });
 }

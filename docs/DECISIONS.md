@@ -1318,3 +1318,38 @@ scan level. What it does instead:
   offers Passive and Standard only; the level, its consent and its audit-log entry stay in the API
   and data model, and older audits keep showing it. Removing it, or ever adding active tests, is
   Aditya's call.
+
+### D-062 · AI client: one OpenAI-compatible adapter, structured answers, sized requests (Phase 12) · 2026-12-14
+
+Implements D-026 (P12-01), checked against Model Studio's documentation on 2026-12-14.
+
+- **`@qa/ai`** speaks the OpenAI-compatible Chat Completions API (`POST {AI_BASE_URL}/chat/completions`
+  with a bearer key) through the crawler's safe fetcher: timeouts, capped bodies, connect overrides
+  for the mock. No SDK: there is one request shape, and retries stay in our hands.
+- **Structured answers.** Every request names a zod schema. It goes out as a strict
+  `json_schema` response format (`$schema` and `default` dropped) and the answer is checked with zod
+  again. Model Studio rejects some keywords (`propertyNames` from `z.record`, `multipleOf`,
+  `uniqueItems`, …): a schema using one throws before any request, so use-case tests catch it.
+  Requests with images fall back to JSON mode (Model Studio doesn't enforce a schema there), so the
+  schema goes into the instructions and zod still checks the answer. An answer that isn't JSON,
+  doesn't match, is empty or was cut off is `INVALID_OUTPUT`, carries the tokens it cost, and is
+  never asked for again automatically.
+- **Thinking off.** `qwen3.7-flash` is a hybrid model that thinks by default, and Model Studio refuses
+  JSON output while it thinks. `AI_EXTRA_BODY` (default `{"enable_thinking":false}`) carries such
+  provider-specific fields, so another OpenAI-compatible provider is a configuration change
+  (`AI_BASE_URL`, `AI_MODEL`, `AI_EXTRA_BODY={}`).
+- **Sized requests.** Before sending, the client estimates the input: text at 3 UTF-8 bytes a token
+  (above the real count for English, about right for Chinese or Japanese), images by the provider's
+  rule (scaled into 65,536…2,621,440 pixels, one token per 32×32 pixels, plus 2). Above
+  `AI_MAX_INPUT_TOKENS` (32,000, the cheapest price tier) it refuses with `TOO_LARGE`. The
+  provider's `usage`, cached tokens included, comes back for metering (P12-02).
+- **Errors and retries.** 401/403 → `AUTH`; billing codes (arrearage, budget limit, overdue bill,
+  out of service) → `ACCOUNT`; 429 → `RATE_LIMITED` and 5xx or network failures → `UNAVAILABLE`, both
+  retried `AI_MAX_RETRIES` times (default 2) with exponential backoff from 1 s (a `Retry-After`
+  header is honoured, though Model Studio documents none); moderation (`data_inspection_failed`) →
+  `REFUSED`; context too long → `TOO_LARGE`; anything else → `BAD_REQUEST`.
+- **A model per task.** Tasks are `AI_TASKS` in core. `AI_MODEL` (default `qwen3.7-flash`) runs them
+  all; `AI_TASK_MODELS` gives some their own (`VISUAL_DIFF=qwen3.8-flash`).
+- **Off without a key.** Without `AI_API_KEY`, `AiService.enabled` is false and `complete` rejects
+  with `DISABLED`; every AI feature skips itself (P12-04). The test configuration always unsets the
+  key, so tests can't spend money; those that need AI use the `@qa/ai/testing` mock.

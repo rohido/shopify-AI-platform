@@ -1,4 +1,4 @@
-import { ALL_QUEUES } from '@qa/core';
+import { AI_TASKS, ALL_QUEUES } from '@qa/core';
 import { describe, expect, it } from 'vitest';
 import { loadAppConfig } from './app-config.js';
 
@@ -60,5 +60,46 @@ describe('loadAppConfig', () => {
     expect(() => loadAppConfig({ ...base, CRAWLER_HOST_OVERRIDES: 'nonsense' })).toThrow(
       /host=ip:port/,
     );
+  });
+
+  it('runs without AI unless a key is set, every task on the default model', () => {
+    const { ai } = loadAppConfig(base);
+    expect(ai).toMatchObject({
+      apiKey: null,
+      maxInputTokens: 32_000,
+      timeoutMs: 60_000,
+      maxRetries: 2,
+      extraBody: { enable_thinking: false },
+    });
+    expect(new Set(Object.values(ai.models))).toEqual(new Set(['qwen3.7-flash']));
+    expect(Object.keys(ai.models)).toEqual([...AI_TASKS]);
+  });
+
+  it('gives tasks their own models and checks what the AI settings say', () => {
+    const { ai } = loadAppConfig({
+      ...base,
+      AI_API_KEY: 'sk-config-test',
+      AI_BASE_URL: 'https://ai.example.com/v1/',
+      AI_TASK_MODELS: 'VISUAL_DIFF=qwen3.8-flash, UX_REVIEW = qwen3.8-flash',
+      AI_EXTRA_BODY: '{}',
+    });
+    expect(ai).toMatchObject({
+      apiKey: 'sk-config-test',
+      baseUrl: 'https://ai.example.com/v1',
+      extraBody: {},
+    });
+    expect(ai.models).toMatchObject({
+      VISUAL_DIFF: 'qwen3.8-flash',
+      UX_REVIEW: 'qwen3.8-flash',
+      CONTENT_QUALITY: 'qwen3.7-flash',
+    });
+    expect(() => loadAppConfig({ ...base, AI_TASK_MODELS: 'SUMMARY=qwen3.8-flash' })).toThrow(
+      /TASK=model/,
+    );
+    expect(() => loadAppConfig({ ...base, AI_EXTRA_BODY: '[1]' })).toThrow(/JSON object/);
+    expect(() => loadAppConfig({ ...base, AI_EXTRA_BODY: '{nope' })).toThrow(/JSON object/);
+    expect(() =>
+      loadAppConfig({ ...base, NODE_ENV: 'production', AI_BASE_URL: 'http://ai.example.com/v1' }),
+    ).toThrow(/AI_BASE_URL must use HTTPS/);
   });
 });
