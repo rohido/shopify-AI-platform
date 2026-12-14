@@ -52,3 +52,7 @@ export const aiRunSummarySchema = z.discriminatedUnion('status', [
   }),
 ]);
 export type AiRunSummary = z.infer<typeof aiRunSummarySchema>;
+
+/** What the merchant decided about a linking suggestion (P12-03, D-069). */
+export const LINK_SUGGESTION_STATUSES = ['OPEN', 'ACCEPTED', 'DISMISSED'] as const;
+export type LinkSuggestionStatus = (typeof LINK_SUGGESTION_STATUSES)[number];

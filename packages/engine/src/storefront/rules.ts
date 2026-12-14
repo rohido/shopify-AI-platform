@@ -330,6 +330,11 @@ export const orphanRecords = defineRule<StorefrontAuditInput>({
   },
 });
 
+/** Clicks from the home page beyond which a record counts as deep; projects can tune it. */
+export const deepRecordsOptions = z.object({
+  maxClicks: z.number().int().min(1).max(10).default(3),
+});
+
 export const deepRecords = defineRule<StorefrontAuditInput, { maxClicks: number }>({
   ...storefront,
   id: 'content.linking.deep',
@@ -341,7 +346,7 @@ export const deepRecords = defineRule<StorefrontAuditInput, { maxClicks: number 
     'These live products and collections take more clicks from the home page than shoppers usually make, or can’t be reached by clicking at all. Search engines also visit deep pages less often.',
   recommendation:
     'Link them from the home page, a menu or a parent collection so they are only a few clicks away.',
-  options: z.object({ maxClicks: z.number().int().min(1).max(10).default(3) }),
+  options: deepRecordsOptions,
   evaluate(input, { maxClicks }) {
     if (!input.crawlComplete || input.pages.length === 0) {
       return { applicable: 0, findings: [] };

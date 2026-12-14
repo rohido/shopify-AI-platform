@@ -4,6 +4,8 @@ import type {
   AiUsageDto,
   DescriptionSuggestionDto,
   IssueExplanationDto,
+  LinkSuggestionDto,
+  LinkSuggestionStatus,
   UpdateAiBudgetInput,
 } from '@qa/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -54,5 +56,33 @@ export function useSuggestDescription(projectId: string) {
         orgId,
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.aiUsage(orgId) }),
+  });
+}
+
+const linkSuggestionsKey = (orgId: string, projectId: string) =>
+  ['org', orgId, 'projects', projectId, 'link-suggestions'] as const;
+
+/** The project's internal-linking suggestions (P12-03): open first. */
+export function useLinkSuggestions(projectId: string) {
+  const { orgId } = useActiveOrg();
+  return useQuery({
+    queryKey: linkSuggestionsKey(orgId, projectId),
+    queryFn: ({ signal }) =>
+      api<LinkSuggestionDto[]>(`/projects/${projectId}/link-suggestions`, { orgId, signal }),
+  });
+}
+
+export function useDecideLinkSuggestion(projectId: string) {
+  const { orgId } = useActiveOrg();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, status }: { id: string; status: LinkSuggestionStatus }) =>
+      api<LinkSuggestionDto>(`/projects/${projectId}/link-suggestions/${id}`, {
+        method: 'PATCH',
+        body: { status },
+        orgId,
+      }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: linkSuggestionsKey(orgId, projectId) }),
   });
 }

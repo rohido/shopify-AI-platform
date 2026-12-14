@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LINK_SUGGESTION_STATUSES } from './ai.js';
 import { SHOPIFY_STORE_DOMAIN } from './constants.js';
 import {
   AUDIT_MODULES,
@@ -428,6 +429,12 @@ export const connectFigmaSchema = z.object({
     .regex(/^[\x21-\x7e]+$/, 'Paste the token exactly as Figma shows it'),
 });
 export type ConnectFigmaInput = z.infer<typeof connectFigmaSchema>;
+
+/** PATCH /projects/:id/link-suggestions/:sid — accept, dismiss or reopen a suggestion. */
+export const updateLinkSuggestionSchema = z.object({
+  status: z.enum(LINK_SUGGESTION_STATUSES),
+});
+export type UpdateLinkSuggestionInput = z.infer<typeof updateLinkSuggestionSchema>;
 
 /** POST /projects/:id/products/description-suggestion: which product (its platform id). */
 export const descriptionSuggestionSchema = z.object({

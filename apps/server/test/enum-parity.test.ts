@@ -8,6 +8,7 @@ import {
   FIGMA_CONNECTION_STATUSES,
   FIGMA_FILE_STATUSES,
   INVENTORY_POLICIES,
+  LINK_SUGGESTION_STATUSES,
   MEMBER_ROLES,
   PAGE_TYPES,
   PLATFORMS,
@@ -39,6 +40,7 @@ import {
   FigmaConnectionStatus,
   FigmaFileStatus,
   InventoryPolicy,
+  LinkSuggestionStatus,
   MemberRole,
   PageType,
   Platform,
@@ -91,6 +93,7 @@ describe('enum parity between Prisma and @qa/core', () => {
     ['FigmaFileStatus', FigmaFileStatus, FIGMA_FILE_STATUSES],
     ['AiTask', AiTask, AI_TASKS],
     ['AiCallStatus', AiCallStatus, AI_CALL_STATUSES],
+    ['LinkSuggestionStatus', LinkSuggestionStatus, LINK_SUGGESTION_STATUSES],
   ])('%s', (_name, prismaEnum, coreValues) => {
     expect(Object.values(prismaEnum)).toEqual([...coreValues]);
   });

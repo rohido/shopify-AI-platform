@@ -1,4 +1,4 @@
-import type { AiRunSummary, AiTask } from './ai.js';
+import type { AiRunSummary, AiTask, LinkSuggestionStatus } from './ai.js';
 import type {
   AuditModule,
   CollectionType,
@@ -31,11 +31,10 @@ import type {
   VerificationMethod,
   VerificationStatus,
 } from './enums.js';
-
 import type { EvidenceItem } from './evidence.js';
 import type { ModuleFacts } from './job-results.js';
 import type { AuditConfiguration, RuleOverride } from './schemas.js';
-import type { ShopInfo, StoreDataCounts } from './store-models.js';
+import type { CatalogKind, ShopInfo, StoreDataCounts } from './store-models.js';
 import type { ContentBlock, StructuredData } from './structured-data.js';
 import type { VariantMatrixDto } from './variant-matrix.js';
 
@@ -365,6 +364,20 @@ export interface DescriptionSuggestionDto {
   checkFigures: string[];
   model: string;
   cached: boolean;
+}
+
+/** GET /projects/:id/link-suggestions — "link these words to that page" (P12-03, D-069). */
+export interface LinkSuggestionDto {
+  id: string;
+  source: { kind: CatalogKind; title: string; path: string };
+  target: { kind: CatalogKind; title: string; path: string; reason: 'ORPHAN' | 'DEEP' };
+  anchorText: string;
+  excerpt: string;
+  reason: string;
+  model: string;
+  status: LinkSuggestionStatus;
+  decidedAt: string | null;
+  updatedAt: string;
 }
 
 export interface BulkUpdateResultDto {

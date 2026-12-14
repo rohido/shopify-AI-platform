@@ -226,6 +226,7 @@ model User {
   assignedIssues    Issue[]              @relation("IssueAssignee")
   issueComments     IssueComment[]       @relation("IssueCommentAuthor")
   issueChanges      IssueHistory[]       @relation("IssueHistoryActor")
+  linkDecisions     LinkSuggestion[]     @relation("LinkSuggestionDecider")
 
   @@map("users")
 }
@@ -292,18 +293,19 @@ model Project {
   /// The audit whose third-party inventory is the baseline: later audits flag domains it lacks (P11-04).
   thirdPartyBaselineRunId     String?             @map("third_party_baseline_run_id") @db.Uuid
 
-  organization Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  testRuns     TestRun[]
-  pages        Page[]
-  issues       Issue[]
-  integration  ProjectIntegration?
-  baselines    VisualBaseline[]
-  schedule     AuditSchedule?
-  notification ProjectNotification?
-  syncRuns     SyncRun[]
-  figmaFiles   FigmaFile[]
-  thirdParties ThirdPartyHost[]
-  aiCalls      AiCall[]
+  organization    Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  testRuns        TestRun[]
+  pages           Page[]
+  issues          Issue[]
+  integration     ProjectIntegration?
+  baselines       VisualBaseline[]
+  schedule        AuditSchedule?
+  notification    ProjectNotification?
+  syncRuns        SyncRun[]
+  figmaFiles      FigmaFile[]
+  thirdParties    ThirdPartyHost[]
+  aiCalls         AiCall[]
+  linkSuggestions LinkSuggestion[]
 
   @@index([organizationId, deletedAt])
   @@index([organizationId, normalizedDomain])
@@ -330,19 +332,20 @@ model TestRun {
   cancelledAt    DateTime?     @map("cancelled_at") @db.Timestamptz(3)
   createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
-  organization Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  project      Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
-  triggeredBy  User?             @relation(fields: [triggeredById], references: [id], onDelete: SetNull)
-  jobs         TestJob[]
-  snapshots    PageSnapshot[]
-  occurrences  IssueOccurrence[]
-  ruleRuns     RuleExecution[]
-  summaries    ModuleSummary[]
-  uiCaptures   UiCapture[]
-  uxResults    UxTestResult[]
-  reports      Report[]
-  shareLinks   ShareLink[]
-  aiCalls      AiCall[]
+  organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project         Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  triggeredBy     User?             @relation(fields: [triggeredById], references: [id], onDelete: SetNull)
+  jobs            TestJob[]
+  snapshots       PageSnapshot[]
+  occurrences     IssueOccurrence[]
+  ruleRuns        RuleExecution[]
+  summaries       ModuleSummary[]
+  uiCaptures      UiCapture[]
+  uxResults       UxTestResult[]
+  reports         Report[]
+  shareLinks      ShareLink[]
+  aiCalls         AiCall[]
+  linkSuggestions LinkSuggestion[]
 
   @@index([organizationId, createdAt(sort: Desc)])
   @@index([projectId, createdAt(sort: Desc)])
@@ -1412,4 +1415,49 @@ model AiResult {
 
   @@unique([organizationId, cacheKey])
   @@map("ai_results")
+}
+
+/// What the merchant decided about an AI linking suggestion (P12-03).
+enum LinkSuggestionStatus {
+  OPEN
+  ACCEPTED
+  DISMISSED
+}
+
+/// "Link these words in that text to this page" (P12-03, D-069): from the store's own published
+/// texts, ranked by AI. One per source and target, so a decision outlives the audits that repeat it.
+model LinkSuggestion {
+  id               String               @id @default(uuid(7)) @db.Uuid
+  organizationId   String               @map("organization_id") @db.Uuid
+  projectId        String               @map("project_id") @db.Uuid
+  /// The audit that last suggested it.
+  testRunId        String?              @map("test_run_id") @db.Uuid
+  /// PRODUCT, COLLECTION, PAGE or ARTICLE (CATALOG_KINDS).
+  sourceKind       String               @map("source_kind")
+  sourceExternalId String               @map("source_external_id")
+  sourceTitle      String               @map("source_title")
+  sourcePath       String               @map("source_path")
+  targetKind       String               @map("target_kind")
+  targetExternalId String               @map("target_external_id")
+  targetTitle      String               @map("target_title")
+  targetPath       String               @map("target_path")
+  /// ORPHAN or DEEP.
+  targetReason     String               @map("target_reason")
+  anchorText       String               @map("anchor_text")
+  excerpt          String
+  reason           String
+  model            String
+  status           LinkSuggestionStatus @default(OPEN)
+  decidedById      String?              @map("decided_by_id") @db.Uuid
+  decidedAt        DateTime?            @map("decided_at") @db.Timestamptz(3)
+  createdAt        DateTime             @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime             @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  testRun   TestRun? @relation(fields: [testRunId], references: [id], onDelete: SetNull)
+  decidedBy User?    @relation("LinkSuggestionDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, sourceExternalId, targetExternalId])
+  @@index([projectId, status])
+  @@map("link_suggestions")
 }

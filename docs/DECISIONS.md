@@ -1498,3 +1498,29 @@ The fourth AI use case (P12-03): a better description for one product, on reques
   the input doesn't hold is returned as `checkFigures`, and the drawer warns about them before the
   copy button (a corrected conversion shows up there too, for the merchant to confirm).
 - Temperature 0.3: a little freedom in wording; the facts are held by the instructions and the check.
+
+### D-069 · Internal-linking suggestions: local candidates, AI picks the words, merchant decides (Phase 12) · 2026-12-14
+
+The fifth AI use case (P12-03): where in the store's own texts a link would help shoppers reach a
+page that needs links.
+
+- **When:** right after an audit's storefront check (`content-linking` job), when the audit keeps AI
+  on and the platform has a provider. Only a complete crawl can tell what nothing links to, so a
+  page-capped crawl makes no suggestions. A failure is logged and never fails the check.
+- **Targets follow the project's rules:** live records nothing links to (orphan rule) and products
+  and collections deeper than the deep-records rule's click depth, with the audit's overrides: a
+  disabled rule means no suggestions for that reason, a tuned `maxClicks` applies. Orphans come
+  first (products, collections, pages, articles), then deep records.
+- **Candidates are found locally, not by the model:** the store's published articles, pages and
+  live product descriptions that mention a target — its whole title first, else its title words
+  (rarer words count more; numbers count; a one- or two-word title needs all of them, a longer one
+  at least half). Texts already linking to the target (also under a locale or collection prefix)
+  are skipped. At most 15 targets, 4 passages each and 60 in all go in one request.
+- **The model only ranks:** it picks the passages where a link reads naturally and the two to six
+  words to link, with a one-line reason. A pick is kept only for a known candidate whose words stand
+  in the passage. Public data only (D-063); answers are cached like every request.
+- **Nothing is written to the store.** Suggestions live in `link_suggestions`, one per text and
+  target: open ones are the latest audit's ideas (an audit that answers replaces them; a skipped or
+  failed one leaves them); members accept or dismiss, viewers read. Decided pairs stay out of later
+  requests; an accepted idea goes once an audit finds the text linking to the target, or the text is
+  gone. The content dashboard's storefront tab shows open ideas, the to-do list and a dismissed count.

@@ -162,7 +162,10 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   The audit summary (D-066) runs on its own `ai-summary` queue after `run.finalize`: a worker for
   a UI check needs it in `WORKER_QUEUES`, or the summary stays pending. Model Studio's `qwen3.7-flash` thinks by default and then refuses structured output:
   keep `enable_thinking: false` in `AI_EXTRA_BODY`. Tests never reach a real provider —
-  `testConfig()` unsets `AI_API_KEY`; tests that need AI start the `@qa/ai/testing` mock.
+  `testConfig()` unsets `AI_API_KEY`; tests that need AI start the `@qa/ai/testing` mock. The mock
+  answers queued replies in arrival order, whatever the request: when an audit makes several kinds
+  of AI requests (content review, linking, summary), queue a handler that answers by
+  `response_format.json_schema.name` and gives the rest `exampleOf` their schema.
 - Storefront cookies come from `session.storefrontCookies()` (unlocked in the browser on first
   call, D-046). Call it only in modules that open the store.
 - Local Lighthouse (P7-06) runs its own Chromium behind its own per-run egress proxy, with the

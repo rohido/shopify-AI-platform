@@ -12,6 +12,9 @@ import { DescriptionSuggestionController } from './description-suggestion.contro
 import { DescriptionSuggestionService } from './description-suggestion.service.js';
 import { IssueExplanationController } from './issue-explanation.controller.js';
 import { IssueExplanationService } from './issue-explanation.service.js';
+import { LinkSuggestionService } from './link-suggestion.service.js';
+import { LinkSuggestionsController } from './link-suggestions.controller.js';
+import { LinkSuggestionsQueryService } from './link-suggestions-query.service.js';
 import { RunSummaryHandler } from './run-summary.handler.js';
 
 /** The AI provider behind its cost controls (D-026, D-062, D-063), for the API and the worker. */
@@ -25,15 +28,25 @@ export class AiCoreModule {}
 /** API side: AI usage and budget (P12-02), "Explain" on issues, description suggestions (P12-03). */
 @Module({
   imports: [OrganizationsModule, IssuesModule, AiCoreModule],
-  controllers: [AiController, IssueExplanationController, DescriptionSuggestionController],
-  providers: [AiUsageService, IssueExplanationService, DescriptionSuggestionService],
+  controllers: [
+    AiController,
+    IssueExplanationController,
+    DescriptionSuggestionController,
+    LinkSuggestionsController,
+  ],
+  providers: [
+    AiUsageService,
+    IssueExplanationService,
+    DescriptionSuggestionService,
+    LinkSuggestionsQueryService,
+  ],
 })
 export class AiModule {}
 
 /** Worker side: the content review in audits and the audit summary (P12-03). */
 @Module({
   imports: [AiCoreModule],
-  providers: [ContentReviewService, RunSummaryHandler],
-  exports: [ContentReviewService, RunSummaryHandler],
+  providers: [ContentReviewService, RunSummaryHandler, LinkSuggestionService],
+  exports: [ContentReviewService, RunSummaryHandler, LinkSuggestionService],
 })
 export class AiWorkerModule {}

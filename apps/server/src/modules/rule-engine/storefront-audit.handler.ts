@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import {
   auditConfigurationSchema,
   DISCOVERY_JOB_TYPE,
@@ -11,6 +11,7 @@ import { STOREFRONT_RULES, storefrontFacts } from '@qa/engine';
 import { type Job, UnrecoverableError } from 'bullmq';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import type { QueueHandler } from '../../worker/queue-handler.js';
+import { LinkSuggestionService } from '../ai/link-suggestion.service.js';
 import { type ModuleJobOutcome, ModuleJobRunner } from '../orchestrator/module-job.runner.js';
 import { RuleAuditService } from './rule-audit.service.js';
 import { StorefrontInputLoader } from './storefront-input.loader.js';
@@ -28,12 +29,14 @@ const skipped = (reason: string, message: string): ModuleJobOutcome => ({
 @Injectable()
 export class StorefrontAuditHandler implements QueueHandler {
   readonly queue = QUEUES.contentLinking;
+  private readonly logger = new Logger(StorefrontAuditHandler.name);
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly runner: ModuleJobRunner,
     private readonly loader: StorefrontInputLoader,
     private readonly audit: RuleAuditService,
+    private readonly links: LinkSuggestionService,
   ) {}
 
   handle(job: Job): Promise<void> {
@@ -92,7 +95,7 @@ export class StorefrontAuditHandler implements QueueHandler {
         'Connect the Shopify store to compare the storefront with the store admin',
       );
     }
-    return this.audit.execute({
+    const outcome = await this.audit.execute({
       context: {
         testRunId,
         organizationId: run.organizationId,
@@ -106,5 +109,18 @@ export class StorefrontAuditHandler implements QueueHandler {
       complete: false,
       facts: () => storefrontFacts(input),
     });
+    if (configuration.enableAiAnalysis && this.links.enabled) {
+      // Suggestions are extra (P12-03): they never fail the check that found the gaps.
+      await this.links
+        .suggest(
+          input,
+          { organizationId: run.organizationId, projectId: run.projectId, testRunId },
+          configuration.rules,
+        )
+        .catch((error: unknown) =>
+          this.logger.warn({ testRunId, error }, 'Linking suggestions failed'),
+        );
+    }
+    return outcome;
   }
 }

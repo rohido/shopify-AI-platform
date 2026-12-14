@@ -17,6 +17,7 @@ import { downloadUrl } from '@/lib/api/exports';
 import { useActiveOrg } from '@/lib/org-context';
 import { ChecksByArea } from './checks-by-area';
 import { ContentFactsView, ModuleJobs } from './content-facts';
+import { LinkSuggestionsCard } from './link-suggestions-card';
 
 interface AreaTab {
   value: string;
@@ -172,6 +173,9 @@ export function ContentDashboard({ results }: { results: ModuleResultsDto }) {
                 facts={results.facts.filter((facts) => facts.kind === area.facts)}
               />
               <StoreExports projectId={results.projectId} items={area.exports} />
+              {area.value === 'storefront' ? (
+                <LinkSuggestionsCard projectId={results.projectId} />
+              ) : null}
               <IssuesView
                 projectId={results.projectId}
                 scope={{ testRunId: results.testRunId, module: 'CONTENT', category: area.category }}
