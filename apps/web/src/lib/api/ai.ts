@@ -1,6 +1,6 @@
 'use client';
 
-import type { AiUsageDto, UpdateAiBudgetInput } from '@qa/core';
+import type { AiUsageDto, IssueExplanationDto, UpdateAiBudgetInput } from '@qa/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useActiveOrg } from '../org-context';
 import { api } from './client';
@@ -22,5 +22,17 @@ export function useUpdateAiBudget() {
     mutationFn: (input: UpdateAiBudgetInput) =>
       api<AiUsageDto>(`/organizations/${orgId}/ai/budget`, { method: 'PUT', body: input, orgId }),
     onSuccess: (usage) => queryClient.setQueryData(queryKeys.aiUsage(orgId), usage),
+  });
+}
+
+/** "Explain" on an issue (P12-03): a plain-language explanation and fix steps. */
+export function useExplainIssue() {
+  const { orgId } = useActiveOrg();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (issueId: string) =>
+      api<IssueExplanationDto>(`/issues/${issueId}/explain`, { method: 'POST', orgId }),
+    // A new explanation may have spent some of the budget.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.aiUsage(orgId) }),
   });
 }

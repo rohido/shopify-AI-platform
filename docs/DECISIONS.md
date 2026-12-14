@@ -1461,3 +1461,22 @@ The second AI use case (P12-03): an executive summary with what to fix first, an
 - **Stored on the run** (`test_runs.ai_summary`): PENDING, READY with the text and model, or
   SKIPPED/FAILED with the reason (budget, nothing to summarize, provider failure). A summary already
   written is kept when the job is retried, so it's never paid twice.
+
+### D-067 · "Explain" on issues: on demand, members only, public facts only (Phase 12) · 2026-12-14
+
+The third AI use case (P12-03): a plain-language explanation of one issue with steps to fix it.
+
+- **On demand:** `POST /issues/:id/explain` (members and up: it spends the workspace's budget;
+  viewers read). The answer comes back at once and is cached by the gateway (D-063), so asking again
+  about the same issue is free. Nothing is stored on the issue; no audit job runs it.
+- **What the model gets:** the check itself (rule id, title, what it looks for, the recommended fix,
+  severity) and whether the store runs on Shopify (steps then say where in Shopify admin or the
+  theme editor). Only for issues about a public page (not a store record — product, variant,
+  inventory level, collection, article, media) the page address, the detail and the latest
+  readable evidence (text, addresses, code, list items; clipped) go along. A record's title, detail
+  or data never does: a draft's name or an inventory number isn't public.
+- **Errors:** AI off, budget used up → 409 `AI_UNAVAILABLE` with the reason; provider failure → 502
+  `AI_UNAVAILABLE`. The issue drawer shows the explanation as advisory under the check's own text.
+- **Modules:** the provider, budgets and gateway moved to `AiCoreModule`, shared by the API
+  (`AiModule`: usage, budget, explanations) and the worker (`AiWorkerModule`: content review,
+  audit summary); the issues module exports `IssuesService` for the explanation.

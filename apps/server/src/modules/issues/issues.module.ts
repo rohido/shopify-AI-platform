@@ -130,5 +130,6 @@ export class IssuesController {
   imports: [OrganizationsModule],
   controllers: [IssuesController],
   providers: [IssuesService],
+  exports: [IssuesService],
 })
 export class IssuesModule {}

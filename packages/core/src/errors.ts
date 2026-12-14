@@ -23,6 +23,8 @@ export const ERROR_CODES = [
   'STORE_CONNECTION_FAILED',
   'STORE_NOT_CONNECTED',
   'FIGMA_NOT_CONNECTED',
+  /** No AI answer: no provider, AI off, budget used up, or the provider failed (Phase 12). */
+  'AI_UNAVAILABLE',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

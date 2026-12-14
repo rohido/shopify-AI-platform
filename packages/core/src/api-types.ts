@@ -345,6 +345,15 @@ export interface IssueDetailDto extends IssueDto {
   history: IssueHistoryDto[];
 }
 
+/** POST /issues/:id/explain — a plain-language explanation and fix steps (P12-03, D-067). */
+export interface IssueExplanationDto {
+  explanation: string;
+  steps: string[];
+  model: string;
+  /** Explained before: answered from the cache at no cost. */
+  cached: boolean;
+}
+
 export interface BulkUpdateResultDto {
   updated: number;
 }

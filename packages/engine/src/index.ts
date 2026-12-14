@@ -1,4 +1,5 @@
 export * from './ai/content-quality.js';
+export * from './ai/issue-explanation.js';
 export * from './ai/run-summary.js';
 export * from './content/collection-conditions.js';
 export * from './content/facts.js';

@@ -1,6 +1,7 @@
 'use client';
 
 import { ISSUE_STATUSES, type IssueDetailDto, type IssueStatus } from '@qa/core';
+import { SparklesIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { toast } from 'sonner';
@@ -21,7 +22,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
+import { useAiUsage, useExplainIssue } from '@/lib/api/ai';
 import { useAddIssueComment, useIssue, useUpdateIssue } from '@/lib/api/issues';
 import { useMembers } from '@/lib/api/organizations';
 import { formatDateTime, formatRelative } from '@/lib/format';
@@ -166,8 +169,53 @@ function Comments({ issue, canComment }: { issue: IssueDetailDto; canComment: bo
   );
 }
 
+/** "Explain" (P12-03): the AI's plain-language take, on request; advisory next to the check's own text. */
+function AiExplanation({ issueId }: { issueId: string }) {
+  const explain = useExplainIssue();
+  const answer = explain.data;
+  return (
+    <Section title="Explained by AI">
+      {answer ? (
+        <div className="space-y-2 rounded-lg border bg-muted/30 p-3 text-sm">
+          <p>{answer.explanation}</p>
+          <ol className="list-decimal space-y-1 pl-5">
+            {answer.steps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+          <p className="text-xs text-muted-foreground">
+            Written by {answer.model} — advisory; the check above stays the reference.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={explain.isPending}
+            onClick={() => explain.mutate(issueId)}
+          >
+            {explain.isPending ? (
+              <Spinner data-icon="inline-start" />
+            ) : (
+              <SparklesIcon data-icon="inline-start" />
+            )}
+            Explain in plain words
+          </Button>
+          {explain.isError ? (
+            <p className="text-sm text-destructive" role="alert">
+              {errorMessage(explain.error)}
+            </p>
+          ) : null}
+        </div>
+      )}
+    </Section>
+  );
+}
+
 function Detail({ issue }: { issue: IssueDetailDto }) {
   const { can } = useActiveOrg();
+  const ai = useAiUsage();
   const latest = issue.occurrences[0];
   return (
     <div className="space-y-6 px-4 pb-8">
@@ -191,6 +239,10 @@ function Detail({ issue }: { issue: IssueDetailDto }) {
       <Section title="How to fix">
         <p className="text-sm">{issue.recommendation}</p>
       </Section>
+
+      {can('MEMBER') && ai.data?.enabled ? (
+        <AiExplanation key={issue.id} issueId={issue.id} />
+      ) : null}
 
       <Section title={latest ? `Evidence · ${formatDateTime(latest.detectedAt)}` : 'Evidence'}>
         <EvidenceView items={latest?.evidence ?? []} />
