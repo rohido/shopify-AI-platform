@@ -43,7 +43,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -56,6 +56,14 @@ import { Spinner } from '@/components/ui/spinner';
 import { useDeleteProject, useProject, useUpdateProject } from '@/lib/api/projects';
 import { applyServerErrors, errorMessage } from '@/lib/forms';
 import { useActiveOrg } from '@/lib/org-context';
+import { SCAN_LEVEL_INFO } from '@/lib/security';
+
+/** Active tests are authorized one audit at a time, never as a default (D-057). */
+const DEFAULT_SCAN_LEVELS = ['PASSIVE', 'STANDARD'] as const;
+const SCAN_LEVEL_ITEMS = DEFAULT_SCAN_LEVELS.map((value) => ({
+  value,
+  label: SCAN_LEVEL_INFO[value].label,
+}));
 
 const settingsSchema = z.object({
   name: createProjectSchema.shape.name,
@@ -64,6 +72,7 @@ const settingsSchema = z.object({
   maxPages: auditConfigurationSchema.shape.maxPages,
   maxDepth: auditConfigurationSchema.shape.maxDepth,
   includeExternalLinks: z.boolean(),
+  securityScanLevel: z.enum(DEFAULT_SCAN_LEVELS),
 });
 type SettingsInput = z.input<typeof settingsSchema>;
 type SettingsOutput = z.output<typeof settingsSchema>;
@@ -84,6 +93,7 @@ function SettingsForm({ project, editable }: { project: ProjectDto; editable: bo
       maxPages: project.configuration.maxPages,
       maxDepth: project.configuration.maxDepth,
       includeExternalLinks: project.configuration.includeExternalLinks,
+      securityScanLevel: defaultScanLevel(project),
     },
   });
   const { errors, isSubmitting, isDirty } = form.formState;
@@ -98,6 +108,7 @@ function SettingsForm({ project, editable }: { project: ProjectDto; editable: bo
           maxPages: values.maxPages,
           maxDepth: values.maxDepth,
           includeExternalLinks: values.includeExternalLinks,
+          securityScanLevel: values.securityScanLevel,
         },
       });
       form.reset({
@@ -107,6 +118,7 @@ function SettingsForm({ project, editable }: { project: ProjectDto; editable: bo
         maxPages: saved.configuration.maxPages,
         maxDepth: saved.configuration.maxDepth,
         includeExternalLinks: saved.configuration.includeExternalLinks,
+        securityScanLevel: defaultScanLevel(saved),
       });
       toast.success('Settings saved');
     } catch (error) {
@@ -190,6 +202,38 @@ function SettingsForm({ project, editable }: { project: ProjectDto; editable: bo
                   {...form.register('maxDepth', { valueAsNumber: true })}
                 />
               </div>
+              <Controller
+                control={form.control}
+                name="securityScanLevel"
+                render={({ field }) => (
+                  <Field>
+                    <FieldLabel>Security scan level</FieldLabel>
+                    <Select
+                      items={SCAN_LEVEL_ITEMS}
+                      value={field.value}
+                      onValueChange={(value) => value && field.onChange(value)}
+                      disabled={!editable}
+                    >
+                      <SelectTrigger className="w-full md:w-72">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {SCAN_LEVEL_ITEMS.map((item) => (
+                          <SelectItem key={item.value} value={item.value}>
+                            {item.label}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <FieldDescription>
+                      {SCAN_LEVEL_INFO[field.value].description}{' '}
+                      {field.value === 'STANDARD' && project.verificationStatus !== 'VERIFIED'
+                        ? 'Until the domain is verified, audits run passive checks only.'
+                        : 'Active tests are authorized when starting an audit.'}
+                    </FieldDescription>
+                  </Field>
+                )}
+              />
               <Controller
                 control={form.control}
                 name="includeExternalLinks"
@@ -307,4 +351,9 @@ export default function ProjectSettingsPage() {
       {can('ADMIN') ? <DangerZone project={project.data} /> : null}
     </div>
   );
+}
+
+/** The project's default scan level as the form shows it (never active, D-057). */
+function defaultScanLevel(project: ProjectDto): (typeof DEFAULT_SCAN_LEVELS)[number] {
+  return project.configuration.securityScanLevel === 'STANDARD' ? 'STANDARD' : 'PASSIVE';
 }

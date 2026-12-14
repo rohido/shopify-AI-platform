@@ -1,4 +1,4 @@
-import type { SecurityFacts, SeoFacts } from '@qa/core';
+import type { SecurityFacts, SecurityScanLevel, SeoFacts } from '@qa/core';
 import {
   documents,
   documentUrl,
@@ -160,12 +160,17 @@ function headerState(result: RuleRunResult, ruleId: string): HeaderState {
   return findings.every((item) => item.severity === 'INFO') ? 'PLATFORM' : 'FAILING';
 }
 
-export function securityFacts(input: CrawlAuditInput, result: RuleRunResult): SecurityFacts {
+export function securityFacts(
+  input: CrawlAuditInput,
+  result: RuleRunResult,
+  scanLevel: SecurityScanLevel,
+): SecurityFacts {
   const page = primaryPage(input);
   const headers = page?.meta?.headers ?? {};
   const https = input.transport?.https ?? null;
   return {
     kind: 'SECURITY',
+    scanLevel,
     platformManaged: input.platformHosted !== null,
     checkedUrl: page ? documentUrl(page) : null,
     https: https && {

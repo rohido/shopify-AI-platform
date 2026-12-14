@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   type CreateProjectInput,
   normalizeWebsiteUrl,
+  type PartialAuditConfiguration,
   type ProjectDto,
   type ProjectOverviewDto,
   TERMINAL_RUN_STATUSES,
@@ -60,6 +61,7 @@ export class ProjectsService {
     input: CreateProjectInput,
     meta: RequestMeta,
   ): Promise<ProjectDto> {
+    refuseActiveScanDefault(input.configuration);
     const { domain } = normalizeWebsiteUrl(input.websiteUrl);
     await this.assertUnique(org.organizationId, domain, input.environment);
     const row = await this.prisma.project.create({
@@ -91,6 +93,7 @@ export class ProjectsService {
     projectId: string,
     input: UpdateProjectInput,
   ): Promise<ProjectDto> {
+    refuseActiveScanDefault(input.configuration);
     const current = await this.prisma.project.findFirst({
       where: { id: projectId, organizationId: org.organizationId, deletedAt: null },
       select: { normalizedDomain: true, environment: true, configuration: true },
@@ -245,5 +248,14 @@ export class ProjectsService {
         'A project for this store and environment already exists',
       );
     }
+  }
+}
+
+/** Consent to active security tests belongs to one audit (D-057), never to a project's defaults. */
+function refuseActiveScanDefault(configuration: PartialAuditConfiguration | undefined): void {
+  if (configuration?.securityScanLevel === 'AUTHORIZED_ACTIVE') {
+    const message =
+      'Active security tests are authorized for one audit at a time, not as a default';
+    throw AppError.validation([{ path: 'configuration.securityScanLevel', message }], message);
   }
 }

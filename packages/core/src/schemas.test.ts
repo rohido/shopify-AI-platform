@@ -11,6 +11,7 @@ import {
   shopDomainSchema,
   startShopifyOAuthSchema,
 } from './schemas.js';
+import { scanLevelAllows } from './security-scan.js';
 
 describe('registerSchema', () => {
   it('normalizes email and trims name', () => {
@@ -59,6 +60,28 @@ describe('createTestRunSchema', () => {
 
   it('requires at least one module', () => {
     expect(createTestRunSchema.safeParse({ modules: [] }).success).toBe(false);
+  });
+
+  it('starts without consent to active security tests, and with no scan level of its own', () => {
+    const parsed = createTestRunSchema.parse({ modules: ['SECURITY'] });
+    expect(parsed.activeScanConsent).toBe(false);
+    expect(parsed.configuration.securityScanLevel).toBeUndefined();
+    expect(
+      createTestRunSchema.safeParse({
+        modules: ['SECURITY'],
+        configuration: { securityScanLevel: 'INTRUSIVE' },
+      }).success,
+    ).toBe(false);
+  });
+});
+
+describe('security scan levels', () => {
+  it('run passive by default, and each level allows the ones below it', () => {
+    expect(resolveAuditConfiguration().securityScanLevel).toBe('PASSIVE');
+    expect(scanLevelAllows('AUTHORIZED_ACTIVE', 'STANDARD')).toBe(true);
+    expect(scanLevelAllows('STANDARD', 'STANDARD')).toBe(true);
+    expect(scanLevelAllows('STANDARD', 'AUTHORIZED_ACTIVE')).toBe(false);
+    expect(scanLevelAllows('PASSIVE', 'STANDARD')).toBe(false);
   });
 });
 

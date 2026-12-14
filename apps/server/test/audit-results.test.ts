@@ -100,7 +100,12 @@ describe('SEO + Security audit results', () => {
       await user.agent.get(`${API}/test-runs/${first.id}/results/SECURITY`).set(org()).expect(200)
     ).body as ModuleResultsDto;
     const [securityFacts] = security.facts;
-    expect(securityFacts).toMatchObject({ kind: 'SECURITY', platformManaged: true });
+    // An unverified store's audit ran its security checks at the passive level (D-057).
+    expect(securityFacts).toMatchObject({
+      kind: 'SECURITY',
+      platformManaged: true,
+      scanLevel: 'PASSIVE',
+    });
     expect(securityFacts?.kind === 'SECURITY' && securityFacts.thirdParties[0]?.host).toBe(
       'cdn.shopify.com',
     );

@@ -43,8 +43,9 @@ export class ScheduleHandler implements QueueHandler {
         { organizationId: schedule.organizationId, role: 'OWNER' },
         null,
         projectId,
-        { modules: schedule.modules, configuration: {} },
-        'SCHEDULE',
+        // Scheduled audits inherit the project's scan level; they never reach active tests.
+        { modules: schedule.modules, configuration: {}, activeScanConsent: false },
+        { trigger: 'SCHEDULE' },
       );
       await this.prisma.auditSchedule.update({
         where: { projectId },

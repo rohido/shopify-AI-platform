@@ -67,7 +67,7 @@ describe('module facts', () => {
       platformHosted: 'SHOPIFY',
       pages: [page('http://demo-store.com/', { pageType: 'HOME' }, { headers: {} })],
     });
-    const facts = securityFacts(shopify, runRules(SECURITY_RULES, shopify));
+    const facts = securityFacts(shopify, runRules(SECURITY_RULES, shopify), 'PASSIVE');
     const state = (name: string) => facts.headers.find((h) => h.name === name)?.state;
     expect(state('strict-transport-security')).toBe('NOT_APPLICABLE');
     expect(state('content-security-policy')).toBe('PLATFORM');
@@ -89,7 +89,9 @@ describe('module facts', () => {
         ),
       ],
     });
-    const facts = securityFacts(data, runRules(SECURITY_RULES, data));
+    const facts = securityFacts(data, runRules(SECURITY_RULES, data), 'STANDARD');
+    // The level the audit ran at travels with its facts (D-057).
+    expect(facts.scanLevel).toBe('STANDARD');
     expect(facts.checkedUrl).toBe(`${ORIGIN}/`);
     expect(facts.headers.find((h) => h.name === 'x-content-type-options')).toEqual({
       name: 'x-content-type-options',

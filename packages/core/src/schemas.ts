@@ -15,6 +15,7 @@ import {
   SCHEDULE_FREQUENCIES,
   SEVERITIES,
 } from './enums.js';
+import { SECURITY_SCAN_LEVELS } from './security-scan.js';
 import { normalizeWebsiteUrl, WebsiteUrlError } from './url.js';
 
 // ---------- common ----------
@@ -126,6 +127,8 @@ export const auditConfigurationSchema = z.object({
   enableInventoryAudit: z.boolean(),
   enableContentRelationshipAudit: z.boolean(),
   enableSecurityAudit: z.boolean(),
+  /** How far security checks may go (D-057); the server lowers or refuses what the domain doesn't allow. */
+  securityScanLevel: z.enum(SECURITY_SCAN_LEVELS).default('PASSIVE'),
   /** Browser work runs on sampled templates (D-020): pages per page type, and a total cap. */
   samplesPerPageType: z.number().int().min(1).max(10).default(2),
   maxSampledPages: z.number().int().min(1).max(50).default(15),
@@ -143,6 +146,7 @@ export const DEFAULT_AUDIT_CONFIGURATION: AuditConfiguration = {
   enableInventoryAudit: true,
   enableContentRelationshipAudit: true,
   enableSecurityAudit: true,
+  securityScanLevel: 'PASSIVE',
   samplesPerPageType: 2,
   maxSampledPages: 15,
   rules: {},
@@ -201,6 +205,8 @@ export const createTestRunSchema = z.object({
     .min(1, 'Select at least one module')
     .transform((modules) => [...new Set(modules)]),
   configuration: partialAuditConfigurationSchema.default({}),
+  /** An admin confirms `ACTIVE_SCAN_CONSENT` for this audit (needed for `AUTHORIZED_ACTIVE`). */
+  activeScanConsent: z.boolean().default(false),
 });
 export type CreateTestRunInput = z.infer<typeof createTestRunSchema>;
 

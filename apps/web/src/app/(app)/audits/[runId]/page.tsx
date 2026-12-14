@@ -34,6 +34,7 @@ import { formatDateTime, formatDuration } from '@/lib/format';
 import { errorMessage } from '@/lib/forms';
 import { jobLabel, MODULE_INFO, MODULE_ORDER } from '@/lib/modules';
 import { useActiveOrg } from '@/lib/org-context';
+import { SCAN_LEVEL_INFO } from '@/lib/security';
 
 const FINISHED = new Set(['COMPLETED', 'FAILED', 'SKIPPED', 'CANCELLED']);
 
@@ -253,6 +254,9 @@ export default function AuditDetailPage() {
             <p className="text-muted-foreground">
               Up to {data.configuration.maxPages} pages · depth {data.configuration.maxDepth} ·{' '}
               {data.configuration.viewports.length} viewports
+              {data.modules.includes('SECURITY')
+                ? ` · ${SCAN_LEVEL_INFO[data.configuration.securityScanLevel].label.toLowerCase()} security scan`
+                : ''}
             </p>
             {crawlCap !== null && crawlCap < data.configuration.maxPages ? (
               <p className="text-amber-700 dark:text-amber-300">

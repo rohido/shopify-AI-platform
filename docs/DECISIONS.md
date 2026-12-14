@@ -1200,3 +1200,26 @@ for Full/Dev seats on paid plans. Personal access tokens last at most 90 days.
   (`Retry-After`) and which limit it was (plan tier and seat headers).
 - **Local work** uses a mock Figma API (`pnpm --filter @qa/figma mock`) serving a small store
   design: tests count its tier-1 requests.
+
+### D-057 · Security scan levels: what each level may send, and who allows it (Phase 11) · 2026-12-14
+
+D-002 tied deeper testing to domain ownership. P11-01 turns that into one setting per audit,
+`securityScanLevel`, checked on the server whatever the client asks for:
+
+| Level               | Sends to the site                                                                                        | Needs                                                   |
+| ------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `PASSIVE` (default) | nothing beyond what a visitor's browser loads (pages, the HTTP→HTTPS redirect, TLS)                      | nothing                                                 |
+| `STANDARD`          | read-only requests for the site's own script bundles and source maps, and a short list of file paths     | a verified domain                                       |
+| `AUTHORIZED_ACTIVE` | non-destructive test inputs to the site's own forms and endpoints (inert markers, redirect params, CORS) | a verified domain and an admin's consent for this audit |
+
+- **Asked for explicitly, a level is checked, not lowered:** starting an audit at `STANDARD` on an
+  unverified domain, or at `AUTHORIZED_ACTIVE` without an admin ticking the consent statement, is
+  refused with the reason. The consent is recorded in the audit log (who, when, from where, the
+  statement's wording).
+- **Inherited, a level is lowered:** a project default or a schedule runs at the highest level the
+  domain allows today. `AUTHORIZED_ACTIVE` is never a project default and schedules never reach it:
+  consent belongs to one audit.
+- **A retry** asks for its audit's level again, except active tests: their consent covered that
+  one audit, so a retry of one runs at the highest level allowed without consent.
+- The level an audit actually ran at is part of its configuration snapshot and shows in its
+  security results. Checks needing a higher level aren't run; their absence is no finding.

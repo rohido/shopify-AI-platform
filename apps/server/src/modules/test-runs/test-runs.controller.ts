@@ -47,6 +47,8 @@ import {
   CurrentOrg,
   MinRole,
   type OrgContext,
+  ReqMeta,
+  type RequestMeta,
 } from '../../common/http/request-context.js';
 import { OrgGuard } from '../organizations/org.guard.js';
 import { RunProgressService } from '../run-progress/run-progress.service.js';
@@ -70,8 +72,9 @@ export class TestRunsController {
     @CurrentAuth() auth: AuthContext,
     @Param('projectId', { schema: idParamSchema }) projectId: string,
     @Body({ schema: createTestRunSchema }) body: CreateTestRunInput,
+    @ReqMeta() meta: RequestMeta,
   ): Promise<CreatedResponse> {
-    return this.testRuns.create(org, auth.userId, projectId, body);
+    return this.testRuns.create(org, auth.userId, projectId, body, { meta });
   }
 
   @Get('projects/:projectId/test-runs')

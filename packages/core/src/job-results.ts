@@ -5,6 +5,7 @@ import {
   PERFORMANCE_STRATEGIES,
   performancePageSchema,
 } from './performance.js';
+import { SECURITY_SCAN_LEVELS } from './security-scan.js';
 import { CATALOG_KINDS } from './store-models.js';
 
 /**
@@ -101,6 +102,8 @@ export type SeoFacts = z.infer<typeof seoFactsSchema>;
 /** Dashboard facts the Security job observed (header matrix, cookies, third parties). */
 export const securityFactsSchema = z.object({
   kind: z.literal('SECURITY'),
+  /** The level the checks ran at (D-057); audits before P11-01 ran passive only. */
+  scanLevel: z.enum(SECURITY_SCAN_LEVELS).default('PASSIVE'),
   /** Response headers/cookies are set by the hosting platform (e.g. Shopify), not the merchant. */
   platformManaged: z.boolean(),
   checkedUrl: z.string().nullable(),

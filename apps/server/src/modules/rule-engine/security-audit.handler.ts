@@ -10,9 +10,9 @@ import { SecretScannerService } from './secret-scanner.service.js';
 import { TransportProbeService } from './transport-probe.service.js';
 
 /**
- * Security Basic (PRD §7, passive level): only what any visitor's browser sees — TLS, the HTTP
- * redirect, response headers, cookies, loaded resources and page source. Allowed for unverified
- * domains; active probing waits for Phase 11's authorized scan levels.
+ * Security (PRD §7) at the audit's scan level (D-057). The passive checks every level runs see only
+ * what any visitor's browser sees — TLS, the HTTP redirect, response headers, cookies, loaded
+ * resources and page source; checks needing a higher level run only when the audit has it.
  */
 @Injectable()
 export class SecurityAuditHandler implements QueueHandler {
@@ -50,7 +50,7 @@ export class SecurityAuditHandler implements QueueHandler {
         rules: SECURITY_RULES,
         input,
         complete: input.crawlComplete,
-        facts: (result) => securityFacts(input, result),
+        facts: (result) => securityFacts(input, result, context.configuration.securityScanLevel),
       });
     });
   }

@@ -12,6 +12,7 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { formatDateTime } from '@/lib/format';
+import { SCAN_LEVEL_INFO } from '@/lib/security';
 
 function Flag({ ok, label }: { ok: boolean; label: string }) {
   return ok ? (
@@ -43,8 +44,13 @@ function HeaderStateCell({ state, name }: { state: HeaderState; name: string }) 
 /** Security dashboard: transport, header matrix, cookie flags and third-party inventory. */
 export function SecurityFactsView({ facts }: { facts: SecurityFacts }) {
   const { https, httpRedirect } = facts;
+  const level = SCAN_LEVEL_INFO[facts.scanLevel];
   return (
     <div className="space-y-4">
+      <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+        <Badge variant="outline">{level.label} scan</Badge>
+        {level.description}
+      </p>
       {facts.platformManaged ? (
         <Alert>
           <InfoIcon />

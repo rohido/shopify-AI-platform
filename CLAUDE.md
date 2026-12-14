@@ -147,6 +147,10 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   only when the file's version changed or a chosen frame lacks a current render; audits never call
   Figma. Never retry a Figma request (the client has retries off): record the failure instead.
   Tests assert tier-1 counts on the mock (`calls()`).
+- Security checks that send anything a visitor's browser wouldn't (bundles, source maps, file
+  probes, test inputs) run only when `scanLevelAllows(configuration.securityScanLevel, <level>)`.
+  The level is settled once, when the audit is created (`decideScanLevel`, D-057); handlers never
+  raise or re-decide it.
 - Storefront cookies come from `session.storefrontCookies()` (unlocked in the browser on first
   call, D-046). Call it only in modules that open the store.
 - Local Lighthouse (P7-06) runs its own Chromium behind its own per-run egress proxy, with the

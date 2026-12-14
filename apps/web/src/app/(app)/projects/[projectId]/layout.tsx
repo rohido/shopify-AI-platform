@@ -64,6 +64,8 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
             <StartAuditDialog
               projectId={projectId}
               defaults={project.data.configuration}
+              verified={project.data.verificationStatus === 'VERIFIED'}
+              canAuthorize={can('ADMIN')}
               disabled={auditRunning || project.data.status !== 'ACTIVE'}
             />
           ) : null

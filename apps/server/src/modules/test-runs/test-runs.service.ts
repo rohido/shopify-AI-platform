@@ -1,13 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import {
+  ACTIVE_SCAN_CONSENT,
   type CreatedResponse,
   type CreateTestRunInput,
+  hasRole,
   isTerminalRunStatus,
   type ListTestRunsQuery,
   OUTBOX_EVENTS,
   type Paginated,
   type RunTrigger,
   resolveAuditConfiguration,
+  type SecurityScanLevel,
   TERMINAL_RUN_STATUSES,
   type TestRunDetailDto,
   type TestRunDto,
@@ -16,13 +19,14 @@ import {
 import { overallScore } from '@qa/engine';
 import { AppError } from '../../common/errors/app-error.js';
 import { pages } from '../../common/http/csv.js';
-import type { OrgContext } from '../../common/http/request-context.js';
+import type { OrgContext, RequestMeta } from '../../common/http/request-context.js';
 import { toJsonObject } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
 import { OutboxService } from '../outbox/outbox.service.js';
 import { parseStoredConfiguration } from '../projects/project.mapper.js';
 import { RunProgressService } from '../run-progress/run-progress.service.js';
+import { decideScanLevel } from './security-scan-level.js';
 import {
   testJobSelect,
   testRunSelect,
@@ -32,10 +36,19 @@ import {
 
 const RETRYABLE: readonly TestRunStatus[] = ['FAILED', 'PARTIAL', 'CANCELLED'];
 
+interface RunOptions {
+  trigger?: RunTrigger;
+  /** Who started it from where, for the audit log. */
+  meta?: RequestMeta | null;
+  /** A level to inherit rather than the project's default (a retry's own). */
+  inheritScanLevel?: SecurityScanLevel;
+}
+
 interface LockedProject {
   id: string;
   status: string;
   configuration: unknown;
+  verification: string;
 }
 
 @Injectable()
@@ -49,18 +62,21 @@ export class TestRunsService {
 
   /**
    * Creates a run and its outbox event atomically. The project row is locked so two concurrent
-   * requests can't both start a run (one active run per project keeps cost and noise down).
+   * requests can't both start a run (one active run per project keeps cost and noise down). The
+   * security scan level is settled here (D-057); consent to active tests is recorded with the run.
    */
   async create(
     org: OrgContext,
     actorUserId: string | null,
     projectId: string,
     input: CreateTestRunInput,
-    trigger: RunTrigger = 'MANUAL',
+    options: RunOptions = {},
   ): Promise<CreatedResponse> {
+    const trigger = options.trigger ?? 'MANUAL';
     const run = await this.prisma.$transaction(async (tx) => {
       const [project] = await tx.$queryRaw<LockedProject[]>`
-        SELECT id, status::text AS status, configuration
+        SELECT id, status::text AS status, configuration,
+          verification_status::text AS verification
         FROM projects
         WHERE id = ${projectId}::uuid
           AND organization_id = ${org.organizationId}::uuid
@@ -85,6 +101,20 @@ export class TestRunsService {
         parseStoredConfiguration(project.configuration),
         input.configuration,
       );
+      const scan = decideScanLevel({
+        requested: input.configuration.securityScanLevel,
+        inherited: options.inheritScanLevel ?? configuration.securityScanLevel,
+        verified: project.verification === 'VERIFIED',
+        canAuthorize: actorUserId !== null && hasRole(org.role, 'ADMIN'),
+        consent: input.activeScanConsent,
+        trigger,
+      });
+      if ('refused' in scan) {
+        throw AppError.validation(
+          [{ path: 'configuration.securityScanLevel', message: scan.refused }],
+          scan.refused,
+        );
+      }
       const created = await tx.testRun.create({
         data: {
           organizationId: org.organizationId,
@@ -92,10 +122,24 @@ export class TestRunsService {
           trigger,
           triggeredById: actorUserId,
           modules: input.modules,
-          configuration: toJsonObject(configuration),
+          configuration: toJsonObject({ ...configuration, securityScanLevel: scan.level }),
         },
         select: { id: true },
       });
+      if (scan.level === 'AUTHORIZED_ACTIVE') {
+        // In the same transaction: no active test runs without its consent on record.
+        await tx.auditLog.create({
+          data: {
+            action: 'security.active_scan_authorized',
+            organizationId: org.organizationId,
+            actorUserId,
+            resourceType: 'test_run',
+            resourceId: created.id,
+            metadata: { projectId, consent: ACTIVE_SCAN_CONSENT },
+            ipAddress: options.meta?.ipAddress ?? null,
+          },
+        });
+      }
       await this.outbox.enqueue(tx, OUTBOX_EVENTS.testRunRequested, { testRunId: created.id });
       return created;
     });
@@ -238,7 +282,11 @@ export class TestRunsService {
     return this.get(org.organizationId, testRunId);
   }
 
-  /** Starts a fresh run with the same modules and configuration as a finished one. */
+  /**
+   * Starts a fresh run with the same modules and configuration as a finished one. Its scan level
+   * is asked for again, except active tests: consent covered that one audit, so the retry inherits
+   * the level and runs at the highest one allowed without consent (D-057).
+   */
   async retry(org: OrgContext, actorUserId: string, testRunId: string): Promise<CreatedResponse> {
     const source = await this.prisma.testRun.findFirst({
       where: { id: testRunId, organizationId: org.organizationId },
@@ -253,9 +301,18 @@ export class TestRunsService {
         'Only failed, partial or cancelled audits can be retried',
       );
     }
-    return this.create(org, actorUserId, source.projectId, {
-      modules: source.modules,
-      configuration: parseStoredConfiguration(source.configuration),
-    });
+    const { securityScanLevel, ...configuration } = parseStoredConfiguration(source.configuration);
+    const active = securityScanLevel === 'AUTHORIZED_ACTIVE';
+    return this.create(
+      org,
+      actorUserId,
+      source.projectId,
+      {
+        modules: source.modules,
+        configuration: { ...configuration, ...(active ? {} : { securityScanLevel }) },
+        activeScanConsent: false,
+      },
+      active ? { inheritScanLevel: securityScanLevel } : {},
+    );
   }
 }
