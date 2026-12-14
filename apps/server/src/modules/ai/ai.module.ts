@@ -8,6 +8,8 @@ import { AiBudgetService } from './ai-budget.service.js';
 import { AiGatewayService } from './ai-gateway.service.js';
 import { AiUsageService } from './ai-usage.service.js';
 import { ContentReviewService } from './content-review.service.js';
+import { DescriptionSuggestionController } from './description-suggestion.controller.js';
+import { DescriptionSuggestionService } from './description-suggestion.service.js';
 import { IssueExplanationController } from './issue-explanation.controller.js';
 import { IssueExplanationService } from './issue-explanation.service.js';
 import { RunSummaryHandler } from './run-summary.handler.js';
@@ -20,11 +22,11 @@ import { RunSummaryHandler } from './run-summary.handler.js';
 })
 export class AiCoreModule {}
 
-/** API side: the workspace's AI usage and budget (P12-02), "Explain" on issues (P12-03). */
+/** API side: AI usage and budget (P12-02), "Explain" on issues, description suggestions (P12-03). */
 @Module({
   imports: [OrganizationsModule, IssuesModule, AiCoreModule],
-  controllers: [AiController, IssueExplanationController],
-  providers: [AiUsageService, IssueExplanationService],
+  controllers: [AiController, IssueExplanationController, DescriptionSuggestionController],
+  providers: [AiUsageService, IssueExplanationService, DescriptionSuggestionService],
 })
 export class AiModule {}
 

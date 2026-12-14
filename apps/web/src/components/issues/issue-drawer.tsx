@@ -1,11 +1,12 @@
 'use client';
 
 import { ISSUE_STATUSES, type IssueDetailDto, type IssueStatus } from '@qa/core';
-import { SparklesIcon } from 'lucide-react';
+import { AlertTriangleIcon, CopyIcon, SparklesIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -24,7 +25,7 @@ import {
 } from '@/components/ui/sheet';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
-import { useAiUsage, useExplainIssue } from '@/lib/api/ai';
+import { useAiUsage, useExplainIssue, useSuggestDescription } from '@/lib/api/ai';
 import { useAddIssueComment, useIssue, useUpdateIssue } from '@/lib/api/issues';
 import { useMembers } from '@/lib/api/organizations';
 import { formatDateTime, formatRelative } from '@/lib/format';
@@ -213,6 +214,94 @@ function AiExplanation({ issueId }: { issueId: string }) {
   );
 }
 
+/** A better description for the product an issue is about (P12-03): advisory, copy to use. */
+function DescriptionSuggestion({
+  projectId,
+  externalId,
+}: {
+  projectId: string;
+  externalId: string;
+}) {
+  const suggest = useSuggestDescription(projectId);
+  const answer = suggest.data;
+  return (
+    <Section title="Better description (AI)">
+      {answer ? (
+        <div className="space-y-3 rounded-lg border bg-muted/30 p-3 text-sm">
+          <p className="whitespace-pre-wrap">{answer.description}</p>
+          {answer.checkFigures.length > 0 ? (
+            <Alert>
+              <AlertTriangleIcon />
+              <AlertDescription>
+                Check these figures before using it — they aren’t in the product’s data:{' '}
+                {answer.checkFigures.join(', ')}
+              </AlertDescription>
+            </Alert>
+          ) : null}
+          {answer.changes.length > 0 ? (
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">What changed</p>
+              <ul className="list-disc pl-5">
+                {answer.changes.map((change) => (
+                  <li key={change}>{change}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {answer.missing.length > 0 ? (
+            <div>
+              <p className="text-xs font-medium text-muted-foreground">Add yourself</p>
+              <ul className="list-disc pl-5">
+                {answer.missing.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                void navigator.clipboard
+                  .writeText(answer.description)
+                  .then(() => toast.success('Description copied'))
+              }
+            >
+              <CopyIcon data-icon="inline-start" />
+              Copy
+            </Button>
+            <span className="text-xs text-muted-foreground">
+              Written by {answer.model} — review before pasting it into Shopify.
+            </span>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={suggest.isPending}
+            onClick={() => suggest.mutate(externalId)}
+          >
+            {suggest.isPending ? (
+              <Spinner data-icon="inline-start" />
+            ) : (
+              <SparklesIcon data-icon="inline-start" />
+            )}
+            Suggest a better description
+          </Button>
+          {suggest.isError ? (
+            <p className="text-sm text-destructive" role="alert">
+              {errorMessage(suggest.error)}
+            </p>
+          ) : null}
+        </div>
+      )}
+    </Section>
+  );
+}
+
 function Detail({ issue }: { issue: IssueDetailDto }) {
   const { can } = useActiveOrg();
   const ai = useAiUsage();
@@ -242,6 +331,13 @@ function Detail({ issue }: { issue: IssueDetailDto }) {
 
       {can('MEMBER') && ai.data?.enabled ? (
         <AiExplanation key={issue.id} issueId={issue.id} />
+      ) : null}
+      {can('MEMBER') && ai.data?.enabled && issue.entityType === 'PRODUCT' ? (
+        <DescriptionSuggestion
+          key={`${issue.id}-description`}
+          projectId={issue.projectId}
+          externalId={issue.entityKey}
+        />
       ) : null}
 
       <Section title={latest ? `Evidence · ${formatDateTime(latest.detectedAt)}` : 'Evidence'}>

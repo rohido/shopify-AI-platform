@@ -1480,3 +1480,21 @@ The third AI use case (P12-03): a plain-language explanation of one issue with s
 - **Modules:** the provider, budgets and gateway moved to `AiCoreModule`, shared by the API
   (`AiModule`: usage, budget, explanations) and the worker (`AiWorkerModule`: content review,
   audit summary); the issues module exports `IssuesService` for the explanation.
+
+### D-068 · Description suggestions: the product's own facts, gaps listed, figures checked (Phase 12) · 2026-12-14
+
+The fourth AI use case (P12-03): a better description for one product, on request.
+
+- **On request:** `POST /projects/:id/products/description-suggestion` with the product's platform id
+  (members; it spends the budget). The issue drawer offers it on every issue about a product.
+  Answers are cached by the gateway (D-063) and never stored on the product: the merchant copies
+  what they want into Shopify.
+- **From the product's own data:** title, type, brand, variant options, the current description as
+  text and the product's open content findings as problems to fix. A product not on the online store
+  (or not live) is private data and stays home until `AI_PRIVATE_DATA_ALLOWED`.
+- **No invented facts:** the instructions keep every given fact and forbid new materials, sizes,
+  measurements, certifications, claims or numbers; what shoppers would need but the data doesn't say
+  comes back under `missing` to add by hand. As a check on that, every figure in the suggestion that
+  the input doesn't hold is returned as `checkFigures`, and the drawer warns about them before the
+  copy button (a corrected conversion shows up there too, for the merchant to confirm).
+- Temperature 0.3: a little freedom in wording; the facts are held by the instructions and the check.

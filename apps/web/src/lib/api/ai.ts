@@ -1,6 +1,11 @@
 'use client';
 
-import type { AiUsageDto, IssueExplanationDto, UpdateAiBudgetInput } from '@qa/core';
+import type {
+  AiUsageDto,
+  DescriptionSuggestionDto,
+  IssueExplanationDto,
+  UpdateAiBudgetInput,
+} from '@qa/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useActiveOrg } from '../org-context';
 import { api } from './client';
@@ -33,6 +38,21 @@ export function useExplainIssue() {
     mutationFn: (issueId: string) =>
       api<IssueExplanationDto>(`/issues/${issueId}/explain`, { method: 'POST', orgId }),
     // A new explanation may have spent some of the budget.
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.aiUsage(orgId) }),
+  });
+}
+
+/** A better description for one product (P12-03), from its synced data. */
+export function useSuggestDescription(projectId: string) {
+  const { orgId } = useActiveOrg();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (externalId: string) =>
+      api<DescriptionSuggestionDto>(`/projects/${projectId}/products/description-suggestion`, {
+        method: 'POST',
+        body: { externalId },
+        orgId,
+      }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.aiUsage(orgId) }),
   });
 }

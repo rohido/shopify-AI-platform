@@ -354,6 +354,19 @@ export interface IssueExplanationDto {
   cached: boolean;
 }
 
+/** POST /projects/:id/products/description-suggestion — a better description (P12-03, D-068). */
+export interface DescriptionSuggestionDto {
+  /** Plain text: paragraphs separated by blank lines. */
+  description: string;
+  changes: string[];
+  /** What shoppers would need that the store's data doesn't say: to add by hand. */
+  missing: string[];
+  /** Figures in the suggestion that the product's data doesn't hold: check before using. */
+  checkFigures: string[];
+  model: string;
+  cached: boolean;
+}
+
 export interface BulkUpdateResultDto {
   updated: number;
 }

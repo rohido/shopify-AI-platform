@@ -429,6 +429,12 @@ export const connectFigmaSchema = z.object({
 });
 export type ConnectFigmaInput = z.infer<typeof connectFigmaSchema>;
 
+/** POST /projects/:id/products/description-suggestion: which product (its platform id). */
+export const descriptionSuggestionSchema = z.object({
+  externalId: z.string().trim().min(1).max(255),
+});
+export type DescriptionSuggestionInput = z.infer<typeof descriptionSuggestionSchema>;
+
 /** PUT /organizations/:id/ai/budget — null goes back to the platform default (P12-02). */
 export const updateAiBudgetSchema = z.object({
   monthlyBudgetUsd: z
