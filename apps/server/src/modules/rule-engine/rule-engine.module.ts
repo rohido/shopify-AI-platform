@@ -13,6 +13,7 @@ import { ImageProbeService, MEDIA_CDN, SHOPIFY_MEDIA_CDN } from './image-probe.s
 import { IssueRecorder } from './issue-recorder.service.js';
 import { PlatformDomainProbe } from './platform-domain.probe.js';
 import { RuleAuditService } from './rule-audit.service.js';
+import { ScriptScannerService } from './script-scanner.service.js';
 import { SecretScannerService } from './secret-scanner.service.js';
 import { SecurityAuditHandler } from './security-audit.handler.js';
 import { SeoAuditHandler } from './seo-audit.handler.js';
@@ -34,6 +35,7 @@ import { TransportProbeService } from './transport-probe.service.js';
     IssueRecorder,
     RuleAuditService,
     SecretScannerService,
+    ScriptScannerService,
     TransportProbeService,
     { provide: MEDIA_CDN, useValue: SHOPIFY_MEDIA_CDN },
     ImageProbeService,

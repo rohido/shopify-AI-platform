@@ -10,6 +10,7 @@ export * from './performance/types.js';
 export * from './rules/helpers.js';
 export * from './rules/index.js';
 export * from './runner.js';
+export * from './scripts.js';
 export * from './secrets.js';
 export * from './storefront/facts.js';
 export * from './storefront/rules.js';

@@ -204,6 +204,8 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   after a migration or new columns look missing to TypeScript.
 - Rules should return `checked` (entity keys they evaluated). Without it a fixed issue only
   auto-verifies after a complete crawl (DECISIONS D-022) — page-capped stores would keep it open.
+  A rule whose input isn't gathered every run (scripts at a lower scan level) returns
+  `partial: true` when it's missing, or a complete crawl closes its issues unseen (D-058).
 - The API's Origin guard only accepts `WEB_ORIGIN`. Serving the web app on another port
   (`PORT=3100 pnpm --filter @qa/web dev` when 3000 is taken) needs the API started with a matching
   `WEB_ORIGIN` (and `E2E_BASE_URL` for the E2E suites), or every mutation fails.

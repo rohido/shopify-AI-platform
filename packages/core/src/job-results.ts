@@ -104,6 +104,11 @@ export const securityFactsSchema = z.object({
   kind: z.literal('SECURITY'),
   /** The level the checks ran at (D-057); audits before P11-01 ran passive only. */
   scanLevel: z.enum(SECURITY_SCAN_LEVELS).default('PASSIVE'),
+  /** The site's own scripts read at the STANDARD level (P11-02); null below it. */
+  scripts: z
+    .object({ scanned: z.number(), sourceMaps: z.number(), skipped: z.number() })
+    .nullable()
+    .default(null),
   /** Response headers/cookies are set by the hosting platform (e.g. Shopify), not the merchant. */
   platformManaged: z.boolean(),
   checkedUrl: z.string().nullable(),

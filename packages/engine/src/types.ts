@@ -57,6 +57,11 @@ export interface RuleOutcome {
    * and not flagged again is verifiably fixed; one that wasn't evaluated stays open.
    */
   checked?: string[];
+  /**
+   * This run didn't see all the rule judges (its input wasn't gathered at this scan level, or
+   * only in part): a complete crawl then doesn't stand for the rest, only `checked` counts.
+   */
+  partial?: boolean;
 }
 
 /** A rule as the runner sees it: metadata, optional tunables and a pure evaluator. */
@@ -149,15 +154,46 @@ export interface TlsFacts {
   issuer: string | null;
 }
 
+/** Where a credential-shaped string was found (P11-02). */
+export interface SecretLocation {
+  /** PAGE: a page's HTML, inline scripts included; SCRIPT: one of the site's own script files;
+   * SOURCE_MAP: an original source file a script's public source map carries. */
+  via: 'PAGE' | 'SCRIPT' | 'SOURCE_MAP';
+  /** The page, script or source map. */
+  url: string;
+  /** For a source map: the original file (its `sources` entry). */
+  file: string | null;
+}
+
 export interface SecretMatch {
   type: string;
   label: string;
   severity: Severity;
   findingType: FindingType;
-  /** Never the secret itself: a short prefix/suffix and a hash for de-duplication. */
+  /** How likely this is a working credential, from its format and surroundings (0–1). */
+  confidence: number;
+  /** What the confidence rests on, in words: "checksum matches", "secret key next to it". */
+  basis: string;
+  /** Never the secret itself: its known prefix (or the name it is assigned to) and an ellipsis. */
   redacted: string;
+  /** Hash of the value, to recognize it again without keeping it. */
   hash: string;
-  pageUrl: string;
+  location: SecretLocation;
+}
+
+/** One of the site's own scripts, read at the STANDARD scan level (P11-02). */
+export interface ScannedScript {
+  url: string;
+  bytes: number;
+  /** Its public source map; `url` is null for one inlined in the script. */
+  sourceMap: { url: string | null; files: number; withContent: number } | null;
+}
+
+/** What the STANDARD scan level read of the site's own scripts. */
+export interface ScriptScan {
+  scanned: ScannedScript[];
+  /** Scripts that couldn't be read (status, size, not a script) or were over the limit. */
+  skipped: { url: string; reason: string }[];
 }
 
 /** One request to the platform's store domain (e.g. `store.myshopify.com`), redirects not followed. */
@@ -219,6 +255,8 @@ export interface CrawlAuditInput {
     httpRedirect: { status: number | null; location: string | null; error: string | null } | null;
   } | null;
   secrets: SecretMatch[];
+  /** The site's own scripts as read at the STANDARD scan level; null/absent below it (D-057). */
+  scripts?: ScriptScan | null;
   /** The store's catalogue from this audit's sync; null/absent without a connected store. */
   store?: StoreOfferIndex | null;
   /** How the platform's own store domain answers (P7-02); null/absent when not probed. */

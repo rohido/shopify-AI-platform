@@ -1,5 +1,11 @@
 import { type EvidenceItem, evidenceList, MAX_EVIDENCE_ITEMS } from '@qa/core';
-import type { AuditResource, CrawlAuditInput, Finding } from '../../types.js';
+import type {
+  AuditResource,
+  CrawlAuditInput,
+  Finding,
+  SecretLocation,
+  SecretMatch,
+} from '../../types.js';
 import { defineRule } from '../../types.js';
 import { pageRule } from '../factories.js';
 import { documents, documentUrl, groupBy, hostOf, isHttps } from '../helpers.js';
@@ -326,6 +332,41 @@ export const insecureThirdPartyScript = defineRule<CrawlAuditInput>({
 
 // ---------- exposed secrets ----------
 
+const SEEN_IN: Record<SecretLocation['via'], string> = {
+  PAGE: 'page source',
+  SCRIPT: 'a script',
+  SOURCE_MAP: 'a source map',
+};
+
+/** A sighting in words: the page or script, or the original file inside a source map. */
+const placeOf = ({ via, url, file }: SecretLocation) =>
+  via === 'SOURCE_MAP' && file ? `${url} (${file})` : url;
+
+/** One finding per secret, however often it was seen; the surest sighting speaks for all. */
+function secretFindings(matches: readonly SecretMatch[]): Finding[] {
+  return [...groupBy(matches, (match) => match.hash)].map(([hash, sightings]) => {
+    const best = sightings.reduce((surest, match) =>
+      match.confidence > surest.confidence ? match : surest,
+    );
+    const pages = sightings.filter((match) => match.location.via === 'PAGE');
+    const evidence: EvidenceItem[] = [
+      { kind: 'text', label: 'Type', value: best.label },
+      { kind: 'code', label: 'Redacted value', code: best.redacted },
+      { kind: 'text', label: 'Why it looks real', value: best.basis },
+      evidenceList('Found in', [...new Set(sightings.map((match) => placeOf(match.location)))]),
+    ];
+    return {
+      entityKey: `secret:${hash}`,
+      pageUrl: pages[0]?.location.url ?? null,
+      title: `${best.label} exposed in ${SEEN_IN[best.location.via]}`,
+      severity: best.severity,
+      findingType: best.findingType,
+      confidence: best.confidence,
+      evidence,
+    };
+  });
+}
+
 export const secretPattern = defineRule<CrawlAuditInput>({
   ...security,
   id: 'sec.exposure.secret_pattern',
@@ -338,25 +379,87 @@ export const secretPattern = defineRule<CrawlAuditInput>({
   recommendation:
     'Revoke and rotate the credential immediately, then remove it from the theme/app code. Never put private keys in Liquid or JS.',
   evaluate(input) {
-    const scanned = documents(input).length;
-    const byHash = groupBy(input.secrets, (secret) => secret.hash);
-    const findings: Finding[] = [...byHash].map(([hash, matches]) => {
-      const first = matches[0];
-      const pages = [...new Set(matches.map((match) => match.pageUrl))];
-      const evidence: EvidenceItem[] = [
-        { kind: 'text', label: 'Type', value: first?.label ?? 'Secret' },
-        { kind: 'code', label: 'Redacted value', code: first?.redacted ?? '' },
-        evidenceList('Found on', pages),
+    const findings = secretFindings(input.secrets.filter((match) => match.location.via === 'PAGE'));
+    return {
+      applicable: documents(input).length,
+      findings,
+      checked: findings.map((finding) => finding.entityKey),
+    };
+  },
+});
+
+export const secretInCode = defineRule<CrawlAuditInput>({
+  ...security,
+  id: 'sec.exposure.secret_in_code',
+  severity: 'CRITICAL',
+  findingType: 'DEFECT',
+  scope: 'SITE',
+  title: 'Credential exposed in the site’s scripts',
+  description:
+    'Every visitor downloads the site’s scripts, and anyone can fetch their public source maps. A private credential in them lets attackers use your accounts.',
+  recommendation:
+    'Revoke and rotate the credential, then remove it from the code or build that makes the script. Keys belong on a server, never in code a browser downloads.',
+  evaluate(input) {
+    const scripts = input.scripts ?? null;
+    const findings = secretFindings(input.secrets.filter((match) => match.location.via !== 'PAGE'));
+    return {
+      applicable: scripts?.scanned.length ?? 0,
+      findings,
+      checked: findings.map((finding) => finding.entityKey),
+      // Scripts this audit didn't read can't vouch that a secret in them is gone (D-057).
+      partial: !scripts || scripts.skipped.length > 0,
+    };
+  },
+});
+
+// ---------- public source maps ----------
+
+/** A script's identity across deploys: its address without the cache-busting query. */
+const scriptKey = (url: string) => `source-map:${url.split(/[?#]/, 1)[0] ?? url}`;
+
+export const sourceMapPublic = defineRule<CrawlAuditInput>({
+  ...security,
+  id: 'sec.exposure.source_map',
+  severity: 'LOW',
+  findingType: 'RECOMMENDATION',
+  scope: 'SITE',
+  title: 'Original code published through a source map',
+  description:
+    'A public source map rebuilds the original code of a script, comments and file names included: it shows attackers how the site works and anything left in the code.',
+  recommendation:
+    'Don’t publish source maps for production scripts, or upload them only to your error-tracking service.',
+  evaluate(input) {
+    const scanned = input.scripts?.scanned ?? [];
+    const findings: Finding[] = scanned.flatMap((script) => {
+      const map = script.sourceMap;
+      if (!map) {
+        return [];
+      }
+      const name = new URL(script.url).pathname.split('/').pop() || script.url;
+      return [
+        {
+          entityKey: scriptKey(script.url),
+          pageUrl: null,
+          title: `Source map published for ${name}`,
+          evidence: [
+            { kind: 'url', label: 'Script', url: script.url },
+            map.url
+              ? { kind: 'url', label: 'Source map', url: map.url }
+              : { kind: 'text', label: 'Source map', value: 'Inlined in the script' },
+            {
+              kind: 'text',
+              label: 'Original files',
+              value: `${map.files} listed, ${map.withContent} with their full code`,
+            },
+          ],
+        },
       ];
-      return {
-        entityKey: `secret:${hash}`,
-        pageUrl: pages[0] ?? null,
-        title: `${first?.label ?? 'Credential'} exposed in page source`,
-        severity: first?.severity,
-        findingType: first?.findingType,
-        evidence,
-      };
     });
-    return { applicable: scanned, findings, checked: findings.map((finding) => finding.entityKey) };
+    return {
+      applicable: scanned.length,
+      findings,
+      checked: scanned.map((script) => scriptKey(script.url)),
+      partial: !input.scripts || input.scripts.skipped.length > 0,
+    };
   },
 });

@@ -238,8 +238,9 @@ export class IssueRecorder {
 
   /**
    * Active (or user-fixed) issues this run didn't detect become VERIFIED when their rule ran
-   * cleanly and either re-checked the entity or covered everything (complete crawl / snapshot).
-   * Errored or disabled rules and entities outside a partial crawl keep their status.
+   * cleanly and either re-checked the entity or covered everything (complete crawl / snapshot,
+   * and the rule saw all it judges — not, say, scripts a lower scan level didn't read). Errored or
+   * disabled rules and entities outside a partial crawl keep their status.
    */
   private async resolveUndetected(
     tx: Prisma.TransactionClient,
@@ -262,9 +263,13 @@ export class IssueRecorder {
       },
       select: { id: true, ruleId: true, entityKey: true, status: true },
     });
-    const resolvable = candidates.filter(
-      (issue) => ctx.complete || clean.get(issue.ruleId)?.checked.has(issue.entityKey),
-    );
+    const resolvable = candidates.filter((issue) => {
+      const execution = clean.get(issue.ruleId);
+      return (
+        (ctx.complete && execution?.partial === false) ||
+        execution?.checked.has(issue.entityKey) === true
+      );
+    });
     await this.transition(tx, ctx, resolvable, 'VERIFIED', 'AUTO_RESOLVED', now);
     return resolvable.length;
   }

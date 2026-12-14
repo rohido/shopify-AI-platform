@@ -12,6 +12,8 @@ export interface RuleExecution {
   durationMs: number;
   /** Entity keys evaluated this run (see `RuleOutcome.checked`), including flagged ones. */
   checked: ReadonlySet<string>;
+  /** The run saw only part of what the rule judges (see `RuleOutcome.partial`). */
+  partial: boolean;
 }
 
 export interface RuleFinding {
@@ -68,6 +70,7 @@ export function runRules<Input>(
           ...(outcome.checked ?? []),
           ...outcome.findings.map((finding) => finding.entityKey),
         ]),
+        partial: outcome.partial === true,
       });
       for (const finding of outcome.findings) {
         findings.push({
@@ -89,6 +92,7 @@ export function runRules<Input>(
         error: error instanceof Error ? error.message : String(error),
         durationMs: Math.round(performance.now() - started),
         checked: new Set(),
+        partial: true,
       });
     }
   }

@@ -171,6 +171,13 @@ export function securityFacts(
   return {
     kind: 'SECURITY',
     scanLevel,
+    scripts: input.scripts
+      ? {
+          scanned: input.scripts.scanned.length,
+          sourceMaps: input.scripts.scanned.filter((script) => script.sourceMap).length,
+          skipped: input.scripts.skipped.length,
+        }
+      : null,
     platformManaged: input.platformHosted !== null,
     checkedUrl: page ? documentUrl(page) : null,
     https: https && {

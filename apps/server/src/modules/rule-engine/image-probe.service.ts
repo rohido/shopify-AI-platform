@@ -3,6 +3,7 @@ import { ANALYSIS_WIDTH, imageSignals } from '@qa/browser';
 import { createSafeFetcher } from '@qa/crawler';
 import type { ImageAnalysis } from '@qa/engine';
 import { cdnImageUrl, SHOPIFY_CDN_HOSTS } from '@qa/shopify';
+import { inParallel } from '../../common/concurrency/in-parallel.js';
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import {
   CRAWLER_NETWORK_OPTIONS,
@@ -60,7 +61,7 @@ export class ImageProbeService {
     });
     const results: Record<string, ImageAnalysis> = {};
     try {
-      await this.inParallel(targets, ANALYSE_CONCURRENCY, async (url) => {
+      await inParallel(targets, ANALYSE_CONCURRENCY, async (url) => {
         try {
           const response = await fetcher.fetch(cdnImageUrl(url, ANALYSIS_WIDTH), {
             followRedirects: true,
@@ -95,7 +96,7 @@ export class ImageProbeService {
     });
     const sizes: Record<string, number> = {};
     try {
-      await this.inParallel(targets, CONCURRENCY, async (url) => {
+      await inParallel(targets, CONCURRENCY, async (url) => {
         try {
           const response = await fetcher.fetch(url, { method: 'HEAD', followRedirects: true });
           const length = Number(response.headers['content-length']);
@@ -121,23 +122,5 @@ export class ImageProbeService {
     } catch {
       return false;
     }
-  }
-
-  private async inParallel(
-    items: readonly string[],
-    concurrency: number,
-    work: (item: string) => Promise<void>,
-  ): Promise<void> {
-    let cursor = 0;
-    const worker = async () => {
-      while (cursor < items.length) {
-        const item = items[cursor];
-        cursor += 1;
-        if (item !== undefined) {
-          await work(item);
-        }
-      }
-    };
-    await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
   }
 }

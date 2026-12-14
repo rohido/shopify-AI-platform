@@ -142,6 +142,7 @@ describe('scoring', () => {
     error: null,
     durationMs: 0,
     checked: new Set(),
+    partial: false,
   });
 
   it('scores 100 when everything passes and ignores non-applicable rules', () => {

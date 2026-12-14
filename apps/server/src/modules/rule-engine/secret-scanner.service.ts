@@ -16,7 +16,13 @@ export class SecretScannerService {
     for (const document of documents) {
       const body = await this.storage.get(document.htmlKey);
       if (body) {
-        matches.push(...scanForSecrets(gunzipSync(body).toString('utf8'), document.url));
+        matches.push(
+          ...scanForSecrets(gunzipSync(body).toString('utf8'), {
+            via: 'PAGE',
+            url: document.url,
+            file: null,
+          }),
+        );
       }
     }
     return matches;

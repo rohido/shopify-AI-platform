@@ -5,6 +5,7 @@ export * from './bulk.js';
 export * from './crawler-access.js';
 export * from './errors.js';
 export * from './mappers.js';
+export * from './platform-scripts.js';
 export * from './queries.js';
 export * from './sync.js';
 export * from './transport.js';

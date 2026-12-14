@@ -251,40 +251,89 @@ describe('mixed content & third parties', () => {
 });
 
 describe('exposed secrets', () => {
-  it('groups matches by secret and keeps the match severity', () => {
-    const match = {
-      type: 'shopify_admin_token',
-      label: 'Shopify Admin API access token',
-      severity: 'CRITICAL' as const,
-      findingType: 'DEFECT' as const,
-      redacted: 'shpat_…9f',
-      hash: 'abc123',
-    };
+  const match = {
+    type: 'shopify_admin_token',
+    label: 'Shopify Admin API access token',
+    severity: 'CRITICAL' as const,
+    findingType: 'DEFECT' as const,
+    confidence: 0.95,
+    basis: 'Shopify token format',
+    redacted: 'shpat_…',
+    hash: 'abc123',
+  };
+  const at = (via: 'PAGE' | 'SCRIPT' | 'SOURCE_MAP', path: string, file: string | null = null) => ({
+    via,
+    url: `${ORIGIN}${path}`,
+    file,
+  });
+
+  it('groups sightings in page source by secret, and keeps their severity', () => {
     const data = input({
       secrets: [
-        { ...match, pageUrl: `${ORIGIN}/` },
-        { ...match, pageUrl: `${ORIGIN}/products/tee` },
+        { ...match, location: at('PAGE', '/') },
+        { ...match, location: at('PAGE', '/products/tee') },
+        // Seen only in a script: the scripts rule's business.
+        { ...match, hash: 'fff999', location: at('SCRIPT', '/assets/app.js') },
         {
           type: 'google_api_key',
           label: 'Google API key',
           severity: 'INFO',
           findingType: 'INFO',
-          redacted: 'AIzaSy…Q0',
+          confidence: 0.9,
+          basis: 'public by design',
+          redacted: 'AIza…',
           hash: 'def456',
-          pageUrl: `${ORIGIN}/`,
+          location: at('PAGE', '/'),
         },
       ],
     });
     const { findings, execution } = run(content.secretPattern, data);
-    expect(findings.map((f) => [f.entityKey, f.severity])).toEqual([
-      ['secret:abc123', 'CRITICAL'],
-      ['secret:def456', 'INFO'],
+    expect(findings.map((f) => [f.entityKey, f.severity, f.title])).toEqual([
+      ['secret:abc123', 'CRITICAL', 'Shopify Admin API access token exposed in page source'],
+      ['secret:def456', 'INFO', 'Google API key exposed in page source'],
     ]);
-    expect(findings[0]?.evidence[2]).toMatchObject({
+    expect(findings[0]?.evidence[2]).toMatchObject({ value: 'Shopify token format' });
+    expect(findings[0]?.evidence[3]).toMatchObject({
       items: [`${ORIGIN}/`, `${ORIGIN}/products/tee`],
     });
-    expect(execution.failed).toBe(1);
+    expect(execution).toMatchObject({ failed: 1, partial: false });
     expect(JSON.stringify(findings)).not.toMatch(/shpat_[0-9a-f]{32}/);
+  });
+
+  it('reports a secret in the site’s scripts once, with each script and source map', () => {
+    const scripts = {
+      scanned: [{ url: `${ORIGIN}/assets/app.js`, bytes: 10, sourceMap: null }],
+      skipped: [],
+    };
+    const data = input({
+      scripts,
+      secrets: [
+        { ...match, confidence: 0.6, location: at('SCRIPT', '/assets/app.js') },
+        { ...match, location: at('SOURCE_MAP', '/assets/app.js.map', 'src/api.ts') },
+      ],
+    });
+    const { findings, execution } = run(content.secretInCode, data);
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toMatchObject({
+      title: 'Shopify Admin API access token exposed in a source map',
+      confidence: 0.95,
+      pageUrl: null,
+    });
+    expect(findings[0]?.evidence[3]).toMatchObject({
+      items: [`${ORIGIN}/assets/app.js`, `${ORIGIN}/assets/app.js.map (src/api.ts)`],
+    });
+    expect(execution).toMatchObject({ status: 'EXECUTED', partial: false });
+    // Scripts left unread can't vouch that a secret in them is gone.
+    expect(
+      run(
+        content.secretInCode,
+        input({ scripts: { ...scripts, skipped: [{ url: 'x', reason: 'HTTP 500' }] } }),
+      ).execution.partial,
+    ).toBe(true);
+    expect(run(content.secretInCode, input()).execution).toMatchObject({
+      status: 'NOT_APPLICABLE',
+      partial: true,
+    });
   });
 
   it('is applicable whenever pages were scanned', () => {
@@ -292,5 +341,52 @@ describe('exposed secrets', () => {
       status: 'EXECUTED',
       failed: 0,
     });
+  });
+});
+
+describe('public source maps', () => {
+  const scanned = (
+    url: string,
+    sourceMap: { url: string | null; files: number; withContent: number } | null,
+  ) => ({
+    url,
+    bytes: 1_000,
+    sourceMap,
+  });
+
+  it('recommends taking down published source maps, one finding per script across deploys', () => {
+    const data = input({
+      scripts: {
+        scanned: [
+          scanned(`${ORIGIN}/assets/app.js?v=17`, {
+            url: `${ORIGIN}/assets/app.js.map`,
+            files: 12,
+            withContent: 12,
+          }),
+          scanned(`${ORIGIN}/assets/inline.js`, { url: null, files: 2, withContent: 0 }),
+          scanned(`${ORIGIN}/assets/plain.js`, null),
+        ],
+        skipped: [],
+      },
+    });
+    const { findings, execution } = run(content.sourceMapPublic, data);
+    expect(findings.map((finding) => [finding.entityKey, finding.title])).toEqual([
+      [`source-map:${ORIGIN}/assets/app.js`, 'Source map published for app.js'],
+      [`source-map:${ORIGIN}/assets/inline.js`, 'Source map published for inline.js'],
+    ]);
+    expect(findings[0]?.evidence[2]).toMatchObject({ value: '12 listed, 12 with their full code' });
+    expect(findings[1]?.evidence[1]).toMatchObject({ value: 'Inlined in the script' });
+    // Every scanned script is checked, so a map taken down verifies its issue as fixed.
+    expect(execution).toMatchObject({ status: 'EXECUTED' });
+  });
+
+  it('isn’t applicable below the STANDARD scan level, where no script is read', () => {
+    expect(run(content.sourceMapPublic, input()).execution).toMatchObject({
+      status: 'NOT_APPLICABLE',
+      partial: true,
+    });
+    expect(run(content.sourceMapPublic, input({ scripts: null })).execution.status).toBe(
+      'NOT_APPLICABLE',
+    );
   });
 });

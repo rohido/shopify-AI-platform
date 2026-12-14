@@ -1223,3 +1223,28 @@ D-002 tied deeper testing to domain ownership. P11-01 turns that into one settin
   one audit, so a retry of one runs at the highest level allowed without consent.
 - The level an audit actually ran at is part of its configuration snapshot and shows in its
   security results. Checks needing a higher level aren't run; their absence is no finding.
+
+### D-058 · Secrets in the site's own scripts and source maps (Phase 11) · 2026-12-14
+
+At the STANDARD scan level (D-057) the security job reads the site's own scripts (P11-02):
+
+- **Which scripts:** those its pages load from the site's own hosts, minus the hosting platform's
+  code served there (for Shopify, `/cdn/shopifycloud/`, `/cdn/wpm/`, `/checkouts/`: the adapter
+  knows the paths). On Rohido that is the theme's 48 files; apps' scripts on other hosts are
+  third-party risk (P11-04), not read here. `SECURITY_SCRIPT_LIMIT` and `SECURITY_SCRIPT_MAX_MB` cap
+  the reading, two at a time, with the merchant's crawler access signature (D-055).
+- **Source maps:** a script's map (its `SourceMap` header or last `sourceMappingURL` comment) is
+  read when inlined or on the script's own host; one kept elsewhere (an error tracker) isn't the
+  site's to publish. Its original files are searched too; a public map is itself a LOW
+  recommendation.
+- **A match is judged before it counts:** publishable keys (Stripe `pk_`, Supabase's anon token)
+  and placeholders (template syntax, "example", low entropy) are dropped; GitHub tokens gain
+  confidence when their built-in checksum matches (never lose a finding when it doesn't); an AWS
+  key ID alone is a warning, with its secret key next to it critical; a private key needs its
+  whole block; a random value assigned to a secret-sounding name is a low-confidence warning,
+  found by looking around the name (no pattern that could backtrack through minified code).
+  Only the format's prefix (or the name) and a hash are kept.
+- **Two rules, honest coverage:** secrets in page source (every level) and secrets in scripts and
+  source maps (STANDARD) are separate rules. A rule that didn't see all it judges this run says so
+  (`partial`); the issue recorder then resolves only what it re-checked, so a passive audit never
+  closes what only a standard one can see.

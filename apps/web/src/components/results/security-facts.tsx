@@ -51,6 +51,13 @@ export function SecurityFactsView({ facts }: { facts: SecurityFacts }) {
         <Badge variant="outline">{level.label} scan</Badge>
         {level.description}
       </p>
+      {facts.scripts ? (
+        <p className="text-sm text-muted-foreground">
+          {facts.scripts.scanned} of the site’s own scripts read · {facts.scripts.sourceMaps}{' '}
+          {facts.scripts.sourceMaps === 1 ? 'source map' : 'source maps'} published
+          {facts.scripts.skipped > 0 ? ` · ${facts.scripts.skipped} couldn’t be read` : ''}
+        </p>
+      ) : null}
       {facts.platformManaged ? (
         <Alert>
           <InfoIcon />
