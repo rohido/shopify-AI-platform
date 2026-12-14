@@ -107,6 +107,24 @@ const envSchema = z.object({
    * by default and then can't give structured answers, so thinking is switched off.
    */
   AI_EXTRA_BODY: z.string().default('{"enable_thinking":false}'),
+  /**
+   * US dollars per million tokens, `model=input/cachedInput/output,…`: Model Studio Singapore,
+   * prompt ≤ 32K tier (D-026, checked 2026-11-30). Every model in use needs a price.
+   */
+  AI_PRICES: z.string().default('qwen3.7-flash=0.03/0.006/0.13,qwen3.8-flash=0.15/0.016/0.47'),
+  /** What one audit may spend on AI, in US dollars (P12-02). */
+  AI_AUDIT_BUDGET_USD: z.coerce.number().min(0).max(10_000).default(1),
+  /** What a workspace may spend on AI per calendar month (UTC) unless it sets its own budget. */
+  AI_ORG_MONTHLY_BUDGET_USD: z.coerce.number().min(0).max(100_000).default(5),
+  /** Output cap of every request; budgets hold this much until the provider's count arrives. */
+  AI_MAX_OUTPUT_TOKENS: z.coerce.number().int().min(256).max(32_768).default(4096),
+  /** Days an answer is reused for unchanged content. */
+  AI_CACHE_DAYS: z.coerce.number().int().min(1).max(3650).default(90),
+  /**
+   * Send data only the store's admin sees (drafts, unpublished products, inventory) to the AI
+   * provider: off until its data-processing terms are confirmed (D-026).
+   */
+  AI_PRIVATE_DATA_ALLOWED: z.stringbool().default(false),
 });
 
 export interface AppConfig {
@@ -150,7 +168,20 @@ export interface AppConfig {
     timeoutMs: number;
     maxRetries: number;
     extraBody: Readonly<Record<string, unknown>>;
+    /** US dollars per million tokens, by model. */
+    prices: Readonly<Record<string, AiPrice>>;
+    auditBudgetMicroUsd: number;
+    orgMonthlyBudgetMicroUsd: number;
+    maxOutputTokens: number;
+    cacheDays: number;
+    privateDataAllowed: boolean;
   };
+}
+
+export interface AiPrice {
+  input: number;
+  cachedInput: number;
+  output: number;
 }
 
 export const APP_CONFIG = Symbol('APP_CONFIG');
@@ -262,6 +293,15 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       timeoutMs: env.AI_TIMEOUT_SECONDS * 1000,
       maxRetries: env.AI_MAX_RETRIES,
       extraBody: parseExtraBody(env.AI_EXTRA_BODY),
+      prices: parsePrices(env.AI_PRICES, [
+        env.AI_MODEL,
+        ...Object.values(parseTaskModels(env.AI_TASK_MODELS, env.AI_MODEL)),
+      ]),
+      auditBudgetMicroUsd: Math.round(env.AI_AUDIT_BUDGET_USD * 1_000_000),
+      orgMonthlyBudgetMicroUsd: Math.round(env.AI_ORG_MONTHLY_BUDGET_USD * 1_000_000),
+      maxOutputTokens: env.AI_MAX_OUTPUT_TOKENS,
+      cacheDays: env.AI_CACHE_DAYS,
+      privateDataAllowed: env.AI_PRIVATE_DATA_ALLOWED,
     },
   };
 }
@@ -294,6 +334,32 @@ function parseTaskModels(raw: string, defaultModel: string): Record<AiTask, stri
     models[task] = model;
   }
   return models;
+}
+
+const PRICE = /^([^=\s]+)=(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/;
+
+/** `model=input/cachedInput/output,…`; every model in use must have a price, or budgets can't hold. */
+function parsePrices(raw: string, modelsInUse: readonly string[]): Record<string, AiPrice> {
+  const prices: Record<string, AiPrice> = {};
+  for (const entry of raw
+    .split(',')
+    .map((part) => part.trim())
+    .filter(Boolean)) {
+    const match = PRICE.exec(entry.replace(/\s+/g, ''));
+    if (!match?.[1]) {
+      throw new Error(`AI_PRICES entry "${entry}" must look like model=input/cachedInput/output`);
+    }
+    prices[match[1]] = {
+      input: Number(match[2]),
+      cachedInput: Number(match[3]),
+      output: Number(match[4]),
+    };
+  }
+  const unpriced = [...new Set(modelsInUse)].filter((model) => prices[model] === undefined);
+  if (unpriced.length > 0) {
+    throw new Error(`AI_PRICES has no price for ${unpriced.join(', ')}`);
+  }
+  return prices;
 }
 
 function parseExtraBody(raw: string): Record<string, unknown> {

@@ -1,6 +1,6 @@
 import { crc32 } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { entropyOf, type SecretLocation, scanForSecrets } from '../src/index.js';
+import { entropyOf, redactSecrets, type SecretLocation, scanForSecrets } from '../src/index.js';
 
 const PAGE: SecretLocation = { via: 'PAGE', url: 'https://demo-store.com/', file: null };
 /** Fixtures are assembled at runtime so repository secret scanners don't flag them. */
@@ -170,5 +170,28 @@ describe('entropyOf', () => {
     expect(entropyOf('aaaaaaaa')).toBe(0);
     expect(entropyOf('abababab')).toBe(1);
     expect(entropyOf(randomish(64, ALNUM))).toBeGreaterThan(4.5);
+  });
+});
+
+describe('redactSecrets', () => {
+  it('replaces every credential the scanner reports, whole key blocks included', () => {
+    const token = fake('shp', 'at_', randomish(32, HEX));
+    const body = randomish(256, `${ALNUM}+/`);
+    const pem = fake('-----BEGIN ', 'PRIVATE KEY-----\n', body, '\n-----END PRIVATE KEY-----');
+    const assigned = randomish(40, ALNUM, 11);
+    const source = `token ${token} then\n${pem}\nconfig.client_secret = "${assigned}"; done`;
+    const { text, count } = redactSecrets(source);
+    expect(count).toBe(3);
+    expect(text).toBe('token [secret] then\n[secret]\nconfig.client_secret = "[secret]"; done');
+    for (const secret of [token, body, assigned]) {
+      expect(text).not.toContain(secret.slice(4, 20));
+    }
+  });
+
+  it('leaves text without credentials, and public keys, as they are', () => {
+    const publishable = fake('pk_', 'live_', randomish(24, ALNUM, 5));
+    const source = `Soft organic cotton tee. Checkout key ${publishable}.`;
+    expect(redactSecrets(source)).toEqual({ text: source, count: 0 });
+    expect(redactSecrets('')).toEqual({ text: '', count: 0 });
   });
 });

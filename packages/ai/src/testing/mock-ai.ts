@@ -20,6 +20,8 @@ export interface MockAiReply {
   status: number;
   body: unknown;
   headers?: Record<string, string>;
+  /** Answers only after this long, like a model still writing. */
+  delayMs?: number;
 }
 
 export type MockAiHandler = (request: MockAiRequest) => MockAiReply;
@@ -174,7 +176,8 @@ export async function startMockAi(options: MockAiOptions): Promise<MockAi> {
       const request = { body, headers: req.headers };
       recorded.push(request);
       const next = pending.shift() ?? defaultReply;
-      send(typeof next === 'function' ? next(request) : next);
+      const reply = typeof next === 'function' ? next(request) : next;
+      setTimeout(() => send(reply), reply.delayMs ?? 0);
     });
   });
   await new Promise<void>((resolve) => server.listen(options.port ?? 0, LOOPBACK, resolve));

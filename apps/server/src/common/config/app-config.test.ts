@@ -102,4 +102,26 @@ describe('loadAppConfig', () => {
       loadAppConfig({ ...base, NODE_ENV: 'production', AI_BASE_URL: 'http://ai.example.com/v1' }),
     ).toThrow(/AI_BASE_URL must use HTTPS/);
   });
+
+  it('prices every model in use and turns budgets into micro-dollars', () => {
+    const { ai } = loadAppConfig({
+      ...base,
+      AI_AUDIT_BUDGET_USD: '0.25',
+      AI_ORG_MONTHLY_BUDGET_USD: '12.5',
+    });
+    expect(ai.prices['qwen3.7-flash']).toEqual({ input: 0.03, cachedInput: 0.006, output: 0.13 });
+    expect(ai).toMatchObject({
+      auditBudgetMicroUsd: 250_000,
+      orgMonthlyBudgetMicroUsd: 12_500_000,
+      maxOutputTokens: 4096,
+      cacheDays: 90,
+      privateDataAllowed: false,
+    });
+    expect(() => loadAppConfig({ ...base, AI_TASK_MODELS: 'VISUAL_DIFF=qwen-vl-max' })).toThrow(
+      /no price for qwen-vl-max/,
+    );
+    expect(() => loadAppConfig({ ...base, AI_PRICES: 'qwen3.7-flash=0.03' })).toThrow(
+      /model=input\/cachedInput\/output/,
+    );
+  });
 });

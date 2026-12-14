@@ -17,3 +17,10 @@ export type AiTask = (typeof AI_TASKS)[number];
 export function isAiTask(value: string): value is AiTask {
   return (AI_TASKS as readonly string[]).includes(value);
 }
+
+/**
+ * One AI request's state (P12-02): RESERVED holds budget while the provider answers, CACHED was
+ * answered from the result cache and sent nothing.
+ */
+export const AI_CALL_STATUSES = ['RESERVED', 'SUCCEEDED', 'FAILED', 'CACHED'] as const;
+export type AiCallStatus = (typeof AI_CALL_STATUSES)[number];

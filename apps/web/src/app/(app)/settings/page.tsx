@@ -3,6 +3,7 @@
 import type { MemberDto, MemberRole } from '@qa/core';
 import { Trash2Icon } from 'lucide-react';
 import { toast } from 'sonner';
+import { AiUsageCard } from '@/components/ai/ai-usage-card';
 import { PageHeader } from '@/components/common/page-header';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { InviteMemberDialog } from '@/components/members/invite-member-dialog';
@@ -180,6 +181,8 @@ export default function SettingsPage() {
       </Card>
 
       {can('ADMIN') ? <PendingInvitations /> : null}
+
+      <AiUsageCard editable={can('ADMIN')} />
     </>
   );
 }

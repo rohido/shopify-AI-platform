@@ -151,8 +151,11 @@ to skip performance instead.
 AI features (Phase 12) use Qwen on Alibaba Cloud Model Studio through its OpenAI-compatible API
 (DECISIONS D-026). Create an API key in Model Studio's international (Singapore) console and set
 `AI_API_KEY` in `apps/server/.env`; the other `AI_*` settings in `.env.example` have working defaults.
-Without a key the platform runs without AI. Tests never reach a real provider: they use the mock in
-`@qa/ai/testing`.
+Without a key the platform runs without AI. Every request is metered against the audit's and the
+workspace's monthly budget (`AI_AUDIT_BUDGET_USD`, `AI_ORG_MONTHLY_BUDGET_USD`; admins can set their
+workspace's own on the **Settings** page, which shows this month's usage), unchanged content is
+answered from a cache, and email addresses, phone numbers and credentials are masked before anything
+is sent. Tests never reach a real provider: they use the mock in `@qa/ai/testing`.
 
 ## Email
 

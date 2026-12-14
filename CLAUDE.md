@@ -152,9 +152,11 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   The level is settled once, when the audit is created (`decideScanLevel`, D-057); handlers never
   raise or re-decide it. No security check sends test inputs to a site — form submissions, crafted
   parameters or Origin headers (D-061).
-- AI requests go only through `AiService` (D-026, D-062): a model per task from config, structured
-  answers checked by zod, every request estimated and refused above `AI_MAX_INPUT_TOKENS` before
-  it is sent. Model Studio's `qwen3.7-flash` thinks by default and then refuses structured output:
+- AI requests go only through `AiGatewayService.run` (D-062, D-063): it keeps admin-only data home
+  (`dataClass`), masks credentials and personal data, answers unchanged content from the cache and
+  holds the workspace's and audit's budgets before anything is sent; it never throws for AI
+  trouble, it returns a skip or failure reason. Underneath, `AiService` picks the task's model,
+  checks answers with zod and refuses requests estimated above `AI_MAX_INPUT_TOKENS`. Model Studio's `qwen3.7-flash` thinks by default and then refuses structured output:
   keep `enable_thinking: false` in `AI_EXTRA_BODY`. Tests never reach a real provider —
   `testConfig()` unsets `AI_API_KEY`; tests that need AI start the `@qa/ai/testing` mock.
 - Storefront cookies come from `session.storefrontCookies()` (unlocked in the browser on first

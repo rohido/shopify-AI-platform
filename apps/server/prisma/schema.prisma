@@ -200,6 +200,11 @@ model Organization {
   testRuns        TestRun[]
   invitations     Invitation[]
   figmaConnection FigmaConnection?
+  aiCalls         AiCall[]
+  aiResults       AiResult[]
+
+  /// The workspace's monthly AI budget in cents; null: the platform default (AI_ORG_MONTHLY_BUDGET_USD).
+  aiMonthlyBudgetCents Int? @map("ai_monthly_budget_cents")
 
   @@map("organizations")
 }
@@ -297,6 +302,7 @@ model Project {
   syncRuns     SyncRun[]
   figmaFiles   FigmaFile[]
   thirdParties ThirdPartyHost[]
+  aiCalls      AiCall[]
 
   @@index([organizationId, deletedAt])
   @@index([organizationId, normalizedDomain])
@@ -333,6 +339,7 @@ model TestRun {
   uxResults    UxTestResult[]
   reports      Report[]
   shareLinks   ShareLink[]
+  aiCalls      AiCall[]
 
   @@index([organizationId, createdAt(sort: Desc)])
   @@index([projectId, createdAt(sort: Desc)])
@@ -1334,4 +1341,72 @@ model ThirdPartyHost {
 
   @@unique([projectId, host])
   @@map("third_party_hosts")
+}
+
+// ---------- AI (Phase 12) ----------
+
+/// What an AI request was for (mirrors AI_TASKS in @qa/core).
+enum AiTask {
+  ISSUE_EXPLANATION
+  ISSUE_GROUPING
+  EXECUTIVE_SUMMARY
+  CONTENT_QUALITY
+  LINK_SUGGESTIONS
+  DESCRIPTION_SUGGESTIONS
+  VISUAL_DIFF
+  UX_REVIEW
+}
+
+/// RESERVED holds budget while the provider answers; SUCCEEDED and FAILED carry the provider's
+/// count; CACHED was answered from the result cache and sent nothing.
+enum AiCallStatus {
+  RESERVED
+  SUCCEEDED
+  FAILED
+  CACHED
+}
+
+/// One AI request (P12-02, D-063): what it cost, counted against the workspace's month and the
+/// audit's budget. Rows outlive their project and audit: the money was spent.
+model AiCall {
+  id                String       @id @default(uuid(7)) @db.Uuid
+  organizationId    String       @map("organization_id") @db.Uuid
+  projectId         String?      @map("project_id") @db.Uuid
+  testRunId         String?      @map("test_run_id") @db.Uuid
+  task              AiTask
+  model             String
+  status            AiCallStatus
+  inputTokens       Int          @default(0) @map("input_tokens")
+  cachedInputTokens Int          @default(0) @map("cached_input_tokens")
+  outputTokens      Int          @default(0) @map("output_tokens")
+  /// Micro-dollars: the estimate while RESERVED, from the provider's usage after.
+  costMicroUsd      Int          @map("cost_micro_usd")
+  /// Why a FAILED call failed (the client's error kind).
+  error             String?
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  testRun      TestRun?     @relation(fields: [testRunId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, createdAt])
+  @@index([testRunId])
+  @@map("ai_calls")
+}
+
+/// Answers by content hash (P12-02): content analysed once isn't sent again while the entry lives.
+model AiResult {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  /// sha256 of the task, model, schema, instructions and redacted input.
+  cacheKey       String   @map("cache_key")
+  task           AiTask
+  data           Json
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, cacheKey])
+  @@map("ai_results")
 }

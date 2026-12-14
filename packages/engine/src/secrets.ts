@@ -19,6 +19,8 @@ interface Verdict {
   label?: string;
   /** What to hash when the match alone doesn't tell values apart (a private key's header). */
   value?: string;
+  /** Where the secret ends in the source when it runs past the match (a whole key block). */
+  end?: number;
 }
 
 interface Detector {
@@ -247,7 +249,8 @@ const DETECTORS: readonly Detector[] = [
     shown: (match) => match[0],
     judge: (match, source) => {
       const start = (match.index ?? 0) + match[0].length;
-      const end = source.indexOf(`-----END ${match[1] ?? ''}PRIVATE KEY-----`, start);
+      const endMarker = `-----END ${match[1] ?? ''}PRIVATE KEY-----`;
+      const end = source.indexOf(endMarker, start);
       // Inside a script string the lines come as `\n` escapes.
       const body = end === -1 ? '' : source.slice(start, end).replace(/\\n|\s/g, '');
       if (body.length < 64 || !/^[A-Za-z0-9+/=]+$/.test(body)) {
@@ -263,6 +266,7 @@ const DETECTORS: readonly Detector[] = [
           ? defect('HIGH', 0.9, 'a whole key block, protected by a passphrase')
           : defect('CRITICAL', 0.95, 'a whole key block')),
         value: body,
+        end: end + endMarker.length,
       };
     },
   },
@@ -296,8 +300,8 @@ const NAME_LENGTH = 40;
  * Random-looking values assigned to secret-sounding names, found around each name (linear: no
  * pattern that could backtrack through a long minified line).
  */
-function assignedSecrets(source: string): { name: string; value: string }[] {
-  const found: { name: string; value: string }[] = [];
+function assignedSecrets(source: string): { name: string; value: string; start: number }[] {
+  const found: { name: string; value: string; start: number }[] = [];
   for (const keyword of source.matchAll(SECRET_NAME)) {
     const at = keyword.index ?? 0;
     let from = at;
@@ -310,7 +314,7 @@ function assignedSecrets(source: string): { name: string; value: string }[] {
     if (assigned && value) {
       const name = `${source.slice(from, after)}${assigned[1] ?? ''}`;
       if (!PUBLIC_NAME.test(name) && !madeUp(value, 3.5)) {
-        found.push({ name, value });
+        found.push({ name, value, start: after + assigned[0].lastIndexOf(value) });
       }
     }
   }
@@ -363,4 +367,43 @@ export function scanForSecrets(source: string, location: SecretLocation): Secret
     }
   }
   return matches;
+}
+
+/**
+ * The source with every credential the scanner would report replaced by `placeholder` (P12-02:
+ * text leaves the platform for an AI provider only without them), and how many were replaced.
+ */
+export function redactSecrets(
+  source: string,
+  placeholder = '[secret]',
+): { text: string; count: number } {
+  const spans: [number, number][] = [];
+  for (const detector of DETECTORS) {
+    for (const match of source.matchAll(detector.pattern)) {
+      const verdict = detector.judge(match, source);
+      if (verdict) {
+        const start = match.index ?? 0;
+        spans.push([start, verdict.end ?? start + match[0].length]);
+      }
+    }
+  }
+  for (const { value, start } of assignedSecrets(source)) {
+    spans.push([start, start + value.length]);
+  }
+  if (spans.length === 0) {
+    return { text: source, count: 0 };
+  }
+  spans.sort((a, b) => a[0] - b[0]);
+  let text = '';
+  let at = 0;
+  let count = 0;
+  for (const [start, end] of spans) {
+    if (end <= at) {
+      continue;
+    }
+    text += `${source.slice(at, Math.max(at, start))}${start >= at ? placeholder : ''}`;
+    count += start >= at ? 1 : 0;
+    at = end;
+  }
+  return { text: text + source.slice(at), count };
 }

@@ -1,4 +1,6 @@
 import {
+  AI_CALL_STATUSES,
+  AI_TASKS,
   AUDIT_MODULES,
   COLLECTION_TYPES,
   DISCOVERY_SOURCES,
@@ -28,6 +30,8 @@ import {
 } from '@qa/core';
 import { describe, expect, it } from 'vitest';
 import {
+  AiCallStatus,
+  AiTask,
   AuditModule,
   CollectionType,
   DiscoverySource,
@@ -85,6 +89,8 @@ describe('enum parity between Prisma and @qa/core', () => {
     ['EmailStatus', EmailStatus, EMAIL_STATUSES],
     ['FigmaConnectionStatus', FigmaConnectionStatus, FIGMA_CONNECTION_STATUSES],
     ['FigmaFileStatus', FigmaFileStatus, FIGMA_FILE_STATUSES],
+    ['AiTask', AiTask, AI_TASKS],
+    ['AiCallStatus', AiCallStatus, AI_CALL_STATUSES],
   ])('%s', (_name, prismaEnum, coreValues) => {
     expect(Object.values(prismaEnum)).toEqual([...coreValues]);
   });

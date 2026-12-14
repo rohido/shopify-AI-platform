@@ -1353,3 +1353,38 @@ Implements D-026 (P12-01), checked against Model Studio's documentation on 2026-
 - **Off without a key.** Without `AI_API_KEY`, `AiService.enabled` is false and `complete` rejects
   with `DISABLED`; every AI feature skips itself (P12-04). The test configuration always unsets the
   key, so tests can't spend money; those that need AI use the `@qa/ai/testing` mock.
+
+### D-063 · AI cost controls: a gateway with metering, budgets, a result cache and redaction (Phase 12) · 2026-12-14
+
+Every AI use case calls `AiGatewayService.run(task, scope, request)` (P12-02). It never throws for AI
+trouble: callers get an answer, or a skip or failure reason, and the audit goes on (P12-04).
+
+- **Admin-only data stays home.** Each request says whether its content is `PUBLIC` (what the
+  storefront shows anyone) or `PRIVATE` (drafts, unpublished products, inventory). Private requests
+  are skipped until `AI_PRIVATE_DATA_ALLOWED` is set, after the provider's data-processing terms are
+  confirmed (D-026).
+- **Redaction.** Before sending, credentials the secret scanner recognizes (`redactSecrets` in the
+  engine, the same detectors as the security checks), email addresses, international or labelled
+  phone numbers and payment card numbers (15–19 digits passing the Luhn check, so no GTIN barcode)
+  become placeholders. Prices, sizes, dates and SKUs stay: the content checks need them. Images
+  can't be redacted; they come from storefront pages anyone can open.
+- **Result cache.** An answer is stored per workspace (`ai_results`) under the sha256 of task, model,
+  schema, instructions, redacted input, image hashes and temperature, for `AI_CACHE_DAYS` (90).
+  Unchanged content isn't sent again; a changed model, prompt or schema is a new key. Workspaces
+  never share answers. Expired entries are ignored (and overwritten when the content comes back).
+- **Metering.** Every request leaves an `ai_calls` row: task, model, tokens (cached input apart) and
+  cost in micro-dollars from `AI_PRICES` (US dollars per million tokens per model; config refuses a
+  model in use without a price). Answers from the cache are rows too, at no cost; failed requests
+  carry what the provider billed (an invalid answer costs its tokens). Rows outlive their project
+  and audit: the money was spent.
+- **Budgets.** Before sending, the request's estimated cost (its input estimate plus the full
+  `AI_MAX_OUTPUT_TOKENS`) is held as a `RESERVED` row inside a transaction that locks the workspace's
+  row, after checking the calendar month (UTC) against the workspace's budget (its own, set by
+  admins in Settings, or `AI_ORG_MONTHLY_BUDGET_USD`) and the audit's spend against
+  `AI_AUDIT_BUDGET_USD`. Parallel jobs can't spend the same remainder; the provider's count replaces
+  the hold afterwards. Over budget, the request is skipped.
+- **Provider cache.** Instructions stay the stable first message and content comes second, so the
+  provider's implicit prefix cache applies; its cached tokens are metered at their lower price.
+- **Usage.** `GET /organizations/:id/ai/usage` (members) shows the month's spend, budget, requests,
+  cache hits, failures, tokens and spend per task; `PUT …/ai/budget` (admins, audit-logged) sets or
+  clears the workspace's budget. Settings shows both.

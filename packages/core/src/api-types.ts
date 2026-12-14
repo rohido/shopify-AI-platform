@@ -1,3 +1,4 @@
+import type { AiTask } from './ai.js';
 import type {
   AuditModule,
   CollectionType,
@@ -790,6 +791,30 @@ export interface InvitationPreviewDto {
   email: string;
   role: MemberRole;
   expired: boolean;
+}
+
+/** GET /organizations/:id/ai/usage — this month's AI spend against the budget (P12-02). */
+export interface AiUsageDto {
+  /** An AI provider is configured on the platform; without one no AI runs. */
+  enabled: boolean;
+  /** Start of the month counted (UTC). */
+  monthStart: string;
+  /** In US dollars. */
+  spentUsd: number;
+  budgetUsd: number;
+  /** The workspace's own monthly budget; null when the platform default applies. */
+  customBudgetUsd: number | null;
+  /** Requests sent to the provider, failed ones included. */
+  calls: number;
+  /** Answers served from the cache, without a request. */
+  cachedCalls: number;
+  failedCalls: number;
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+  byTask: { task: AiTask; model: string; calls: number; cachedCalls: number; spentUsd: number }[];
+  /** Data only the store's admin sees may be sent (the provider's terms are confirmed, D-026). */
+  privateDataAllowed: boolean;
 }
 
 /** The workspace's Figma account (D-056); the token itself is never sent back. */

@@ -12,6 +12,7 @@ import { PrismaModule } from './common/prisma/prisma.module.js';
 import { QueueModule } from './common/queue/queue.module.js';
 import { RedisModule } from './common/redis/redis.module.js';
 import { StorageModule } from './common/storage/artifact-storage.js';
+import { AiModule } from './modules/ai/ai.module.js';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { SessionGuard } from './modules/auth/session.guard.js';
@@ -55,6 +56,7 @@ export class AppModule {
         IssuesModule,
         StoreModule,
         FigmaModule,
+        AiModule,
         RulesModule,
         ReportsModule,
         AutomationModule,

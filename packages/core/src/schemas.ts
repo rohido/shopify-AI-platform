@@ -426,6 +426,17 @@ export const connectFigmaSchema = z.object({
 });
 export type ConnectFigmaInput = z.infer<typeof connectFigmaSchema>;
 
+/** PUT /organizations/:id/ai/budget — null goes back to the platform default (P12-02). */
+export const updateAiBudgetSchema = z.object({
+  monthlyBudgetUsd: z
+    .number({ error: 'Enter an amount in US dollars' })
+    .min(0, 'Use 0 or more')
+    .max(100_000, 'Use at most 100,000')
+    .multipleOf(0.01, 'Use whole cents')
+    .nullable(),
+});
+export type UpdateAiBudgetInput = z.infer<typeof updateAiBudgetSchema>;
+
 /** A design file, by the link Figma's web app shows for it. */
 export const addFigmaFileSchema = z.object({
   link: z.string().trim().min(1, 'Paste the link to the Figma file').max(2000),

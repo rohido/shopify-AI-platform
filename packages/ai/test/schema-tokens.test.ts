@@ -37,6 +37,20 @@ describe('response schemas', () => {
     expect(responseSchemaOf(z.object({ contains: z.string(), default: z.string() }))).toMatchObject(
       { required: ['contains', 'default'] },
     );
+    // A field named like a keyword map still has its own schema checked and cleaned.
+    expect(() =>
+      responseSchemaOf(z.object({ properties: z.record(z.string(), z.string()) })),
+    ).toThrow('#/properties/properties: propertyNames');
+    expect(
+      responseSchemaOf(z.object({ properties: z.object({ size: z.number().default(1) }) })),
+    ).toMatchObject({
+      properties: { properties: { properties: { size: { type: 'number' } } } },
+    });
+    expect(
+      JSON.stringify(
+        responseSchemaOf(z.object({ properties: z.object({ size: z.number().default(1) }) })),
+      ),
+    ).not.toContain('default');
   });
 
   it('builds the smallest valid answer for the mock', () => {
