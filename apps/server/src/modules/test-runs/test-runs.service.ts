@@ -147,16 +147,14 @@ export class TestRunsService {
       });
       if (scan.level === 'AUTHORIZED_ACTIVE') {
         // In the same transaction: no active test runs without its consent on record.
-        await tx.auditLog.create({
-          data: {
-            action: 'security.active_scan_authorized',
-            organizationId: org.organizationId,
-            actorUserId,
-            resourceType: 'test_run',
-            resourceId: created.id,
-            metadata: { projectId, consent: ACTIVE_SCAN_CONSENT },
-            ipAddress: options.meta?.ipAddress ?? null,
-          },
+        await this.auditLog.recordIn(tx, {
+          action: 'security.active_scan_authorized',
+          organizationId: org.organizationId,
+          actorUserId,
+          resourceType: 'test_run',
+          resourceId: created.id,
+          metadata: { projectId, consent: ACTIVE_SCAN_CONSENT },
+          ipAddress: options.meta?.ipAddress ?? null,
         });
       }
       await this.outbox.enqueue(tx, OUTBOX_EVENTS.testRunRequested, { testRunId: created.id });

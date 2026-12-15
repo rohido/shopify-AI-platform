@@ -45,7 +45,7 @@ export default function ProjectStorePage() {
   if (overview.isError) {
     return <ErrorState error={overview.error} onRetry={() => void overview.refetch()} />;
   }
-  const { connection, counts, snapshotAt, platformAppAvailable } = overview.data;
+  const { connection, counts, snapshotAt, platformAppAvailable, outboundAddresses } = overview.data;
   const connected = connection?.status === 'ACTIVE';
 
   return (
@@ -65,6 +65,7 @@ export default function ProjectStorePage() {
         <ConnectStoreCard
           projectId={projectId}
           platformAppAvailable={platformAppAvailable}
+          outboundAddresses={outboundAddresses}
           shopHint={connection?.shopDomain ?? ''}
           reason={connection ? 'Reconnect the store to resume syncing.' : null}
         />
@@ -74,7 +75,7 @@ export default function ProjectStorePage() {
           <CardHeader>
             <CardTitle>No store connected</CardTitle>
             <CardDescription>
-              An admin of this organization can connect the Shopify store.
+              An admin of this workspace can connect the Shopify store.
             </CardDescription>
           </CardHeader>
         </Card>

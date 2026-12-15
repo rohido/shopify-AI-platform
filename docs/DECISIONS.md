@@ -1643,3 +1643,24 @@ What P13-01 asks for, on the tiers of D-003. Prices and the way they are charged
   against the plan when a module brought a result: not when the store was down or it was cancelled
   at once, but also when it was cancelled after results came in. AI is metered in `ai_calls`
   (D-063). Every member sees plan and use in Settings.
+
+### D-074 · Workspace settings, the audit log and Shopify's IP allowlist (Phase 13) · 2026-12-15
+
+- **The audit log is for the workspace's admins** and holds what was done in the workspace: people,
+  projects, audits, integrations, the plan. Members' own sign-ins are recorded without a workspace and
+  stay out of it, because a person can belong to several. Entries read as words ("Changed a member's
+  role · Sam · member → admin"); ids and raw metadata never leave the server. `AUDIT_ACTIONS` holds
+  every action with its section and wording, and `AuditLogService` accepts no other. Names are looked
+  up when the log is read; what can disappear (a project, a member) is also recorded by name or user.
+- **A workspace can be renamed, its slug can't.** The operator's commands and logs refer to the slug.
+  The app says "workspace" everywhere; the API and database keep "organization".
+- **Shopify's IP allowlist.** An app installed on a store outside its own organization must list the
+  addresses its Admin API calls come from: since 2026-11-20 for apps created after that day, from
+  2027-01-01 for every app. The deployment names its addresses in `OUTBOUND_ADDRESSES`; the connect form
+  and a refused connection (HTTP 403) tell people to allow them. So production needs fixed outbound
+  addresses: an Elastic IP on one server, NAT gateways in the scale stage (P13-04).
+- **No App Store listing for now.** `docs/SHOPIFY-APP-STORE.md` holds the requirements checked on
+  2026-12-15 and what a listing would take: installing from Shopify, an embedded home with session
+  tokens, billing through Shopify.
+- **Webhooks.** A delivery counts as seen only once it was handled; a failed one is taken when Shopify
+  repeats it. Before, a `shop/redact` that failed once was never carried out.

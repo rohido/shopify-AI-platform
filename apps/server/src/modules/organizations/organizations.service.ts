@@ -8,6 +8,7 @@ import {
   type MemberRole,
   type OrganizationDto,
   type UpdateMemberInput,
+  type UpdateOrganizationInput,
 } from '@qa/core';
 import { AppError } from '../../common/errors/app-error.js';
 import type { OrgContext, RequestMeta } from '../../common/http/request-context.js';
@@ -108,6 +109,32 @@ export class OrganizationsService {
     return { ...organization, role: org.role };
   }
 
+  async update(
+    org: OrgContext,
+    actorUserId: string,
+    input: UpdateOrganizationInput,
+  ): Promise<OrganizationDto> {
+    const current = await this.get(org);
+    if (current.name === input.name) {
+      return current;
+    }
+    await this.prisma.$transaction(async (tx) => {
+      await tx.organization.update({
+        where: { id: org.organizationId },
+        data: { name: input.name },
+      });
+      await this.auditLog.recordIn(tx, {
+        action: 'organization.updated',
+        organizationId: org.organizationId,
+        actorUserId,
+        resourceType: 'organization',
+        resourceId: org.organizationId,
+        metadata: { from: current.name, to: input.name },
+      });
+    });
+    return { ...current, name: input.name };
+  }
+
   async listMembers(organizationId: string): Promise<MemberDto[]> {
     const rows = await this.prisma.organizationMember.findMany({
       where: { organizationId },
@@ -150,7 +177,7 @@ export class OrganizationsService {
       actorUserId,
       resourceType: 'organization_member',
       resourceId: row.id,
-      metadata: { role: input.role },
+      metadata: { userId: user.id, role: input.role },
     });
     return toMemberDto(row);
   }
@@ -178,7 +205,7 @@ export class OrganizationsService {
       actorUserId,
       resourceType: 'organization_member',
       resourceId: row.id,
-      metadata: { from: target.role, to: input.role },
+      metadata: { userId: target.userId, from: target.role, to: input.role },
     });
     return toMemberDto(row);
   }

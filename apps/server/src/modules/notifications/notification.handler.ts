@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import {
   AUDIT_MODULES,
+  MODULE_NAMES,
   type NotificationJobPayload,
   notificationJobPayloadSchema,
   QUEUES,
@@ -14,13 +15,6 @@ import type { QueueHandler } from '../../worker/queue-handler.js';
 import { ComparisonService } from '../history/comparison.service.js';
 import { auditCompletedEmail, newCriticalIssuesEmail } from './email-templates.js';
 
-const LABEL: Record<string, string> = {
-  SEO: 'SEO',
-  SECURITY: 'Security',
-  CONTENT: 'Content & store data',
-  UI: 'UI',
-  UX: 'UX',
-};
 const NOTIFIED = new Set(['COMPLETED', 'PARTIAL', 'FAILED']);
 
 /**
@@ -91,7 +85,7 @@ export class NotificationHandler implements QueueHandler {
           overall: overallScore(run.summaries.map((summary) => summary.score)),
           scores: AUDIT_MODULES.flatMap((module) => {
             const row = run.summaries.find((summary) => summary.module === module);
-            return row ? [{ label: LABEL[module] ?? module, score: row.score }] : [];
+            return row ? [{ label: MODULE_NAMES[module], score: row.score }] : [];
           }),
           bySeverity: counts,
           newIssues: comparison?.issues.new ?? 0,
@@ -118,7 +112,7 @@ export class NotificationHandler implements QueueHandler {
             projectName: run.project.name,
             issues: issues.map((issue) => ({
               title: issue.title,
-              module: LABEL[issue.module] ?? issue.module,
+              module: MODULE_NAMES[issue.module],
             })),
             total,
             url,

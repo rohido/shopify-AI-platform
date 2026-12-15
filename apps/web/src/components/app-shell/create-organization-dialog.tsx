@@ -54,9 +54,9 @@ export function CreateOrganizationDialog({
       <DialogContent>
         <form onSubmit={(event) => void onSubmit(event)} noValidate className="grid gap-4">
           <DialogHeader>
-            <DialogTitle>New organization</DialogTitle>
+            <DialogTitle>New workspace</DialogTitle>
             <DialogDescription>
-              Organizations keep projects, members and audit data completely separate — e.g. one per
+              Workspaces keep projects, members and audit data completely separate — e.g. one per
               agency client.
             </DialogDescription>
           </DialogHeader>

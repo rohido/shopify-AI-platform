@@ -53,7 +53,7 @@ export function OrgSwitcher() {
           </DropdownMenuTrigger>
           <DropdownMenuContent className="min-w-56" align="start">
             <DropdownMenuGroup>
-              <DropdownMenuLabel>Organizations</DropdownMenuLabel>
+              <DropdownMenuLabel>Workspaces</DropdownMenuLabel>
               {organizations.map((org) => (
                 <DropdownMenuItem key={org.id} onClick={() => select(org.id)}>
                   <span className="truncate">{org.name}</span>
@@ -64,7 +64,7 @@ export function OrgSwitcher() {
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => setCreating(true)}>
               <PlusIcon />
-              New organization
+              New workspace
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

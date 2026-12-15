@@ -88,6 +88,7 @@ export class ProjectsService {
       actorUserId,
       resourceType: 'project',
       resourceId: row.id,
+      metadata: { name: row.name },
       ipAddress: meta.ipAddress,
     });
     return toProjectDto(row);
@@ -164,18 +165,22 @@ export class ProjectsService {
       resourceType: 'project',
       resourceId: projectId,
       // Field names only: the password value never reaches the audit log.
-      metadata: { fields: Object.keys(input) },
+      metadata: {
+        fields: Object.keys(input),
+        ...(input.status ? { status: input.status } : {}),
+      },
     });
     return toProjectDto(row);
   }
 
   /** Soft delete: audit history stays intact (PRD §11.11). */
   async remove(org: OrgContext, actorUserId: string, projectId: string): Promise<void> {
-    const { count } = await this.prisma.project.updateMany({
+    const [removed] = await this.prisma.project.updateManyAndReturn({
       where: { id: projectId, organizationId: org.organizationId, deletedAt: null },
       data: { deletedAt: new Date(), status: 'ARCHIVED' },
+      select: { name: true },
     });
-    if (count === 0) {
+    if (!removed) {
       throw AppError.notFound('Project');
     }
     await this.auditLog.record({
@@ -184,6 +189,7 @@ export class ProjectsService {
       actorUserId,
       resourceType: 'project',
       resourceId: projectId,
+      metadata: { name: removed.name },
     });
   }
 

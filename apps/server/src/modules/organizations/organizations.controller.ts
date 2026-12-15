@@ -18,7 +18,9 @@ import {
   type MemberDto,
   type OrganizationDto,
   type UpdateMemberInput,
+  type UpdateOrganizationInput,
   updateMemberSchema,
+  updateOrganizationSchema,
 } from '@qa/core';
 import {
   type AuthContext,
@@ -54,6 +56,17 @@ export class OrganizationsController {
   @UseGuards(OrgGuard)
   get(@CurrentOrg() org: OrgContext): Promise<OrganizationDto> {
     return this.organizations.get(org);
+  }
+
+  @Patch(':organizationId')
+  @UseGuards(OrgGuard)
+  @MinRole('ADMIN')
+  update(
+    @CurrentOrg() org: OrgContext,
+    @CurrentAuth() auth: AuthContext,
+    @Body({ schema: updateOrganizationSchema }) body: UpdateOrganizationInput,
+  ): Promise<OrganizationDto> {
+    return this.organizations.update(org, auth.userId, body);
   }
 
   @Get(':organizationId/members')

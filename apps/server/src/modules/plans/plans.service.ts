@@ -1,5 +1,5 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
-import type { AuditModule, Plan } from '@qa/core';
+import { type AuditModule, MODULE_NAMES, type Plan } from '@qa/core';
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { AppError } from '../../common/errors/app-error.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
@@ -17,14 +17,6 @@ export const planLimit = (message: string): AppError =>
 /** `1 store`, `15 stores`. */
 export const howMany = (value: number, one: string, many = `${one}s`): string =>
   `${value} ${value === 1 ? one : many}`;
-
-const MODULE_NAMES: Record<AuditModule, string> = {
-  SEO: 'SEO',
-  SECURITY: 'Security',
-  CONTENT: 'Content & store data',
-  UI: 'UI',
-  UX: 'UX',
-};
 
 /**
  * What each workspace's plan covers (P13-01, D-073). Plans come from configuration; a workspace

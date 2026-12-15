@@ -8,7 +8,7 @@ export default function AuditsPage() {
     <>
       <PageHeader
         title="Audits"
-        description="Every audit run across this organization's stores, newest first."
+        description="Every audit run across this workspace's stores, newest first."
       />
       <RunsTable />
     </>

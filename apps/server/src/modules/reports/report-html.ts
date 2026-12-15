@@ -1,4 +1,4 @@
-import type { AuditModule, ModuleFacts, Severity } from '@qa/core';
+import { MODULE_NAMES, type ModuleFacts, type Severity } from '@qa/core';
 import { esc } from '../../common/html/escape.js';
 import type { ReportFinding, ReportModel } from './report-model.service.js';
 
@@ -8,13 +8,6 @@ import type { ReportFinding, ReportModel } from './report-model.service.js';
  * from the store or the crawl is escaped — share links serve this HTML on the app's origin.
  */
 
-const MODULE_LABEL: Record<AuditModule, string> = {
-  SEO: 'SEO',
-  SECURITY: 'Security',
-  CONTENT: 'Content & store data',
-  UI: 'UI',
-  UX: 'UX',
-};
 const SEVERITY_LABEL: Record<Severity, string> = {
   CRITICAL: 'Critical',
   HIGH: 'High',
@@ -97,7 +90,7 @@ ${findings
       `<tr><td>${badge(finding.severity)}</td><td class="wrap"><strong>${esc(finding.title)}</strong>${advice(finding)}${
         finding.detail ? `<div class="muted small">${esc(finding.detail)}</div>` : ''
       }${finding.pageUrl ? `<div class="muted small">${esc(path(finding.pageUrl))}</div>` : ''}</td><td>${esc(
-        MODULE_LABEL[finding.module],
+        MODULE_NAMES[finding.module],
       )}</td><td class="wrap">${esc(finding.recommendation)}</td></tr>`,
   )
   .join('\n')}</tbody></table>`;
@@ -197,7 +190,7 @@ function executive(model: ReportModel): string {
 <div class="grid">${selected
     .map(
       (module) =>
-        `<div class="card"><div class="label">${esc(MODULE_LABEL[module.module])}</div><div class="value">${score(
+        `<div class="card"><div class="label">${esc(MODULE_NAMES[module.module])}</div><div class="value">${score(
           module.score,
         )}</div><div class="muted small">${module.failedChecks} of ${module.totalChecks} checks failing</div></div>`,
     )
@@ -232,7 +225,7 @@ ${
         .map(
           (rec) =>
             `<li>${badge(rec.severity)} <strong>${esc(rec.title)}</strong>${advice(rec)} <span class="muted small">· ${esc(
-              MODULE_LABEL[rec.module],
+              MODULE_NAMES[rec.module],
             )} · ${rec.affected} affected</span><div>${esc(rec.recommendation)}</div></li>`,
         )
         .join('')}</ol>`
@@ -241,7 +234,7 @@ ${
 ${selected
   .map(
     (module) =>
-      `<div class="module"><h3>${esc(MODULE_LABEL[module.module])} — ${score(module.score)}</h3>${
+      `<div class="module"><h3>${esc(MODULE_NAMES[module.module])} — ${score(module.score)}</h3>${
         module.topFindings.length === 0
           ? '<p class="muted">No open findings.</p>'
           : `<table><tbody>${module.topFindings
@@ -262,7 +255,7 @@ function moduleDetail(model: ReportModel): string {
   }
   const summary = model.modules.find((module) => module.module === detail.module);
   return `
-<h2>${esc(MODULE_LABEL[detail.module])} — ${score(summary?.score ?? null)}</h2>
+<h2>${esc(MODULE_NAMES[detail.module])} — ${score(summary?.score ?? null)}</h2>
 ${detail.facts.map((facts) => cards(factPairs(facts))).join('<div style="height:8px"></div>')}
 <h2>Issues (${detail.groups.reduce((sum, group) => sum + group.count, 0)})</h2>
 ${
@@ -300,7 +293,7 @@ ${detail.checks
 
 export function renderReportHtml(model: ReportModel): string {
   const title =
-    model.scope === 'EXECUTIVE' ? 'Store quality report' : `${MODULE_LABEL[model.scope]} report`;
+    model.scope === 'EXECUTIVE' ? 'Store quality report' : `${MODULE_NAMES[model.scope]} report`;
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>${esc(title)} — ${esc(model.project.name)}</title><style>${CSS}</style></head><body><main>

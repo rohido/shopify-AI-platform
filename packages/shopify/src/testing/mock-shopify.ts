@@ -505,6 +505,8 @@ export interface MockShopify {
   issueAuthorizationCode(): string;
   /** Next N GraphQL requests are answered with a THROTTLED error. */
   throttleNext(count: number): void;
+  /** The app's IP allowlist leaves the caller out: Admin API requests get a bare 403 until allowed. */
+  enforceAllowlist(on: boolean): void;
   /** Expires every issued access token now (forces a refresh / re-mint). */
   expireAccessTokens(): void;
   /** Simulates an uninstall: every token stops working and no new token can be issued. */
@@ -535,6 +537,7 @@ export async function startMockShopify(options: MockShopifyOptions): Promise<Moc
   const webhookSubscriptions: MockShopify['webhookSubscriptions'] = [];
   let throttle = 0;
   let installed = true;
+  let allowlisted = true;
   let operationSeq = 0;
 
   const token = (prefix: string) => `${prefix}_${randomBytes(16).toString('hex')}`;
@@ -800,6 +803,11 @@ export async function startMockShopify(options: MockShopifyOptions): Promise<Moc
         return;
       }
       if (req.method === 'POST' && path === `/admin/api/${SHOPIFY_API_VERSION}/graphql.json`) {
+        if (!allowlisted) {
+          requests.push({ method: 'POST', path, kind: 'refused' });
+          send(res, 403, {});
+          return;
+        }
         graphql(req, res, raw);
         return;
       }
@@ -851,6 +859,9 @@ export async function startMockShopify(options: MockShopifyOptions): Promise<Moc
     },
     throttleNext: (count) => {
       throttle = count;
+    },
+    enforceAllowlist: (on) => {
+      allowlisted = !on;
     },
     expireAccessTokens: () => {
       for (const record of accessTokens.values()) {

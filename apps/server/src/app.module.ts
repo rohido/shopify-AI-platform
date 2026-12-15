@@ -13,6 +13,7 @@ import { QueueModule } from './common/queue/queue.module.js';
 import { RedisModule } from './common/redis/redis.module.js';
 import { StorageModule } from './common/storage/artifact-storage.js';
 import { AiModule } from './modules/ai/ai.module.js';
+import { AuditLogApiModule } from './modules/audit-logs/audit-log-api.module.js';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { SessionGuard } from './modules/auth/session.guard.js';
@@ -51,6 +52,7 @@ export class AppModule {
         AuthModule,
         OrganizationsModule,
         PlansApiModule,
+        AuditLogApiModule,
         ProjectsModule,
         TestRunsModule,
         PagesModule,

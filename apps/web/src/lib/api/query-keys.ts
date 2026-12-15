@@ -5,6 +5,9 @@ export const queryKeys = {
   members: (orgId: string) => ['org', orgId, 'members'] as const,
   aiUsage: (orgId: string) => ['org', orgId, 'ai-usage'] as const,
   planUsage: (orgId: string) => ['org', orgId, 'plan'] as const,
+  auditLog: (orgId: string, filters: Record<string, string | number | undefined>) =>
+    ['org', orgId, 'audit-log', filters] as const,
+  auditLogPeople: (orgId: string) => ['org', orgId, 'audit-log', 'people'] as const,
   projects: (orgId: string) => ['org', orgId, 'projects'] as const,
   project: (orgId: string, projectId: string) => ['org', orgId, 'projects', projectId] as const,
   projectOverview: (orgId: string, projectId: string) =>

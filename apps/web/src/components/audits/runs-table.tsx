@@ -1,12 +1,12 @@
 'use client';
 
-import { ActivityIcon, CalendarClockIcon, ChevronLeftIcon, ChevronRightIcon } from 'lucide-react';
+import { ActivityIcon, CalendarClockIcon } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { ExportButton } from '@/components/common/export-button';
+import { Pager } from '@/components/common/pager';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import {
   Empty,
   EmptyDescription,
@@ -61,7 +61,6 @@ export function RunsTable({
       </Empty>
     );
   }
-  const lastPage = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
   return (
     <div className="space-y-3">
@@ -127,31 +126,7 @@ export function RunsTable({
           </TableBody>
         </Table>
       </div>
-      {lastPage > 1 ? (
-        <div className="flex items-center justify-end gap-2 text-sm text-muted-foreground">
-          <span>
-            Page {page} of {lastPage}
-          </span>
-          <Button
-            variant="outline"
-            size="icon-sm"
-            aria-label="Previous page"
-            disabled={page === 1}
-            onClick={() => setPage((current) => current - 1)}
-          >
-            <ChevronLeftIcon />
-          </Button>
-          <Button
-            variant="outline"
-            size="icon-sm"
-            aria-label="Next page"
-            disabled={page === lastPage}
-            onClick={() => setPage((current) => current + 1)}
-          >
-            <ChevronRightIcon />
-          </Button>
-        </div>
-      ) : null}
+      <Pager page={page} pageSize={PAGE_SIZE} total={total} onPage={setPage} />
     </div>
   );
 }

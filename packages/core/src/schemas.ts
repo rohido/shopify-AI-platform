@@ -75,6 +75,10 @@ export type LoginInput = z.infer<typeof loginSchema>;
 export const createOrganizationSchema = z.object({ name: nameSchema });
 export type CreateOrganizationInput = z.infer<typeof createOrganizationSchema>;
 
+/** Renaming keeps the slug: the operator's commands and logs refer to it. */
+export const updateOrganizationSchema = z.object({ name: nameSchema });
+export type UpdateOrganizationInput = z.infer<typeof updateOrganizationSchema>;
+
 export const addMemberSchema = z.object({
   email: emailSchema,
   role: z.enum(MEMBER_ROLES).default('MEMBER'),

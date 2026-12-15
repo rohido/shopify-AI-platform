@@ -17,6 +17,15 @@ export function hasRole(actual: MemberRole, required: MemberRole): boolean {
 export const AUDIT_MODULES = ['UI', 'UX', 'SEO', 'CONTENT', 'SECURITY'] as const;
 export type AuditModule = (typeof AUDIT_MODULES)[number];
 
+/** The modules as people read them, the same in the app, reports and emails. */
+export const MODULE_NAMES: Record<AuditModule, string> = {
+  UI: 'UI',
+  UX: 'UX',
+  SEO: 'SEO',
+  CONTENT: 'Content & store data',
+  SECURITY: 'Security',
+};
+
 export const ISSUE_CATEGORIES = [
   'UI',
   'UX',

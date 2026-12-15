@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import {
   AI_TASKS,
   type AiTask,
@@ -45,6 +46,12 @@ const envSchema = z.object({
   /** The platform's own Shopify app (public distribution phase, D-027); optional. */
   SHOPIFY_CLIENT_ID: z.string().min(1).optional(),
   SHOPIFY_CLIENT_SECRET: z.string().min(1).optional(),
+  /**
+   * The addresses this deployment's requests leave from (IPs or CIDR ranges, comma-separated).
+   * Shopify wants them on the IP allowlist of every app installed on other organizations' stores
+   * (D-074), so people connecting a store are told them.
+   */
+  OUTBOUND_ADDRESSES: z.string().default(''),
   /** Dev/test only: reach a local mock Shopify over plain HTTP. */
   SHOPIFY_INSECURE_HTTP: z.stringbool().default(false),
   /** Optional Chromium/Chrome binary for browser checks (default: Playwright's headless shell). */
@@ -194,6 +201,7 @@ export interface AppConfig {
   crawlerHostOverrides: Readonly<Record<string, { host: string; port: number }>>;
   publicUrl: string;
   shopifyApp: { clientId: string; clientSecret: string } | null;
+  outboundAddresses: readonly string[];
   shopifyInsecureHttp: boolean;
   browserExecutablePath: string | null;
   browserPageIntervalMs: number;
@@ -312,6 +320,7 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
     ),
     publicUrl: (env.PUBLIC_URL ?? env.WEB_ORIGIN).replace(/\/$/, ''),
     shopifyApp: parseShopifyApp(env.SHOPIFY_CLIENT_ID, env.SHOPIFY_CLIENT_SECRET),
+    outboundAddresses: parseAddresses(env.OUTBOUND_ADDRESSES),
     shopifyInsecureHttp: parseInsecureHttp(
       env.SHOPIFY_INSECURE_HTTP,
       env.NODE_ENV === 'production',
@@ -477,6 +486,22 @@ function parseShopifyApp(clientId?: string, clientSecret?: string): AppConfig['s
     throw new Error('Set both SHOPIFY_CLIENT_ID and SHOPIFY_CLIENT_SECRET, or neither');
   }
   return clientId && clientSecret ? { clientId, clientSecret } : null;
+}
+
+/** A typo here would send people to allow the wrong address, so it stops startup instead. */
+function parseAddresses(raw: string): string[] {
+  const addresses = raw
+    .split(',')
+    .map((address) => address.trim())
+    .filter(Boolean);
+  for (const address of addresses) {
+    const [ip = '', prefix] = address.split('/');
+    const bits = isIP(ip) === 6 ? 128 : 32;
+    if (isIP(ip) === 0 || (prefix !== undefined && !(/^\d+$/.test(prefix) && +prefix <= bits))) {
+      throw new Error(`OUTBOUND_ADDRESSES: "${address}" is no IP address or CIDR range`);
+    }
+  }
+  return addresses;
 }
 
 function parseInsecureHttp(enabled: boolean, isProduction: boolean): boolean {

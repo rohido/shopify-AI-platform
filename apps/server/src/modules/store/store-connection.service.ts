@@ -71,7 +71,8 @@ interface ConnectRequest {
 }
 
 /** Turns low-level failures into a message the merchant can act on. */
-function connectionFailure(error: unknown): AppError {
+/** What went wrong while connecting, with what the person can do about it. */
+function connectionFailure(error: unknown, outboundAddresses: readonly string[]): AppError {
   if (error instanceof AppError) {
     return error;
   }
@@ -82,7 +83,11 @@ function connectionFailure(error: unknown): AppError {
         ? 'Shopify rejected the app credentials. Check the client ID and secret, and that the app is installed on this store.'
         : 'Shopify rejected the access token. Check that it belongs to this store and is still valid.';
   } else if (error instanceof ShopifyApiError) {
-    message = `Shopify returned an error: ${error.message}`;
+    const allow =
+      error.status === 403 && outboundAddresses.length > 0
+        ? `. Allow ${outboundAddresses.join(', ')} in the app’s IP allowlist (Dev Dashboard → Settings), then try again.`
+        : '';
+    message = `Shopify returned an error: ${error.message}${allow}`;
   } else if (error instanceof FetchBlockedError || error instanceof FetchNetworkError) {
     message = `Could not reach the store. Check the ${SHOPIFY_STORE_DOMAIN} domain.`;
   }
@@ -118,6 +123,10 @@ export class StoreConnectionService {
     return `${this.config.publicUrl}/${API_PREFIX}/webhooks/shopify`;
   }
 
+  private failure(error: unknown): AppError {
+    return connectionFailure(error, this.config.outboundAddresses);
+  }
+
   async overview(organizationId: string, projectId: string): Promise<StoreOverviewDto> {
     await this.findProject(organizationId, projectId);
     const [integration, lastSync, lastCompleted] = await Promise.all([
@@ -139,6 +148,7 @@ export class StoreConnectionService {
     return {
       connection: integration ? toConnectionDto(integration, lastSync) : null,
       platformAppAvailable: this.access.platformAppAvailable,
+      outboundAddresses: this.config.outboundAddresses,
       counts: await this.counts(projectId),
       snapshotAt: lastCompleted?.completedAt?.toISOString() ?? null,
     };
@@ -251,7 +261,7 @@ export class StoreConnectionService {
       return this.webRedirect(projectId, null);
     } catch (error) {
       this.logger.warn({ err: error, projectId }, 'Shopify OAuth callback failed');
-      return this.webRedirect(projectId, connectionFailure(error).message);
+      return this.webRedirect(projectId, this.failure(error).message);
     }
   }
 
@@ -276,7 +286,7 @@ export class StoreConnectionService {
         projectApp,
       });
     } catch (error) {
-      throw connectionFailure(error);
+      throw this.failure(error);
     } finally {
       await transport.fetcher.close();
     }
@@ -306,7 +316,7 @@ export class StoreConnectionService {
         projectApp: null,
       });
     } catch (error) {
-      throw connectionFailure(error);
+      throw this.failure(error);
     }
   }
 

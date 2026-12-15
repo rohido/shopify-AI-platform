@@ -1,0 +1,70 @@
+import type { AuditLogArea } from '@qa/core';
+
+interface AuditActionInfo {
+  /** Where a workspace's log files it. Null: a person's own sign-ins, which belong to no workspace. */
+  area: AuditLogArea | null;
+  title: string;
+}
+
+/**
+ * Every action the platform records and how it reads to people. `AuditLogService` takes only
+ * these, so a new action can't be recorded without its wording.
+ */
+export const AUDIT_ACTIONS = {
+  'auth.registered': { area: null, title: 'Signed up' },
+  'auth.login': { area: null, title: 'Signed in' },
+  'auth.login_failed': { area: null, title: 'Failed to sign in' },
+  'auth.logout': { area: null, title: 'Signed out' },
+
+  'organization.created': { area: 'WORKSPACE', title: 'Created the workspace' },
+  'organization.updated': { area: 'WORKSPACE', title: 'Renamed the workspace' },
+  'organization.plan_changed': { area: 'WORKSPACE', title: 'Changed the plan' },
+  'organization.member_added': { area: 'WORKSPACE', title: 'Added a member' },
+  'organization.member_removed': { area: 'WORKSPACE', title: 'Removed a member' },
+  'organization.member_role_changed': { area: 'WORKSPACE', title: 'Changed a member’s role' },
+  'invitation.created': { area: 'WORKSPACE', title: 'Invited someone' },
+  'invitation.revoked': { area: 'WORKSPACE', title: 'Withdrew an invitation' },
+  'invitation.accepted': { area: 'WORKSPACE', title: 'Joined by invitation' },
+  'ai.budget_changed': { area: 'WORKSPACE', title: 'Changed the monthly AI budget' },
+
+  'project.created': { area: 'PROJECTS', title: 'Added a project' },
+  'project.updated': { area: 'PROJECTS', title: 'Changed project settings' },
+  'project.deleted': { area: 'PROJECTS', title: 'Deleted a project' },
+  'project.domain_verified': { area: 'PROJECTS', title: 'Verified a domain' },
+  'rule.configured': { area: 'PROJECTS', title: 'Changed a check' },
+  'rule.reset': { area: 'PROJECTS', title: 'Reset a check to its defaults' },
+  'schedule.saved': { area: 'PROJECTS', title: 'Saved the audit schedule' },
+  'schedule.removed': { area: 'PROJECTS', title: 'Removed the audit schedule' },
+  'notifications.saved': { area: 'PROJECTS', title: 'Changed email notifications' },
+
+  'test_run.created': { area: 'AUDITS', title: 'Started an audit' },
+  'test_run.cancelled': { area: 'AUDITS', title: 'Cancelled an audit' },
+  'security.active_scan_authorized': {
+    area: 'AUDITS',
+    title: 'Authorized active security tests',
+  },
+  'visual.baseline_accepted': { area: 'AUDITS', title: 'Accepted a new visual baseline' },
+  'share_link.created': { area: 'AUDITS', title: 'Shared a report by link' },
+  'share_link.revoked': { area: 'AUDITS', title: 'Withdrew a report link' },
+
+  'integration.connected': { area: 'INTEGRATIONS', title: 'Connected a Shopify store' },
+  'integration.disconnected': { area: 'INTEGRATIONS', title: 'Disconnected a Shopify store' },
+  'integration.uninstalled': {
+    area: 'INTEGRATIONS',
+    title: 'The app was uninstalled from the Shopify store',
+  },
+  'figma.connected': { area: 'INTEGRATIONS', title: 'Connected Figma' },
+  'figma.disconnected': { area: 'INTEGRATIONS', title: 'Disconnected Figma' },
+  'design.file_added': { area: 'INTEGRATIONS', title: 'Added a design file' },
+  'design.file_removed': { area: 'INTEGRATIONS', title: 'Removed a design file' },
+} as const satisfies Record<string, AuditActionInfo>;
+
+export type AuditAction = keyof typeof AUDIT_ACTIONS;
+
+export const isAuditAction = (action: string): action is AuditAction =>
+  Object.hasOwn(AUDIT_ACTIONS, action);
+
+export const actionsIn = (area: AuditLogArea): AuditAction[] =>
+  (Object.keys(AUDIT_ACTIONS) as AuditAction[]).filter(
+    (action) => AUDIT_ACTIONS[action].area === area,
+  );

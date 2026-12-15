@@ -180,7 +180,7 @@ export class DesignFilesService {
       actorUserId: userId,
       resourceType: 'project',
       resourceId: projectId,
-      metadata: { fileKey: file.fileKey },
+      metadata: { fileKey: file.fileKey, name: file.name },
     });
   }
 
@@ -238,7 +238,7 @@ export class DesignFilesService {
   private async findFile(organizationId: string, projectId: string, fileId: string) {
     const file = await this.prisma.figmaFile.findFirst({
       where: { id: fileId, projectId, organizationId, project: { deletedAt: null } },
-      select: { id: true, fileKey: true, version: true, retryAt: true },
+      select: { id: true, fileKey: true, name: true, version: true, retryAt: true },
     });
     if (!file) {
       throw AppError.notFound('Design file');

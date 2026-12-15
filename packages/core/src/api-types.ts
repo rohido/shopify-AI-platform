@@ -513,6 +513,8 @@ export interface StoreOverviewDto {
   connection: StoreConnectionDto | null;
   /** Whether the platform app is configured, so OAuth works without per-project credentials. */
   platformAppAvailable: boolean;
+  /** Where the platform's requests to Shopify come from, for the app's IP allowlist; may be empty. */
+  outboundAddresses: readonly string[];
   counts: StoreDataCounts;
   /** Completion time of the sync the stored data comes from. */
   snapshotAt: string | null;

@@ -1,14 +1,15 @@
 'use client';
 
 import { PAGE_STATUS_FILTERS, PAGE_TYPES, type PageType } from '@qa/core';
-import { ChevronLeftIcon, ChevronRightIcon, FileSearchIcon, SearchIcon } from 'lucide-react';
+import { FileSearchIcon, SearchIcon } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { useDeferredValue, useState } from 'react';
 import { ExportButton } from '@/components/common/export-button';
+import { FilterSelect } from '@/components/common/filter-select';
+import { Pager } from '@/components/common/pager';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { PageDetailSheet } from '@/components/pages/page-detail-sheet';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import {
   Empty,
   EmptyDescription,
@@ -17,13 +18,6 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import {
   Table,
   TableBody,
@@ -86,38 +80,19 @@ export default function ProjectPagesPage() {
             onChange={(event) => resetPage(setSearch)(event.target.value)}
           />
         </div>
-        <Select
+        <FilterSelect
+          label="Page type"
           items={TYPE_ITEMS}
           value={type}
-          onValueChange={(value) => value && resetPage(setType)(value)}
-        >
-          <SelectTrigger className="w-full sm:w-44" aria-label="Page type">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {TYPE_ITEMS.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select
+          onChange={resetPage(setType)}
+          className="sm:w-44"
+        />
+        <FilterSelect
+          label="HTTP status"
           items={STATUS_ITEMS}
           value={status}
-          onValueChange={(value) => value && resetPage(setStatus)(value)}
-        >
-          <SelectTrigger className="w-full sm:w-40" aria-label="HTTP status">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {STATUS_ITEMS.map((item) => (
-              <SelectItem key={item.value} value={item.value}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          onChange={resetPage(setStatus)}
+        />
         <div className="sm:ml-auto">
           <ExportButton path={`/projects/${projectId}/pages/export`} />
         </div>
@@ -204,31 +179,7 @@ export default function ProjectPagesPage() {
               </TableBody>
             </Table>
           </div>
-          {pages.data.total > PAGE_SIZE ? (
-            <div className="flex items-center justify-end gap-2 text-sm text-muted-foreground">
-              <span>
-                Page {page} of {Math.ceil(pages.data.total / PAGE_SIZE)}
-              </span>
-              <Button
-                variant="outline"
-                size="icon-sm"
-                aria-label="Previous page"
-                disabled={page === 1}
-                onClick={() => setPage((p) => p - 1)}
-              >
-                <ChevronLeftIcon />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon-sm"
-                aria-label="Next page"
-                disabled={page >= Math.ceil(pages.data.total / PAGE_SIZE)}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                <ChevronRightIcon />
-              </Button>
-            </div>
-          ) : null}
+          <Pager page={page} pageSize={PAGE_SIZE} total={pages.data.total} onPage={setPage} />
         </>
       )}
       <PageDetailSheet projectId={projectId} pageId={selected} onClose={() => setSelected(null)} />

@@ -1,25 +1,25 @@
-import type { AuditModule } from '@qa/core';
+import { type AuditModule, MODULE_NAMES } from '@qa/core';
 
 /** UI copy for the five audit modules (PRD §2). */
 export const MODULE_INFO: Record<AuditModule, { label: string; description: string }> = {
   SEO: {
-    label: 'SEO',
+    label: MODULE_NAMES.SEO,
     description: 'Titles, meta, headings, canonicals, sitemaps, redirects, broken links',
   },
   SECURITY: {
-    label: 'Security',
+    label: MODULE_NAMES.SECURITY,
     description: 'HTTPS, security headers, cookies, exposed secrets, third-party scripts',
   },
   CONTENT: {
-    label: 'Content & store data',
+    label: MODULE_NAMES.CONTENT,
     description: 'Products, inventory, tax, collections, blogs, media and internal links',
   },
   UI: {
-    label: 'UI',
+    label: MODULE_NAMES.UI,
     description: 'Responsive layout, image rendering, visual changes, Figma comparison',
   },
   UX: {
-    label: 'UX',
+    label: MODULE_NAMES.UX,
     description: 'Navigation, search, variants, add-to-cart and cart journeys',
   },
 };

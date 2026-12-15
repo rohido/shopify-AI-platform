@@ -41,7 +41,7 @@ export default function ProjectsPage() {
             <EmptyDescription>
               {can('MEMBER')
                 ? 'Create a project with your store URL to start auditing.'
-                : 'Ask an admin of this organization to add a store.'}
+                : 'Ask an admin of this workspace to add a store.'}
             </EmptyDescription>
           </EmptyHeader>
           {can('MEMBER') ? (

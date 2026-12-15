@@ -2,20 +2,18 @@
 
 import { isTerminalRunStatus } from '@qa/core';
 import { ExternalLinkIcon } from 'lucide-react';
-import Link from 'next/link';
-import { useParams, usePathname } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import { StartAuditDialog } from '@/components/audits/start-audit-dialog';
 import { PageHeader } from '@/components/common/page-header';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
+import { SectionTabs } from '@/components/common/section-tabs';
 import { Badge } from '@/components/ui/badge';
 import { useProject } from '@/lib/api/projects';
 import { hostOf } from '@/lib/format';
 import { useActiveOrg } from '@/lib/org-context';
-import { cn } from '@/lib/utils';
 
 export default function ProjectLayout({ children }: { children: React.ReactNode }) {
   const { projectId } = useParams<{ projectId: string }>();
-  const pathname = usePathname();
   const { can } = useActiveOrg();
   const project = useProject(projectId);
 
@@ -70,29 +68,7 @@ export default function ProjectLayout({ children }: { children: React.ReactNode 
           ) : null
         }
       />
-      <nav
-        className="-mx-4 flex gap-1 overflow-x-auto border-b px-4 [scrollbar-width:none] sm:mx-0 sm:px-0"
-        aria-label="Project sections"
-      >
-        {tabs.map((tab) => {
-          const selected = pathname === tab.href;
-          return (
-            <Link
-              key={tab.href}
-              href={tab.href}
-              aria-current={selected ? 'page' : undefined}
-              className={cn(
-                '-mb-px shrink-0 border-b-2 px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors',
-                selected
-                  ? 'border-primary text-foreground'
-                  : 'border-transparent text-muted-foreground hover:text-foreground',
-              )}
-            >
-              {tab.label}
-            </Link>
-          );
-        })}
-      </nav>
+      <SectionTabs label="Project sections" tabs={tabs} />
       {children}
     </>
   );

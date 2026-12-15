@@ -1,5 +1,10 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { QUEUES, STORE_SYNC_JOB, type StoreSyncJobPayload } from '@qa/core';
+import {
+  QUEUES,
+  STORE_SYNC_JOB,
+  type StoreConnectionStatus,
+  type StoreSyncJobPayload,
+} from '@qa/core';
 import { verifyWebhookHmac } from '@qa/shopify';
 import { z } from 'zod';
 import { AppError } from '../../common/errors/app-error.js';
@@ -16,6 +21,14 @@ export interface WebhookDelivery {
   hmac: string | undefined;
   webhookId: string | undefined;
   rawBody: Buffer;
+}
+
+/** A connection of the shop a delivery is about. */
+interface Integration {
+  id: string;
+  organizationId: string;
+  projectId: string;
+  status: StoreConnectionStatus;
 }
 
 /** Changes are batched: one incremental sync per project per 30 s window. */
@@ -45,7 +58,7 @@ export function webhookSyncSlot(projectId: string, now: number): { jobId: string
 
 /**
  * Shopify webhook deliveries (P3-07, D-027): HMAC-verified against the connected app's secret,
- * de-duplicated by delivery id, then applied — uninstall revokes and purges tokens, changes
+ * de-duplicated by delivery id (a failed one is taken again), then applied — uninstall revokes and purges tokens, changes
  * schedule a debounced incremental sync, deletes apply directly, and the mandatory compliance
  * topics are honoured (we store no customer data; shop/redact purges the shop's data).
  */
@@ -86,19 +99,29 @@ export class ShopifyWebhookService {
     if (targets.length === 0 && !platformSigned) {
       throw this.unauthorized();
     }
-    if (webhookId) {
-      const fresh = await this.redis.client.set(
-        `qa:shopify:webhook:${webhookId}`,
-        '1',
-        'EX',
-        DEDUPE_TTL_SECONDS,
-        'NX',
-      );
-      if (fresh !== 'OK') {
-        return;
-      }
+    if (!webhookId) {
+      await this.apply(topic, shopDomain, rawBody, targets);
+      return;
     }
+    const seen = `qa:shopify:webhook:${webhookId}`;
+    if ((await this.redis.client.set(seen, '1', 'EX', DEDUPE_TTL_SECONDS, 'NX')) !== 'OK') {
+      return;
+    }
+    try {
+      await this.apply(topic, shopDomain, rawBody, targets);
+    } catch (error) {
+      // Shopify sends it again under the same id: that delivery must not pass for a duplicate.
+      await this.redis.client.del(seen);
+      throw error;
+    }
+  }
 
+  private async apply(
+    topic: string,
+    shopDomain: string,
+    rawBody: Buffer,
+    targets: Integration[],
+  ): Promise<void> {
     if (topic === 'app/uninstalled') {
       await this.uninstalled(targets, shopDomain);
     } else if (CHANGE_TOPICS.has(topic)) {
@@ -133,10 +156,7 @@ export class ShopifyWebhookService {
     }
   }
 
-  private async uninstalled(
-    targets: { id: string; organizationId: string; projectId: string }[],
-    shopDomain: string,
-  ) {
+  private async uninstalled(targets: Integration[], shopDomain: string): Promise<void> {
     for (const target of targets) {
       await this.prisma.projectIntegration.update({
         where: { id: target.id },

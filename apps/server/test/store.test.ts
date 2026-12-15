@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto';
 import type { INestApplicationContext } from '@nestjs/common';
 import {
+  type ApiErrorBody,
   type OAuthStartDto,
   type Paginated,
   QUEUES,
@@ -11,7 +12,8 @@ import {
   type TestRunDetailDto,
 } from '@qa/core';
 import type { MockShopify } from '@qa/shopify/testing';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { APP_CONFIG } from '../src/common/config/app-config.js';
 import { CRAWLER_NETWORK_OPTIONS } from '../src/common/crawler/crawler-network.module.js';
 import { QueueService } from '../src/common/queue/queue.service.js';
 import { startFixtureSite, startShopifyMock } from './helpers/fixture-network.js';
@@ -21,12 +23,14 @@ import {
   type ProviderOverrides,
   resetState,
   type TestApp,
+  testConfig,
   waitFor,
 } from './helpers/test-app.js';
 import { API, createProject, registerUser, type TestUser } from './helpers/users.js';
 
 const SHOP = 'store-test.myshopify.com';
 const LEGACY_TOKEN = `shpat_${'a1b2c3d4'.repeat(4)}`;
+const OUTBOUND = ['203.0.113.7', '198.51.100.0/24'];
 
 describe('Shopify store integration', () => {
   let t: TestApp;
@@ -38,7 +42,8 @@ describe('Shopify store integration', () => {
 
   beforeAll(async () => {
     ({ mock, overrides } = await startShopifyMock(SHOP, { legacyTokens: [LEGACY_TOKEN] }));
-    t = await createTestApp(overrides);
+    const config = testConfig({ OUTBOUND_ADDRESSES: OUTBOUND.join(',') });
+    t = await createTestApp([...overrides, [APP_CONFIG, config]]);
   });
   afterAll(async () => {
     await t.close();
@@ -203,6 +208,50 @@ describe('Shopify store integration', () => {
     const after = await overview(project.id);
     expect(after.connection).toMatchObject({ status: 'DISCONNECTED' });
     expect(after.connection?.statusMessage).toContain('uninstalled');
+  });
+
+  it('handles a failed delivery when Shopify sends it again, under the same id', async () => {
+    const project = await createProject(owner, 'https://retry-store.com');
+    await owner.agent
+      .post(`${API}/projects/${project.id}/store/client-credentials`)
+      .set(org())
+      .send({ shopDomain: SHOP, clientId: mock.clientId, clientSecret: mock.clientSecret })
+      .expect(201);
+    await waitForSync(project.id);
+
+    const redact = () => signedWebhook('shop/redact', { shop_domain: SHOP }, 'delivery-redact');
+    const down = vi
+      .spyOn(t.prisma, '$transaction')
+      .mockRejectedValueOnce(new Error('database unavailable'));
+    await redact().expect(500);
+    down.mockRestore();
+    expect((await overview(project.id)).connection).not.toBeNull();
+
+    await redact().expect(200);
+    const erased = await overview(project.id);
+    expect(erased.connection).toBeNull();
+    expect(erased.counts).toMatchObject({ products: 0, collections: 0, articles: 0 });
+  });
+
+  it('says which addresses to allow when the app’s IP allowlist leaves the platform out', async () => {
+    const project = await createProject(owner, 'https://allowlist-store.com');
+    const connect = () =>
+      owner.agent
+        .post(`${API}/projects/${project.id}/store/client-credentials`)
+        .set(org())
+        .send({ shopDomain: SHOP, clientId: mock.clientId, clientSecret: mock.clientSecret });
+    expect((await overview(project.id)).outboundAddresses).toEqual(OUTBOUND);
+    mock.enforceAllowlist(true);
+    try {
+      const refused = await connect().expect(502);
+      expect((refused.body as ApiErrorBody).message).toContain(
+        `IP allowlist leaves this platform out, or it lacks an access scope. Allow ${OUTBOUND.join(', ')}`,
+      );
+    } finally {
+      mock.enforceAllowlist(false);
+    }
+    await connect().expect(201);
+    await waitForSync(project.id);
   });
 
   it('completes OAuth with expiring tokens and refreshes them when they expire', async () => {

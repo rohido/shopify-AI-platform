@@ -47,7 +47,7 @@ export function UserMenu({ user }: { user: UserDto }) {
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => router.push('/settings')}>
               <SettingsIcon />
-              Organization settings
+              Workspace settings
             </DropdownMenuItem>
             <DropdownMenuItem variant="destructive" onClick={() => void signOut()}>
               <LogOutIcon />

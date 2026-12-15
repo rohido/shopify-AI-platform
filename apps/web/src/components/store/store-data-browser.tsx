@@ -1,11 +1,11 @@
 'use client';
 
 import { PRODUCT_STATUSES, type StoreDataCounts } from '@qa/core';
-import { ChevronLeftIcon, ChevronRightIcon, SearchIcon } from 'lucide-react';
+import { SearchIcon } from 'lucide-react';
 import { useDeferredValue, useState } from 'react';
+import { Pager } from '@/components/common/pager';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
   Select,
@@ -28,46 +28,6 @@ import { formatRelative } from '@/lib/format';
 
 const PAGE_SIZE = 25;
 const ALL = 'all';
-
-function Pager({
-  page,
-  total,
-  onPage,
-}: {
-  page: number;
-  total: number;
-  onPage: (page: number) => void;
-}) {
-  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  if (pages <= 1) {
-    return null;
-  }
-  return (
-    <div className="flex items-center justify-end gap-2 text-sm text-muted-foreground">
-      <span>
-        Page {page} of {pages}
-      </span>
-      <Button
-        variant="outline"
-        size="icon-sm"
-        aria-label="Previous page"
-        disabled={page <= 1}
-        onClick={() => onPage(page - 1)}
-      >
-        <ChevronLeftIcon />
-      </Button>
-      <Button
-        variant="outline"
-        size="icon-sm"
-        aria-label="Next page"
-        disabled={page >= pages}
-        onClick={() => onPage(page + 1)}
-      >
-        <ChevronRightIcon />
-      </Button>
-    </div>
-  );
-}
 
 function SearchBox({
   value,
@@ -203,7 +163,12 @@ function ProductsTab({ projectId }: { projectId: string }) {
               </TableBody>
             </Table>
           </div>
-          <Pager page={list.page} total={products.data.total} onPage={list.setPage} />
+          <Pager
+            pageSize={PAGE_SIZE}
+            page={list.page}
+            total={products.data.total}
+            onPage={list.setPage}
+          />
         </>
       )}
     </div>
@@ -278,7 +243,12 @@ function SimpleTab({
               </TableBody>
             </Table>
           </div>
-          <Pager page={list.page} total={items.data.total} onPage={list.setPage} />
+          <Pager
+            pageSize={PAGE_SIZE}
+            page={list.page}
+            total={items.data.total}
+            onPage={list.setPage}
+          />
         </>
       )}
     </div>

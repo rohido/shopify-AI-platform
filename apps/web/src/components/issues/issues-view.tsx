@@ -10,17 +10,12 @@ import {
   type IssueStatus,
   SEVERITIES,
 } from '@qa/core';
-import {
-  BugIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
-  DownloadIcon,
-  SearchIcon,
-  XIcon,
-} from 'lucide-react';
+import { BugIcon, DownloadIcon, SearchIcon, XIcon } from 'lucide-react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useDeferredValue, useEffect, useState } from 'react';
 import { toast } from 'sonner';
+import { FilterSelect } from '@/components/common/filter-select';
+import { Pager } from '@/components/common/pager';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -32,13 +27,6 @@ import {
   EmptyTitle,
 } from '@/components/ui/empty';
 import { Input } from '@/components/ui/input';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import {
   Table,
   TableBody,
@@ -105,35 +93,6 @@ function issueContext(issue: IssueDto): string {
   const readableKey = /^https?:\/\//.test(issue.entityKey) || issue.entityKey.startsWith('/');
   const where = issue.pageUrl ? pathOf(issue.pageUrl) : readableKey ? issue.entityKey : null;
   return [where, issue.detail].filter(Boolean).join(' · ');
-}
-
-function FilterSelect({
-  label,
-  items,
-  value,
-  onChange,
-  className = 'sm:w-40',
-}: {
-  label: string;
-  items: readonly { value: string; label: string }[];
-  value: string;
-  onChange: (value: string) => void;
-  className?: string;
-}) {
-  return (
-    <Select items={items} value={value} onValueChange={(next) => next && onChange(next)}>
-      <SelectTrigger className={`w-full ${className}`} aria-label={label}>
-        <SelectValue />
-      </SelectTrigger>
-      <SelectContent>
-        {items.map((item) => (
-          <SelectItem key={item.value} value={item.value}>
-            {item.label}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
 }
 
 function BulkBar({ ids, onDone }: { ids: string[]; onDone: () => void }) {
@@ -247,7 +206,6 @@ export function IssuesView({
   const issues = useIssues(filters);
   const drawerId = get('issue') ?? null;
   const scoped = ['testRunId', 'ruleId', 'pageUrl'].filter((key) => params.has(key));
-  const pageCount = issues.data ? Math.max(1, Math.ceil(issues.data.total / PAGE_SIZE)) : 1;
   const visibleIds = issues.data?.items.map((issue) => issue.id) ?? [];
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selected.has(id));
 
@@ -463,31 +421,12 @@ export function IssuesView({
               </TableBody>
             </Table>
           </div>
-          {pageCount > 1 ? (
-            <div className="flex items-center justify-end gap-2 text-sm text-muted-foreground">
-              <span>
-                Page {page} of {pageCount}
-              </span>
-              <Button
-                variant="outline"
-                size="icon-sm"
-                aria-label="Previous page"
-                disabled={page <= 1}
-                onClick={() => setParams({ page: String(page - 1) })}
-              >
-                <ChevronLeftIcon />
-              </Button>
-              <Button
-                variant="outline"
-                size="icon-sm"
-                aria-label="Next page"
-                disabled={page >= pageCount}
-                onClick={() => setParams({ page: String(page + 1) })}
-              >
-                <ChevronRightIcon />
-              </Button>
-            </div>
-          ) : null}
+          <Pager
+            page={page}
+            pageSize={PAGE_SIZE}
+            total={issues.data.total}
+            onPage={(next) => setParams({ page: String(next) })}
+          />
         </>
       )}
       <IssueDrawer

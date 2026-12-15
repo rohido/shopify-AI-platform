@@ -103,6 +103,19 @@ describe('loadAppConfig', () => {
     ).toThrow(/AI_BASE_URL must use HTTPS/);
   });
 
+  it('takes the addresses it reaches Shopify from, and refuses a typo', () => {
+    expect(loadAppConfig(base).outboundAddresses).toEqual([]);
+    const addresses = (value: string) => loadAppConfig({ ...base, OUTBOUND_ADDRESSES: value });
+    expect(addresses('203.0.113.7, 198.51.100.0/24,2001:db8::/64').outboundAddresses).toEqual([
+      '203.0.113.7',
+      '198.51.100.0/24',
+      '2001:db8::/64',
+    ]);
+    for (const typo of ['203.0.113', '203.0.113.7/33', '203.0.113.7/x', 'example.com']) {
+      expect(() => addresses(typo)).toThrow(/no IP address or CIDR range/);
+    }
+  });
+
   it('lays configured plans over the built-in ones, and runs workspaces without limits by default', () => {
     expect(loadAppConfig(base)).toMatchObject({ plans: DEFAULT_PLANS, defaultPlan: 'INTERNAL' });
     const extra = { ...DEFAULT_PLANS.AGENCY, name: 'Agency 50', stores: 50 };

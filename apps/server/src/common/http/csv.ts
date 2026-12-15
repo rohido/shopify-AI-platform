@@ -40,18 +40,30 @@ export function csvFile(
   });
 }
 
-/** Keyset pagination over a table: fetches pages by id until one comes back short. */
-export async function* pages<T extends { id: string }>(
-  fetch: (afterId: string | undefined, take: number) => Promise<T[]>,
+type FetchPage<T> = (afterId: string | undefined, take: number) => Promise<T[]>;
+
+/** Keyset pagination over a table: fetches batches by id until one comes back short. */
+export async function* batches<T extends { id: string }>(
+  fetch: FetchPage<T>,
   take = 500,
-): AsyncGenerator<T> {
+): AsyncGenerator<T[]> {
   let afterId: string | undefined;
   while (true) {
     const batch = await fetch(afterId, take);
-    yield* batch;
+    yield batch;
     if (batch.length < take) {
       return;
     }
     afterId = batch.at(-1)?.id;
+  }
+}
+
+/** The same, row by row. */
+export async function* pages<T extends { id: string }>(
+  fetch: FetchPage<T>,
+  take?: number,
+): AsyncGenerator<T> {
+  for await (const batch of batches(fetch, take)) {
+    yield* batch;
   }
 }

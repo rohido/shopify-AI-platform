@@ -1,5 +1,6 @@
 export * from './ai.js';
 export * from './api-types.js';
+export * from './audit-log.js';
 export * from './collection-expectations.js';
 export * from './constants.js';
 export * from './design.js';

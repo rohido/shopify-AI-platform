@@ -267,7 +267,7 @@ export class IssuesService {
     });
     if (!member) {
       throw AppError.validation([
-        { path: 'assigneeId', message: 'Assignee must be a member of this organization' },
+        { path: 'assigneeId', message: 'Assignee must be a member of this workspace' },
       ]);
     }
   }

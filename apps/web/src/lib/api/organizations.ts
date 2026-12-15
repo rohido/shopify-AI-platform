@@ -5,6 +5,7 @@ import type {
   MemberDto,
   OrganizationDto,
   UpdateMemberInput,
+  UpdateOrganizationInput,
 } from '@qa/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useActiveOrg } from '../org-context';
@@ -16,6 +17,17 @@ export function useCreateOrganization() {
   return useMutation({
     mutationFn: (input: CreateOrganizationInput) =>
       api<OrganizationDto>('/organizations', { method: 'POST', body: input }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.me }),
+  });
+}
+
+/** Renames the active workspace; the switcher and settings read its name from `me`. */
+export function useUpdateOrganization() {
+  const { orgId } = useActiveOrg();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: UpdateOrganizationInput) =>
+      api<OrganizationDto>(`/organizations/${orgId}`, { method: 'PATCH', body: input }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.me }),
   });
 }

@@ -107,7 +107,7 @@ packages/
   core/         Shared contracts: enums, zod schemas, queue payloads, API response types
   ai/           OpenAI-compatible AI client (Model Studio): structured answers, sized requests
 infra/docker/   Dockerfiles (server image runs API or worker; web is a Next standalone server)
-docs/           PLAN.md, DECISIONS.md
+docs/           PLAN.md, DECISIONS.md, SHOPIFY-APP-STORE.md (what a listing would take)
 ```
 
 ## How an audit runs
@@ -184,6 +184,19 @@ month's use.
 pnpm --filter @qa/server build
 pnpm --filter @qa/server plan:set my-workspace-k3x9 PRO      # or DEFAULT to go back
 ```
+
+## Connecting client stores
+
+A client's store connects through an app made for it in Shopify's Dev Dashboard (D-027). Shopify lets
+that app's tokens work only from the addresses on its **IP allowlist**, and requires a list for every
+app installed on another organization's store (from 2027-01-01 also for older apps). Set the addresses
+this server's requests leave from, and the connect form tells people what to add:
+
+```bash
+OUTBOUND_ADDRESSES=203.0.113.7,198.51.100.0/24   # IPs or CIDR ranges
+```
+
+On a developer's machine that is the office or home connection's public address.
 
 ## Email
 

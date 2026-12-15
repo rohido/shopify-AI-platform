@@ -175,6 +175,12 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   (`withinPlan`), and jobs never look at plans. A new limit goes into `planSchema` and every built-in
   plan. Whatever ends an audit does it in one transaction with `UsageService.recordAudit`, behind a
   status guard, or the audit is metered twice or not at all.
+- An action worth recording goes into `AUDIT_ACTIONS` (section, wording) and, when it carries details,
+  into `audit-log-details.ts`: the audit log shows only what those two say, never raw metadata
+  (D-074). Record by name or user id what may be gone when someone reads the log.
+- Shopify's token endpoint answers from anywhere, but Admin API calls need this machine's address on
+  the app's IP allowlist once it enforces one: a bare HTTP 403 on every call is that, not a scope
+  (missing scopes come back as GraphQL errors). `OUTBOUND_ADDRESSES` is what people are told to allow.
 - zod fills a field's `.default()` in even after `.partial()`. Project settings and per-run overrides
   are layers, so they parse with `partialAuditConfigurationSchema`, built from fields without
   defaults. A new audit setting goes into `auditConfigurationFields` and

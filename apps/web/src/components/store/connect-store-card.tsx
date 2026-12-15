@@ -1,11 +1,11 @@
 'use client';
 
 import { SHOPIFY_STORE_DOMAIN } from '@qa/core';
-import { PlugIcon } from 'lucide-react';
+import { PlugIcon, ShieldCheckIcon } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { TextField } from '@/components/common/text-field';
-import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -182,15 +182,46 @@ function TokenForm({ projectId, shopHint }: { projectId: string; shopHint: strin
   );
 }
 
+/**
+ * Shopify lets an app's tokens work only from the addresses on its IP allowlist, and requires one
+ * for apps installed on other organizations' stores (D-074).
+ */
+function AllowlistNote({ addresses }: { addresses: readonly string[] }) {
+  return (
+    <Alert>
+      <ShieldCheckIcon />
+      <AlertTitle>Allow this platform in the app’s IP allowlist</AlertTitle>
+      <AlertDescription>
+        <p>
+          Shopify requires an allowlist for apps installed on another organization’s store. In the
+          Dev Dashboard, open the app → Settings → IP allowlist, and add:
+        </p>
+        <ul className="flex flex-wrap gap-2 pt-1">
+          {addresses.map((address) => (
+            <li key={address}>
+              <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-foreground">
+                {address}
+              </code>
+            </li>
+          ))}
+        </ul>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
 /** Three ways to connect a store (DECISIONS D-027); credentials are stored encrypted, never shown again. */
 export function ConnectStoreCard({
   projectId,
   platformAppAvailable,
+  outboundAddresses,
   shopHint = '',
   reason,
 }: {
   projectId: string;
   platformAppAvailable: boolean;
+  /** Empty when the operator hasn't configured them. */
+  outboundAddresses: readonly string[];
   shopHint?: string;
   reason?: string | null;
 }) {
@@ -212,6 +243,7 @@ export function ConnectStoreCard({
             <AlertDescription>{reason}</AlertDescription>
           </Alert>
         ) : null}
+        {outboundAddresses.length > 0 ? <AllowlistNote addresses={outboundAddresses} /> : null}
         <Tabs defaultValue="oauth">
           <TabsList
             variant="line"

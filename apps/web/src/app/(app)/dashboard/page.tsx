@@ -55,7 +55,7 @@ export default function DashboardPage() {
         <StatCard
           label="Projects"
           value={projects.isPending ? '—' : list.length}
-          hint="Stores in this organization"
+          hint="Stores in this workspace"
         />
         <StatCard
           label="Audits running"

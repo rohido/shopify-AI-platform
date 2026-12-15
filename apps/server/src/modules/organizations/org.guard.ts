@@ -57,7 +57,7 @@ export class OrgGuard implements CanActivate {
       throw new AppError(
         HttpStatus.FORBIDDEN,
         'NOT_A_MEMBER',
-        'You are not a member of this organization',
+        'You are not a member of this workspace',
       );
     }
     const required =

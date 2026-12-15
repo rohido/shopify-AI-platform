@@ -199,7 +199,7 @@ function apiErrorMessage(status: number): string {
     case 402:
       return 'The store is frozen or its plan has lapsed (HTTP 402)';
     case 403:
-      return 'The app lacks a required access scope (HTTP 403)';
+      return 'Shopify refused the app (HTTP 403): its IP allowlist leaves this platform out, or it lacks an access scope';
     case 404:
       return 'The store or API version was not found (HTTP 404)';
     case 423:
