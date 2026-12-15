@@ -1,11 +1,12 @@
 'use client';
 
-import type {
-  CreatedResponse,
-  CreateTestRunInput,
-  Paginated,
-  TestRunDetailDto,
-  TestRunDto,
+import {
+  type CreatedResponse,
+  type CreateTestRunInput,
+  isTerminalRunStatus,
+  type Paginated,
+  type TestRunDetailDto,
+  type TestRunDto,
 } from '@qa/core';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useActiveOrg } from '../org-context';
@@ -28,13 +29,26 @@ export function useTestRuns(filters: { projectId?: string; page: number; pageSiz
   });
 }
 
+/**
+ * A running audit reports its progress live (`useRunProgress`), but a proxy on the way may hold
+ * that back until the audit is over: the page looks for itself as well.
+ */
+const RUNNING_REFRESH_MS = 5_000;
+/** The AI summary is written after the audit finished: look again until it's there. */
+const SUMMARY_REFRESH_MS = 3_000;
+
 export function useTestRun(runId: string) {
   const { orgId } = useActiveOrg();
   return useQuery({
     queryKey: queryKeys.run(orgId, runId),
     queryFn: ({ signal }) => api<TestRunDetailDto>(`/test-runs/${runId}`, { orgId, signal }),
-    // The AI summary is written after the audit finished: look again until it's there.
-    refetchInterval: (query) => (query.state.data?.aiSummary?.status === 'PENDING' ? 3_000 : false),
+    refetchInterval: (query) => {
+      const run = query.state.data;
+      if (run && !isTerminalRunStatus(run.status)) {
+        return RUNNING_REFRESH_MS;
+      }
+      return run?.aiSummary?.status === 'PENDING' ? SUMMARY_REFRESH_MS : false;
+    },
   });
 }
 

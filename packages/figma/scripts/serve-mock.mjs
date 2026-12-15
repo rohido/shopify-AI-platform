@@ -18,5 +18,6 @@ process.stdout.write(
   `Mock Figma API on port ${mock.port}\n` +
     `apps/server/.env: FIGMA_API_URL=${mock.origin}  CRAWLER_HOST_OVERRIDES=${host}=127.0.0.1:${mock.port}\n` +
     `Access token: ${DEMO_TOKEN}\n` +
-    `File link: ${mock.fileLink}\n`,
+    `File link: ${mock.fileLink}\n` +
+    `Design of the fixture shop: ${mock.shopFileLink}\n`,
 );

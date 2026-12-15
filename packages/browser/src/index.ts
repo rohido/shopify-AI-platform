@@ -1,6 +1,7 @@
 export * from './asset-cache.js';
 export * from './blocked.js';
 export * from './capture.js';
+export * from './design-images.js';
 export * from './egress-proxy.js';
 export * from './host-gate.js';
 export * from './images.js';

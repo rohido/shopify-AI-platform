@@ -66,7 +66,7 @@ export function StartAuditDialog({ disabled, ...props }: StartAuditProps & { dis
           </Button>
         }
       />
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-2xl">
         {open ? <StartAuditForm {...props} onClose={() => setOpen(false)} /> : null}
       </DialogContent>
     </Dialog>
@@ -148,19 +148,24 @@ function StartAuditForm({
   });
 
   return (
-    <form onSubmit={(event) => void onSubmit(event)} noValidate className="grid gap-5">
+    // On a low screen only the choices scroll: the button that starts the audit is always there.
+    <form
+      onSubmit={(event) => void onSubmit(event)}
+      noValidate
+      className="flex max-h-[calc(100dvh-4rem)] flex-col gap-4"
+    >
       <DialogHeader>
         <DialogTitle>Start an audit</DialogTitle>
         <DialogDescription>Choose what to check. Results stream in live.</DialogDescription>
       </DialogHeader>
-      <FieldGroup>
+      <FieldGroup className="-mx-4 min-h-0 w-auto overflow-y-auto px-4 pb-1">
         <Controller
           control={form.control}
           name="modules"
           render={({ field }) => (
             <FieldSet>
               <FieldLegend variant="label">Modules</FieldLegend>
-              <div className="grid gap-2">
+              <div className="grid gap-2 sm:grid-cols-2">
                 {MODULE_ORDER.map((module: AuditModule) => {
                   const info = MODULE_INFO[module];
                   const reason = allowance.module(module);
@@ -223,7 +228,7 @@ function StartAuditForm({
             render={({ field }) => (
               <FieldSet>
                 <FieldLegend variant="label">Security scan level</FieldLegend>
-                <div className="grid gap-2">
+                <div className="grid gap-2 sm:grid-cols-2">
                   {OFFERED_SCAN_LEVELS.map((option) => {
                     const info = SCAN_LEVEL_INFO[option];
                     const reason = unavailable(option);

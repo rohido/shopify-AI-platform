@@ -1085,6 +1085,11 @@ model UiCapture {
   visualRegions      Json?    @map("visual_regions")
   /// The AI's reading of the change (VisualReview, P12-03 D-070), when an audit asked for one.
   visualReview       Json?    @map("visual_review")
+  /// The page next to its reference design (DesignComparison, P10-03 D-085); null without one.
+  design             Json?
+  /// The design laid over the page, and where their pixels differ.
+  designKey          String?  @map("design_key")
+  designDiffKey      String?  @map("design_diff_key")
   durationMs         Int      @map("duration_ms")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 

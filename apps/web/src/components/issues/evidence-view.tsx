@@ -54,18 +54,17 @@ function ScreenshotEvidence({ item }: { item: Extract<EvidenceItem, { kind: 'scr
   );
 }
 
-function VisualDiffEvidence({ item }: { item: Extract<EvidenceItem, { kind: 'visual_diff' }> }) {
-  const { orgId } = useActiveOrg();
-  const panes = [
-    ['Baseline', captureImageUrl(orgId, item.testRunId, item.captureId, 'baseline')],
-    ['Current', captureImageUrl(orgId, item.testRunId, item.captureId, 'full')],
-    ['Diff', captureImageUrl(orgId, item.testRunId, item.captureId, 'diff')],
-  ] as const;
+/** Full-page pictures next to each other; each opens in full. */
+function Panes({
+  title,
+  panes,
+}: {
+  title: React.ReactNode;
+  panes: readonly (readonly [label: string, src: string])[];
+}) {
   return (
     <div className="space-y-1">
-      <Label>
-        Visual change · {item.label} · {(item.changedRatio * 100).toFixed(2)}% of pixels
-      </Label>
+      <Label>{title}</Label>
       <div className="grid grid-cols-3 gap-2">
         {panes.map(([label, src]) => (
           <a
@@ -84,6 +83,36 @@ function VisualDiffEvidence({ item }: { item: Extract<EvidenceItem, { kind: 'vis
         ))}
       </div>
     </div>
+  );
+}
+
+function VisualDiffEvidence({
+  item,
+}: {
+  item: Extract<EvidenceItem, { kind: 'visual_diff' | 'design_diff' }>;
+}) {
+  const { orgId } = useActiveOrg();
+  const url = (variant: Parameters<typeof captureImageUrl>[3]) =>
+    captureImageUrl(orgId, item.testRunId, item.captureId, variant);
+  const share = `${(item.changedRatio * 100).toFixed(2)}% of pixels`;
+  return item.kind === 'visual_diff' ? (
+    <Panes
+      title={`Visual change · ${item.label} · ${share}`}
+      panes={[
+        ['Baseline', url('baseline')],
+        ['Current', url('full')],
+        ['Diff', url('diff')],
+      ]}
+    />
+  ) : (
+    <Panes
+      title={`Page and design · ${item.label} · ${share} differ`}
+      panes={[
+        ['Design', url('design')],
+        ['Page', url('full')],
+        ['Difference', url('design-diff')],
+      ]}
+    />
   );
 }
 
@@ -154,6 +183,7 @@ function Item({ item }: { item: EvidenceItem }) {
     case 'screenshot':
       return <ScreenshotEvidence item={item} />;
     case 'visual_diff':
+    case 'design_diff':
       return <VisualDiffEvidence item={item} />;
     case 'ux_test':
       return (

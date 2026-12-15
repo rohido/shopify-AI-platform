@@ -10,7 +10,7 @@ export function captureImageUrl(
   orgId: string,
   testRunId: string,
   captureId: string,
-  variant: 'full' | 'thumb' | 'diff' | 'baseline',
+  variant: 'full' | 'thumb' | 'diff' | 'baseline' | 'design' | 'design-diff',
 ): string {
   return `${API_BASE}/test-runs/${testRunId}/ui-captures/${captureId}/image/${variant}?organizationId=${orgId}`;
 }

@@ -345,6 +345,8 @@ export const uiFactsSchema = z.object({
     })
     .nullable()
     .default(null),
+  /** Screens next to their reference design (P10-03); null when the audit had none to compare. */
+  design: z.object({ compared: count, differing: count }).nullable().default(null),
 });
 export type UiFacts = z.infer<typeof uiFactsSchema>;
 

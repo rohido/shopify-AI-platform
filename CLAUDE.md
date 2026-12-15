@@ -150,6 +150,14 @@ docs/           PLAN.md (status), DECISIONS.md (why), guides, API reference (gen
   only when the file's version changed or a chosen frame lacks a current render; audits never call
   Figma. Never retry a Figma request (the client has retries off): record the failure instead.
   Tests assert tier-1 counts on the mock (`calls()`).
+- Design comparison (D-085): `factsOf` says what on the page stands for what in the frame, the functions in
+  `design/differences.ts` say what differs, with a rule's options as tolerances. The same functions make
+  the findings and the comparison stored with the capture (`designDifferences`), so a new aspect goes into
+  `ASPECTS` in `ui/design-rules.ts` and both have it. To see what it says about a real page, compare the
+  fixture shop with its own mock design (`shopFileLink` of `@qa/figma/testing`), whose deviations are
+  listed in `fixture-shop-design.ts`; a change of that shop's look needs a look at `design-comparison.test.ts`.
+- What runs inside a page goes through `inPage(page, probe, args)` with the helpers of `pageTools`: only the source
+  of both functions gets there, so neither may use an import or anything from around it.
 - Security checks that send anything a visitor's browser wouldn't (bundles, source maps, file
   and login-page probes) run only when `scanLevelAllows(configuration.securityScanLevel, <level>)`.
   The level is settled once, when the audit is created (`decideScanLevel`, D-057); handlers never

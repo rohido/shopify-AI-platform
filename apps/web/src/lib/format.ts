@@ -39,6 +39,10 @@ export function formatDate(iso: string): string {
 /** "2,000" */
 export const formatNumber = (value: number): string => value.toLocaleString('en');
 
+/** "1 finding", "3 findings" */
+export const counted = (value: number, one: string): string =>
+  `${formatNumber(value)} ${one}${value === 1 ? '' : 's'}`;
+
 /** "1m 05s", "12s", "—" when the interval hasn't started. */
 export function formatDuration(startIso: string | null, endIso: string | null): string {
   if (!startIso) {

@@ -1869,3 +1869,35 @@ its deliverables; if the client insists, the container images run there as well.
 - **A screenshot instead of a frame** for stores without a design file: PNG, JPEG or WebP, up to
   `DESIGN_SCREENSHOT_MAX_MB`. It is decoded and stored anew, so what is kept is a plain picture.
 - Part of plans with design comparison (`figma`), uploads included.
+
+### D-085 · Comparing the store with its design (Phase 10) · 2026-12-15
+
+- **Layers, not pixels, decide for a Figma frame.** A store never matches its design pixel for pixel: other
+  products, photos and text lengths, another way of smoothing letters. So the frame's text layers are
+  matched with the page's texts (same words, then nearly the same, then what plays the same part, such as
+  the title of a product page), and what surrounds them is compared: font, size, weight, line height, spacing, letter
+  case, colors, buttons and boxes, pictures, the space between neighbours, order, what is missing and what is
+  new. How far down something is isn't judged; that follows the content above it.
+- **What a design only stands in for is left out:** prices, placeholders, what product cards say, and on
+  product, article and other content pages the names and longer texts.
+- **Differences the eye overlooks don't count.** Each check has tolerances a project can set. Colors are
+  compared as people see them (CIEDE2000), translucent ones as they look on what is behind them, areas
+  more strictly than letters. Fonts go by typeface, whatever a theme or a font service calls it.
+- **One entry for what differs in the same way,** with all its elements, and one issue per page, screen size and
+  aspect. "The menu is 400 instead of 500" is one thing to fix, not five.
+- **A frame that shares fewer than a fifth of its texts with the page isn't compared** (`ui.design.unlike`, info):
+  it shows something else, or the store speaks another language.
+- **An uploaded screenshot has only pixels.** Rows that show the same are found first, like a text diff finds
+  common lines, so that a bar on top doesn't make everything below it differ. Then the share of differing
+  pixels counts, 15% by default. Frames get the same picture, with the rows their layers give, to look at, not as a
+  finding.
+- **Palette and type scale are judged once for the store:** colors and font sizes that no frame of the
+  design files in use has, from three uses on. Frames of a file that are no reference (a style guide) count too.
+- **A page without a reference closes its design issues** with the next audit; an audit that doesn't compare,
+  or couldn't, leaves them alone.
+- **Nothing is asked of Figma during an audit** (D-056), and pictures are compared one after the other, because
+  each comparison holds several full pages in memory.
+- `enableFigmaComparison` is on by default now: without a reference it does nothing. Projects can name regions
+  to leave out (`maskSelectors`); they are masked in every screenshot, so baselines profit as well.
+- Left out: icons and drawn shapes, hover states, and Figma's own auto-layout values. They can't be told from a
+  rendered page with any certainty.

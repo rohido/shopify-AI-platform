@@ -13,6 +13,7 @@ import * as performanceRules from '../performance/rules.js';
 import type { PerformanceAuditInput } from '../performance/types.js';
 import type { CrawlAuditInput, Rule, RuleMeta } from '../types.js';
 import * as uiAiRules from '../ui/ai-rules.js';
+import * as uiDesignRules from '../ui/design-rules.js';
 import * as uiRules from '../ui/rules.js';
 import type { UiAuditInput } from '../ui/types.js';
 import * as uxRules from '../ux/rules.js';
@@ -78,8 +79,11 @@ export const CONTENT_RULES: readonly Rule<StoreAuditInput>[] =
 export const PERFORMANCE_RULES: readonly Rule<PerformanceAuditInput>[] =
   rulesIn<PerformanceAuditInput>(performanceRules);
 
-/** UI Basic: layout and image checks on rendered page × viewport captures (P5-04). */
-export const UI_RULES: readonly Rule<UiAuditInput>[] = rulesIn<UiAuditInput>(uiRules);
+/** Layout and image checks on rendered page × viewport captures (P5-04), and the design (P10-03). */
+export const UI_RULES: readonly Rule<UiAuditInput>[] = [
+  ...rulesIn<UiAuditInput>(uiRules),
+  ...rulesIn<UiAuditInput>(uiDesignRules),
+];
 /** The AI UX review's topics (P12-03): run only in audits that asked for the review (D-071). */
 export const UI_AI_RULES: readonly Rule<UiAuditInput>[] = rulesIn<UiAuditInput>(uiAiRules);
 

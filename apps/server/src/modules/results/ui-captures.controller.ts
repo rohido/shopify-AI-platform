@@ -11,6 +11,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
+  type DesignComparison,
+  designComparisonSchema,
   type EvidenceItem,
   idParamSchema,
   type UiCaptureDetailDto,
@@ -37,7 +39,7 @@ import { AuditLogService } from '../audit-logs/audit-log.service.js';
 import { pageKeyOf } from '../browser-audit/page-key.js';
 import { OrgGuard } from '../organizations/org.guard.js';
 
-const variantSchema = z.enum(['full', 'thumb', 'diff', 'baseline']);
+const variantSchema = z.enum(['full', 'thumb', 'diff', 'baseline', 'design', 'design-diff']);
 type ImageVariant = z.infer<typeof variantSchema>;
 /** Stored JSON read back through its schema; rows written before a field existed read as empty. */
 const regionsOf = (value: unknown): VisualRegion[] => {
@@ -46,6 +48,10 @@ const regionsOf = (value: unknown): VisualRegion[] => {
 };
 const reviewOf = (value: unknown): VisualReview | null => {
   const parsed = visualReviewSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+};
+const designOf = (value: unknown): DesignComparison | null => {
+  const parsed = designComparisonSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
 };
 const countOf = (value: unknown, key: string): number => {
@@ -67,6 +73,7 @@ export class UiCapturesService {
     const [captures, issues, baselines] = await Promise.all([
       this.prisma.uiCapture.findMany({
         where: { testRunId },
+        omit: { layout: true },
         orderBy: [{ pageUrl: 'asc' }, { width: 'desc' }],
       }),
       this.prisma.issue.groupBy({
@@ -103,6 +110,18 @@ export class UiCapturesService {
         ? { width: reference.imageWidth, height: reference.imageHeight }
         : null;
     };
+    const designSummary = (value: unknown, designKey: string | null): UiCaptureDto['design'] => {
+      const design = designOf(value);
+      return design
+        ? {
+            name: design.reference.name,
+            differences: design.differences.length,
+            problem: design.problem,
+            alike: design.alike,
+            hasPicture: designKey !== null,
+          }
+        : null;
+    };
     return captures.map((capture) => ({
       id: capture.id,
       pageUrl: capture.pageUrl,
@@ -133,6 +152,7 @@ export class UiCapturesService {
               review: reviewOf(capture.visualReview),
             }
           : null,
+      design: designSummary(capture.design, capture.designKey),
     }));
   }
 
@@ -148,26 +168,33 @@ export class UiCapturesService {
     if (!capture) {
       throw AppError.notFound('Capture');
     }
-    const issues = await this.prisma.issue.findMany({
-      where: {
-        projectId: run.projectId,
-        module: 'UI',
-        entityKey: `${capture.pageUrl} @${capture.viewport}`,
-        occurrences: { some: { testRunId } },
-      },
-      select: {
-        id: true,
-        ruleId: true,
-        title: true,
-        detail: true,
-        severity: true,
-        findingType: true,
-        occurrences: { where: { testRunId }, select: { evidence: true }, take: 1 },
-      },
-      orderBy: { severity: 'asc' },
-    });
+    const [row, issues] = await Promise.all([
+      this.prisma.uiCapture.findFirst({
+        where: { id: captureId, testRunId },
+        select: { design: true },
+      }),
+      this.prisma.issue.findMany({
+        where: {
+          projectId: run.projectId,
+          module: 'UI',
+          entityKey: `${capture.pageUrl} @${capture.viewport}`,
+          occurrences: { some: { testRunId } },
+        },
+        select: {
+          id: true,
+          ruleId: true,
+          title: true,
+          detail: true,
+          severity: true,
+          findingType: true,
+          occurrences: { where: { testRunId }, select: { evidence: true }, take: 1 },
+        },
+        orderBy: { severity: 'asc' },
+      }),
+    ]);
     return {
       capture,
+      design: designOf(row?.design),
       findings: issues.map((issue) => {
         const evidence = (issue.occurrences[0]?.evidence ?? []) as EvidenceItem[];
         const shot = evidence.find((item) => item.kind === 'screenshot');
@@ -194,7 +221,14 @@ export class UiCapturesService {
     const run = await this.run(organizationId, testRunId);
     const capture = await this.prisma.uiCapture.findFirst({
       where: { id: captureId, testRunId },
-      select: { screenshotKey: true, thumbnailKey: true, diffKey: true, baselineCaptureId: true },
+      select: {
+        screenshotKey: true,
+        thumbnailKey: true,
+        diffKey: true,
+        baselineCaptureId: true,
+        designKey: true,
+        designDiffKey: true,
+      },
     });
     let key: string | null | undefined;
     if (variant === 'baseline') {
@@ -206,9 +240,13 @@ export class UiCapturesService {
         : null;
       key = reference?.screenshotKey;
     } else {
-      key = { full: capture?.screenshotKey, thumb: capture?.thumbnailKey, diff: capture?.diffKey }[
-        variant
-      ];
+      key = {
+        full: capture?.screenshotKey,
+        thumb: capture?.thumbnailKey,
+        diff: capture?.diffKey,
+        design: capture?.designKey,
+        'design-diff': capture?.designDiffKey,
+      }[variant];
     }
     const body = key ? await this.storage.get(key) : null;
     if (!body) {
@@ -296,6 +334,8 @@ export class UiCapturesController {
           capture.failedRequests,
           capture.visual ? Math.round(capture.visual.changedRatio * 10_000) / 100 : null,
           capture.isBaseline,
+          capture.design?.name ?? null,
+          capture.design && !capture.design.problem ? capture.design.differences : null,
           capture.error,
           capture.durationMs,
         ];
@@ -314,6 +354,8 @@ export class UiCapturesController {
         'failed_requests',
         'visual_change_percent',
         'is_baseline',
+        'design',
+        'design_differences',
         'error',
         'duration_ms',
       ],

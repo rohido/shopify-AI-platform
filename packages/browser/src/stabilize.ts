@@ -146,6 +146,13 @@ const DYNAMIC_SELECTORS = [
   '[class*="timer" i]',
 ];
 
+/** What masked regions are painted with in screenshots. */
+export const MASK_COLOR = '#FF00FF';
+
+/** Whether an RGBA pixel is of `MASK_COLOR`, give or take what scaling and compression do to it. */
+export const isMask = (pixels: Buffer, at: number): boolean =>
+  (pixels[at] ?? 0) > 235 && (pixels[at + 1] ?? 0) < 40 && (pixels[at + 2] ?? 0) > 235;
+
 export function dynamicRegions(page: Page, extraSelectors: readonly string[] = []): Locator[] {
   return [...DYNAMIC_SELECTORS, ...extraSelectors].map((selector) => page.locator(selector));
 }

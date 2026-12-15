@@ -33,13 +33,13 @@ Two things make audits better, and are worth doing once per store:
 
 ## The modules
 
-| Module               | What it looks at                                                                                                                                                       |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| SEO                  | Titles, descriptions, headings, canonical addresses, sitemap, redirects, broken links, structured data, and how fast pages load                                        |
-| Security             | HTTPS, security headers, cookies, secrets in page code, third-party scripts and whether new ones appeared                                                              |
-| Content & store data | Products, stock, prices, collections, articles, pictures, menus and internal links. Most of it needs the [store connection](ADMIN-GUIDE.md#connecting-a-shopify-store) |
-| UI                   | Pages on phone, tablet and desktop: overflowing content, broken pictures, tap targets, contrast, and what changed since the accepted screenshots                       |
-| UX                   | Shopping as a customer would: menu, search, choosing a variant, the cart, up to the start of the checkout                                                              |
+| Module               | What it looks at                                                                                                                                                                                                |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SEO                  | Titles, descriptions, headings, canonical addresses, sitemap, redirects, broken links, structured data, and how fast pages load                                                                                 |
+| Security             | HTTPS, security headers, cookies, secrets in page code, third-party scripts and whether new ones appeared                                                                                                       |
+| Content & store data | Products, stock, prices, collections, articles, pictures, menus and internal links. Most of it needs the [store connection](ADMIN-GUIDE.md#connecting-a-shopify-store)                                          |
+| UI                   | Pages on phone, tablet and desktop: overflowing content, broken pictures, tap targets, contrast, what changed since the accepted screenshots, and what differs from the [design](#the-store-next-to-its-design) |
+| UX                   | Shopping as a customer would: menu, search, choosing a variant, the cart, up to the start of the checkout                                                                                                       |
 
 ### Scores
 
@@ -83,6 +83,30 @@ audits report what doesn't belong.
 - In the **UX** module, each journey shows its steps with the last screen, and a recording when it
   failed. “Couldn't be judged” means the store didn't answer, for example because its bot protection
   stepped in; it counts neither way.
+
+## The store next to its design
+
+UI audits can say where the store differs from what was designed. Choose the designs on the project's
+**Design** tab, one per kind of page and screen size:
+
+1. Have an admin [connect Figma](ADMIN-GUIDE.md#connecting-figma) and add the design file by its link. The platform
+   suggests which frame shows which page; take the suggestions or choose yourself. Without a design file, upload
+   screenshots instead.
+2. If the design shows a certain product or article, name that page under **Compared page**.
+3. Run an audit with the UI module. Screenshots that differ are marked **Design** with the number of differences.
+
+Open a screenshot to see them: fonts, colors, buttons, placement, pictures, what is missing and what is
+extra, each with the design's value and the page's. **Side by side**, **Overlay** and **Difference** show the design
+next to the page or over it. Choose a difference to see where it is.
+
+- Prices, sample products and longer texts aren't compared: there the design only stands in for the store's
+  content. Nor does it matter how far down something is.
+- How exact the store has to be is set per check under **Rules**, for example how many pixels a font size may
+  be off. Checks you don't care about can be switched off there.
+- An uploaded screenshot is compared by its pixels as a whole, which says less than a Figma frame does.
+- Parts whose look changes by itself, like a review widget, can be left out: **Settings → Regions left out
+  of screenshot comparisons**.
+- “Page has little in common with its reference design” usually means that the wrong frame was chosen.
 
 ## Over time
 

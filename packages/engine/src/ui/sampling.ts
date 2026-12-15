@@ -10,8 +10,8 @@ export interface CrawledPage {
 export interface SampledPage {
   url: string;
   pageType: PageType;
-  /** Why it was picked: a crawled template page, or a fixed template every store has. */
-  source: 'CRAWL' | 'TEMPLATE';
+  /** Why it was picked: crawled, a fixed template every store has, or shown by a design (P10-03). */
+  source: 'CRAWL' | 'TEMPLATE' | 'DESIGN';
 }
 
 export interface SamplingOptions {

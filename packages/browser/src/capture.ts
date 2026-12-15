@@ -1,11 +1,14 @@
+import type { PageAppearance } from '@qa/core';
 import type { StoreHeaders } from '@qa/crawler';
 import type { Browser } from 'playwright-core';
+import { collectAppearance, usableSelectors } from './appearance.js';
 import type { AssetCache } from './asset-cache.js';
 import { closedError, gotoUnblocked, StoreBlockedError } from './blocked.js';
 import type { HostGate, WaitOptions } from './host-gate.js';
+import { inPage } from './page-tools.js';
 import { collectLayout, fileDimensions, type LayoutFacts } from './probe.js';
 import { emptyLog, openSession, type SessionLog, type ViewportSpec } from './session.js';
-import { dismissOverlays, dynamicRegions, stabilize } from './stabilize.js';
+import { dismissOverlays, dynamicRegions, MASK_COLOR, stabilize } from './stabilize.js';
 
 export interface CaptureOptions {
   url: string;
@@ -17,8 +20,10 @@ export interface CaptureOptions {
   cookies?: { name: string; value: string; url: string }[];
   /** Extra cookie-banner/popup selectors to click away (project setting). */
   dismissSelectors?: readonly string[];
-  /** Extra dynamic regions to mask in screenshots (project setting). */
+  /** Extra dynamic regions to mask in screenshots (project setting); invalid ones are skipped. */
   maskSelectors?: readonly string[];
+  /** Also read how texts, boxes and pictures look, for a comparison with a design (P10-03). */
+  appearance?: boolean;
   /** Screenshots stop at this height (CSS px): storage stays bounded and 2× captures stay under WebP's 16,383 px limit. */
   maxHeight?: number;
   timeoutMs?: number;
@@ -40,6 +45,8 @@ export interface CaptureResult {
   status: number | null;
   viewport: ViewportSpec;
   layout: LayoutFacts | null;
+  /** When asked for; what lies in a masked region is left out. */
+  appearance: PageAppearance | null;
   /** Full-page PNG (masked dynamic regions), cut at `maxHeight`. */
   screenshot: Buffer | null;
   fullHeight: number | null;
@@ -93,6 +100,7 @@ function notCaptured(
     finalUrl: null,
     status: error instanceof StoreBlockedError && error.reason.includes('429') ? 429 : null,
     layout: null,
+    appearance: null,
     screenshot: null,
     fullHeight: null,
     error:
@@ -131,7 +139,7 @@ async function captureOnce(browser: Browser, options: CaptureOptions): Promise<C
     await dismissOverlays(page, options.dismissSelectors);
     await stabilize(page);
     await dismissOverlays(page, options.dismissSelectors);
-    const measured = await page.evaluate(collectLayout);
+    const measured = await inPage(page, collectLayout, null);
     const files = await page.evaluate(
       fileDimensions,
       measured.images.flatMap((image) => (image.broken || image.src === '' ? [] : [image.src])),
@@ -144,6 +152,10 @@ async function captureOnce(browser: Browser, options: CaptureOptions): Promise<C
         return file ? { ...image, naturalWidth: file[0], naturalHeight: file[1] } : image;
       }),
     };
+    const masks = await page.evaluate(usableSelectors, [...(options.maskSelectors ?? [])]);
+    const appearance = options.appearance
+      ? await inPage(page, collectAppearance, { ignore: masks })
+      : null;
     const fullHeight = layout.scrollHeight;
     const screenshot = await page.screenshot({
       type: 'png',
@@ -156,14 +168,15 @@ async function captureOnce(browser: Browser, options: CaptureOptions): Promise<C
       },
       animations: 'disabled',
       caret: 'hide',
-      mask: dynamicRegions(page, options.maskSelectors),
-      maskColor: '#FF00FF',
+      mask: dynamicRegions(page, masks),
+      maskColor: MASK_COLOR,
     });
     return {
       ...base,
       finalUrl: page.url(),
       status: response?.status() ?? null,
       layout,
+      appearance,
       screenshot,
       fullHeight,
       error: null,

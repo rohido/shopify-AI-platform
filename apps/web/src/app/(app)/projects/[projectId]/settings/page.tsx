@@ -10,6 +10,7 @@ import {
 } from '@qa/core';
 import { Trash2Icon } from 'lucide-react';
 import { useParams, useRouter } from 'next/navigation';
+import { useId } from 'react';
 import { Controller, useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
@@ -43,7 +44,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field';
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { Label } from '@/components/ui/label';
 import {
   Select,
@@ -53,6 +54,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Spinner } from '@/components/ui/spinner';
+import { Textarea } from '@/components/ui/textarea';
 import { useDeleteProject, useProject, useUpdateProject } from '@/lib/api/projects';
 import { applyServerErrors, errorMessage } from '@/lib/forms';
 import { useActiveOrg } from '@/lib/org-context';
@@ -63,6 +65,33 @@ const SCAN_LEVEL_ITEMS = OFFERED_SCAN_LEVELS.map((value) => ({
   label: SCAN_LEVEL_INFO[value].label,
 }));
 
+/** What CSS understands; only a browser can tell. */
+function isSelector(value: string): boolean {
+  try {
+    document.createDocumentFragment().querySelector(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** One selector per line. */
+const maskListSchema = z
+  .string()
+  .transform((text) =>
+    text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean),
+  )
+  .superRefine((selectors, ctx) => {
+    const wrong = selectors.find((selector) => !isSelector(selector));
+    if (wrong) {
+      ctx.addIssue({ code: 'custom', message: `“${wrong}” isn’t a CSS selector` });
+    }
+  })
+  .pipe(auditConfigurationSchema.shape.maskSelectors.unwrap());
+
 const settingsSchema = z.object({
   name: createProjectSchema.shape.name,
   websiteUrl: websiteUrlSchema,
@@ -70,6 +99,8 @@ const settingsSchema = z.object({
   maxPages: auditConfigurationSchema.shape.maxPages,
   maxDepth: auditConfigurationSchema.shape.maxDepth,
   includeExternalLinks: z.boolean(),
+  enableFigmaComparison: z.boolean(),
+  maskSelectors: maskListSchema,
   enableAiAnalysis: z.boolean(),
   enableAiUxReview: z.boolean(),
   securityScanLevel: z.enum(OFFERED_SCAN_LEVELS),
@@ -82,51 +113,39 @@ const ENVIRONMENT_ITEMS = PROJECT_ENVIRONMENTS.map((value) => ({
   label: value.charAt(0) + value.slice(1).toLowerCase(),
 }));
 
+/** A project's settings as the form shows them. */
+function formValues(project: ProjectDto): SettingsInput {
+  const { configuration } = project;
+  return {
+    name: project.name,
+    websiteUrl: project.websiteUrl,
+    environment: project.environment,
+    maxPages: configuration.maxPages,
+    maxDepth: configuration.maxDepth,
+    includeExternalLinks: configuration.includeExternalLinks,
+    enableFigmaComparison: configuration.enableFigmaComparison,
+    maskSelectors: configuration.maskSelectors.join('\n'),
+    enableAiAnalysis: configuration.enableAiAnalysis,
+    enableAiUxReview: configuration.enableAiUxReview,
+    securityScanLevel: defaultScanLevel(project),
+  };
+}
+
 function SettingsForm({ project, editable }: { project: ProjectDto; editable: boolean }) {
   const update = useUpdateProject(project.id);
+  const masksId = useId();
   const form = useForm<SettingsInput, unknown, SettingsOutput>({
     resolver: zodResolver(settingsSchema),
-    defaultValues: {
-      name: project.name,
-      websiteUrl: project.websiteUrl,
-      environment: project.environment,
-      maxPages: project.configuration.maxPages,
-      maxDepth: project.configuration.maxDepth,
-      includeExternalLinks: project.configuration.includeExternalLinks,
-      enableAiAnalysis: project.configuration.enableAiAnalysis,
-      enableAiUxReview: project.configuration.enableAiUxReview,
-      securityScanLevel: defaultScanLevel(project),
-    },
+    defaultValues: formValues(project),
   });
   const { errors, isSubmitting, isDirty } = form.formState;
   const aiOn = useWatch({ control: form.control, name: 'enableAiAnalysis' });
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
-      const saved = await update.mutateAsync({
-        name: values.name,
-        websiteUrl: values.websiteUrl,
-        environment: values.environment,
-        configuration: {
-          maxPages: values.maxPages,
-          maxDepth: values.maxDepth,
-          includeExternalLinks: values.includeExternalLinks,
-          enableAiAnalysis: values.enableAiAnalysis,
-          enableAiUxReview: values.enableAiUxReview,
-          securityScanLevel: values.securityScanLevel,
-        },
-      });
-      form.reset({
-        name: saved.name,
-        websiteUrl: saved.websiteUrl,
-        environment: saved.environment,
-        maxPages: saved.configuration.maxPages,
-        maxDepth: saved.configuration.maxDepth,
-        includeExternalLinks: saved.configuration.includeExternalLinks,
-        enableAiAnalysis: saved.configuration.enableAiAnalysis,
-        enableAiUxReview: saved.configuration.enableAiUxReview,
-        securityScanLevel: defaultScanLevel(saved),
-      });
+      const { name, websiteUrl, environment, ...configuration } = values;
+      const saved = await update.mutateAsync({ name, websiteUrl, environment, configuration });
+      form.reset(formValues(saved));
       toast.success('Settings saved');
     } catch (error) {
       const message = applyServerErrors(error, form.setError, [
@@ -262,6 +281,43 @@ function SettingsForm({ project, editable }: { project: ProjectDto; editable: bo
                   </Field>
                 )}
               />
+              <Controller
+                control={form.control}
+                name="enableFigmaComparison"
+                render={({ field }) => (
+                  <Field orientation="horizontal">
+                    <Checkbox
+                      id="enableFigmaComparison"
+                      checked={field.value}
+                      onCheckedChange={field.onChange}
+                      disabled={!editable}
+                    />
+                    <Label htmlFor="enableFigmaComparison" className="font-normal">
+                      Compare pages with the designs chosen on the Design tab (part of UI audits)
+                    </Label>
+                  </Field>
+                )}
+              />
+              <Field data-invalid={errors.maskSelectors ? true : undefined}>
+                <FieldLabel htmlFor={masksId}>
+                  Regions left out of screenshot comparisons
+                </FieldLabel>
+                <Textarea
+                  id={masksId}
+                  rows={3}
+                  className="font-mono text-sm"
+                  placeholder={'.review-widget\n#promo-bar'}
+                  aria-invalid={errors.maskSelectors ? true : undefined}
+                  {...form.register('maskSelectors')}
+                />
+                <FieldDescription>
+                  One CSS selector per line, for parts whose look changes by itself. Carousels,
+                  videos, countdowns and embeds are left out anyway.
+                </FieldDescription>
+                {errors.maskSelectors ? (
+                  <FieldError>{errors.maskSelectors.message}</FieldError>
+                ) : null}
+              </Field>
               <Controller
                 control={form.control}
                 name="enableAiAnalysis"

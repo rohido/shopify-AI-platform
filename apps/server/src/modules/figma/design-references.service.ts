@@ -1,7 +1,6 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { thumbnail, toWebp } from '@qa/browser';
 import {
-  DESIGNED_PAGE_TYPES,
   type DesignedPageType,
   type DesignReferenceDto,
   type DesignSuggestionDto,
@@ -21,6 +20,7 @@ import { AuditLogService } from '../audit-logs/audit-log.service.js';
 import { PlansService } from '../plans/plans.service.js';
 import { parseStoredConfiguration } from '../projects/project.mapper.js';
 import { DesignFilesService, type FrameImageVariant } from './design-files.service.js';
+import { isDesignedPageType } from './designed-page-type.js';
 
 /** Narrower than this, nobody can tell a page from its screenshot. */
 const MIN_SCREENSHOT_WIDTH = 300;
@@ -51,12 +51,9 @@ interface DesignedProject {
   viewports: NamedViewport[];
 }
 
-const isDesigned = (type: string): type is DesignedPageType =>
-  (DESIGNED_PAGE_TYPES as readonly string[]).includes(type);
-
 function toDto(row: ReferenceRow): DesignReferenceDto | null {
   const { frame, pageType } = row;
-  if (!isDesigned(pageType)) {
+  if (!isDesignedPageType(pageType)) {
     return null;
   }
   return {

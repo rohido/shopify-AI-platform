@@ -163,7 +163,10 @@ const auditConfigurationFields = z.object({
   maxDepth: z.number().int().min(0).max(10),
   viewports: z.array(viewportSchema).min(1).max(6),
   includeExternalLinks: z.boolean(),
+  /** Compare pages with the project's reference designs (P10-03), where it has any. */
   enableFigmaComparison: z.boolean(),
+  /** Regions whose look changes by itself, as CSS selectors: left out of screenshot comparisons. */
+  maskSelectors: z.array(z.string().trim().min(1).max(200)).max(20),
   enableShopifyDataAudit: z.boolean(),
   enableInventoryAudit: z.boolean(),
   enableContentRelationshipAudit: z.boolean(),
@@ -186,7 +189,8 @@ export const DEFAULT_AUDIT_CONFIGURATION: AuditConfiguration = {
   maxDepth: 5,
   viewports: [...DEFAULT_VIEWPORTS],
   includeExternalLinks: true,
-  enableFigmaComparison: false,
+  enableFigmaComparison: true,
+  maskSelectors: [],
   enableShopifyDataAudit: true,
   enableInventoryAudit: true,
   enableContentRelationshipAudit: true,
@@ -202,6 +206,7 @@ export const DEFAULT_AUDIT_CONFIGURATION: AuditConfiguration = {
 const { shape: fields } = auditConfigurationFields;
 /** A run's stored configuration; settings added since an older run was stored read as their default. */
 export const auditConfigurationSchema = auditConfigurationFields.extend({
+  maskSelectors: fields.maskSelectors.default(DEFAULT_AUDIT_CONFIGURATION.maskSelectors),
   enableAiAnalysis: fields.enableAiAnalysis.default(DEFAULT_AUDIT_CONFIGURATION.enableAiAnalysis),
   enableAiUxReview: fields.enableAiUxReview.default(DEFAULT_AUDIT_CONFIGURATION.enableAiUxReview),
   securityScanLevel: fields.securityScanLevel.default(

@@ -5,7 +5,7 @@
 export const ARTIFACT_KINDS = [
   /** Page copies of a crawl (gzipped HTML). */
   'html',
-  /** Screenshots of UI audits, with thumbnails and visual diffs. */
+  /** Screenshots of UI audits, with thumbnails, visual diffs and designs laid over them. */
   'captures',
   /** Screenshots and recordings of UX journeys. */
   'journeys',
@@ -32,10 +32,11 @@ export const auditPrefix = (kind: AuditArtifactKind, audit: AuditRef): string =>
 
 export const pageCopyKey = (audit: AuditRef, pageId: string): string =>
   `${auditPrefix('html', audit)}${pageId}.html.gz`;
+export const CAPTURE_FILES = ['full', 'thumb', 'diff', 'design', 'design-diff'] as const;
 export const captureKey = (
   audit: AuditRef,
   captureId: string,
-  variant: 'full' | 'thumb' | 'diff',
+  variant: (typeof CAPTURE_FILES)[number],
 ): string => `${auditPrefix('captures', audit)}${captureId}-${variant}.webp`;
 export const journeyScreenshotKey = (audit: AuditRef, resultId: string): string =>
   `${auditPrefix('journeys', audit)}${resultId}.webp`;

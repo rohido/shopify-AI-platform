@@ -10,6 +10,7 @@ import {
 import {
   type AuditConfiguration,
   layoutFactsSchema,
+  namedViewports,
   QUEUES,
   type VisualRegion,
   type VisualReview,
@@ -34,6 +35,7 @@ import { VisualReviewService } from '../ai/visual-review.service.js';
 import { type ModuleJobOutcome, ModuleJobRunner } from '../orchestrator/module-job.runner.js';
 import { RuleAuditService } from '../rule-engine/rule-audit.service.js';
 import { BrowserPool } from './browser-pool.service.js';
+import { DesignComparisonService, type DesignSession } from './design-comparison.service.js';
 import { pageKeyOf } from './page-key.js';
 import { StorefrontSessionService } from './storefront-session.service.js';
 
@@ -51,8 +53,9 @@ interface UiAuditContext {
 const DIFF_FLOOR = 0.0005;
 
 /**
- * UI Basic (PRD §3, P5-02–P5-04): renders the sampled templates at every configured viewport in
- * Chromium, stores WebP screenshots, and judges the measured layout with the UI rule pack.
+ * UI audits (PRD §3): render the sampled templates at every configured viewport in Chromium, store
+ * WebP screenshots, compare them with their baseline and reference design, and judge what was
+ * measured with the UI rule pack.
  */
 @Injectable()
 export class UiAuditHandler implements QueueHandler {
@@ -67,6 +70,7 @@ export class UiAuditHandler implements QueueHandler {
     private readonly storefront: StorefrontSessionService,
     private readonly visualReview: VisualReviewService,
     private readonly uxReview: UxReviewService,
+    private readonly designs: DesignComparisonService,
     @Inject(ARTIFACT_STORAGE) private readonly storage: ArtifactStorage,
   ) {}
 
@@ -77,19 +81,15 @@ export class UiAuditHandler implements QueueHandler {
   private async evaluate(testRunId: string, jobType: string): Promise<ModuleJobOutcome> {
     const started = performance.now();
     const session = await this.storefront.open(testRunId, jobType);
+    const { configuration } = session;
     const captures: UiCapture[] = [];
+    let designs: DesignSession | null = null;
     try {
       const browser = await this.browsers.get();
       const cookies = await session.storefrontCookies();
-      const tasks = session.sample.flatMap((page) =>
-        session.configuration.viewports.map((viewport, index) => ({
-          page,
-          viewport: {
-            name: viewport.name ?? `viewport-${index + 1}`,
-            width: viewport.width,
-            height: viewport.height,
-          },
-        })),
+      designs = await this.designs.open(session, session.sample);
+      const tasks = (designs?.sample ?? session.sample).flatMap((page) =>
+        namedViewports(configuration).map((viewport) => ({ page, viewport })),
       );
       // The viewports of one page render the same document: fetch it once (2 min copy).
       const documentCache = new AssetCache(64 * 1024 * 1024, 120_000);
@@ -112,11 +112,21 @@ export class UiAuditHandler implements QueueHandler {
             assetCache: this.browsers.assetCache,
             documentCache,
             wait: session.wait,
+            maskSelectors: configuration.maskSelectors,
+            appearance: designs?.readsAppearance ?? false,
             ...(session.storeHeaders ? { storeHeaders: session.storeHeaders } : {}),
           });
-          captures.push(
-            await this.persist(testRunId, session.projectId, task.page.pageType, result),
+          const capture = await this.persist(
+            testRunId,
+            session.projectId,
+            task.page.pageType,
+            result,
           );
+          captures.push({
+            ...capture,
+            appearance: result.appearance,
+            design: (await designs?.compare(capture, result)) ?? null,
+          });
         }
       };
       await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tasks.length) }, worker));
@@ -130,13 +140,18 @@ export class UiAuditHandler implements QueueHandler {
       testRunId,
       organizationId: session.organizationId,
       projectId: session.projectId,
-      configuration: session.configuration,
+      configuration,
     };
     const [read, uxReviews] = await Promise.all([
       this.withReadings(captures, context),
       this.uxReviews(captures, context),
     ]);
-    const input: UiAuditInput = { captures: read, now: new Date().toISOString(), uxReviews };
+    const input: UiAuditInput = {
+      captures: read,
+      now: new Date().toISOString(),
+      uxReviews,
+      design: designs ? { tokens: designs.tokens } : null,
+    };
     return this.audit.execute({
       context,
       module: 'UI',

@@ -289,6 +289,7 @@ describe('UI rules', () => {
       failedCaptures: 1,
       durationMs: 1234,
       aiUxReview: null,
+      design: null,
     });
   });
 });

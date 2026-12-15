@@ -48,7 +48,7 @@ export class OperationsService {
     const [counts, [oldest], workers] = await Promise.all([
       queue.getJobCounts('waiting', 'prioritized', 'active', 'delayed', 'failed', 'completed'),
       queue.getWaiting(0, 0),
-      queue.getWorkersCount(),
+      this.queues.workersOn(name),
     ]);
     const count = (type: string) => counts[type] ?? 0;
     return {

@@ -1,7 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { TERMINAL_RUN_STATUSES } from '@qa/core';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
-import { type AuditRef, auditPrefix, captureKey } from '../../common/storage/artifact-keys.js';
+import {
+  type AuditRef,
+  auditPrefix,
+  CAPTURE_FILES,
+  captureKey,
+} from '../../common/storage/artifact-keys.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
 
 /** Audits handled per query; the night's job goes on until none is left. */
@@ -102,16 +107,18 @@ export class EvidenceRetentionService {
       await this.storage.delete(
         captures
           .filter(({ id }) => !kept.has(id))
-          .flatMap(({ id }) => [
-            captureKey(audit, id, 'full'),
-            captureKey(audit, id, 'thumb'),
-            captureKey(audit, id, 'diff'),
-          ]),
+          .flatMap(({ id }) => CAPTURE_FILES.map((file) => captureKey(audit, id, file))),
       );
     }
     await this.prisma.uiCapture.updateMany({
       where: { testRunId, id: { notIn: [...kept] } },
-      data: { screenshotKey: null, thumbnailKey: null, diffKey: null },
+      data: {
+        screenshotKey: null,
+        thumbnailKey: null,
+        diffKey: null,
+        designKey: null,
+        designDiffKey: null,
+      },
     });
   }
 

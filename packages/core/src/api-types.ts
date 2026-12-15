@@ -5,6 +5,7 @@ import type {
   VisualRegion,
   VisualReview,
 } from './ai.js';
+import type { DesignComparison } from './design-comparison.js';
 import type {
   DesignReferenceDto,
   DesignSuggestionDto,
@@ -694,11 +695,25 @@ export interface UiCaptureDto {
     /** The AI's reading of the change (P12-03), when an audit with AI asked for one. */
     review: VisualReview | null;
   } | null;
+  /** Its reference design (P10-03); null when the audit had none for this page and screen. */
+  design: {
+    name: string;
+    /** In how many ways the page differs from it, as the project's rules judge. */
+    differences: number;
+    /** Why they couldn't be compared, if they couldn't. */
+    problem: string | null;
+    /** False when the design seems to show something else. */
+    alike: boolean;
+    /** The design laid over the page can be shown. */
+    hasPicture: boolean;
+  } | null;
 }
 
 /** One capture with its UI findings and the boxes to draw over the screenshot. */
 export interface UiCaptureDetailDto {
   capture: UiCaptureDto;
+  /** The page next to its reference design, difference by difference (P10-03). */
+  design: DesignComparison | null;
   findings: {
     issueId: string;
     ruleId: string;

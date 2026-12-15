@@ -3052,7 +3052,9 @@
                 "full",
                 "thumb",
                 "diff",
-                "baseline"
+                "baseline",
+                "design",
+                "design-diff"
               ]
             }
           },
@@ -7800,6 +7802,12 @@
           "enableFigmaComparison": {
             "type": "boolean"
           },
+          "maskSelectors": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "enableShopifyDataAudit": {
             "type": "boolean"
           },
@@ -7867,6 +7875,7 @@
           "viewports",
           "includeExternalLinks",
           "enableFigmaComparison",
+          "maskSelectors",
           "enableShopifyDataAudit",
           "enableInventoryAudit",
           "enableContentRelationshipAudit",
@@ -8519,6 +8528,15 @@
               "enableFigmaComparison": {
                 "type": "boolean"
               },
+              "maskSelectors": {
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
+              },
               "enableShopifyDataAudit": {
                 "type": "boolean"
               },
@@ -8706,6 +8724,15 @@
               },
               "enableFigmaComparison": {
                 "type": "boolean"
+              },
+              "maskSelectors": {
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
               },
               "enableShopifyDataAudit": {
                 "type": "boolean"
@@ -8965,6 +8992,242 @@
         },
         "required": [
           "externalId"
+        ]
+      },
+      "DesignComparison": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "FRAME",
+                  "SCREENSHOT"
+                ]
+              },
+              "name": {
+                "type": "string"
+              },
+              "pageType": {
+                "type": "string",
+                "enum": [
+                  "ARTICLE",
+                  "BLOG",
+                  "CART",
+                  "COLLECTION",
+                  "COLLECTION_LIST",
+                  "HOME",
+                  "PAGE",
+                  "POLICY",
+                  "PRODUCT",
+                  "SEARCH"
+                ]
+              },
+              "width": {
+                "type": "number"
+              },
+              "height": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "kind",
+              "name",
+              "pageType",
+              "width",
+              "height"
+            ]
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "texts": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "found": {
+                "type": "number"
+              },
+              "of": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "found",
+              "of"
+            ]
+          },
+          "alike": {
+            "type": "boolean"
+          },
+          "differences": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "aspect": {
+                  "type": "string",
+                  "enum": [
+                    "ADDITIONAL",
+                    "BOXES",
+                    "COLORS",
+                    "MISSING",
+                    "PICTURES",
+                    "PLACEMENT",
+                    "SCREENSHOT",
+                    "TYPOGRAPHY"
+                  ]
+                },
+                "elements": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "label": {
+                        "type": "string"
+                      },
+                      "selector": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "box": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "width": {
+                            "type": "number"
+                          },
+                          "height": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y",
+                          "width",
+                          "height"
+                        ]
+                      },
+                      "designBox": {
+                        "type": [
+                          "object",
+                          "null"
+                        ],
+                        "properties": {
+                          "x": {
+                            "type": "number"
+                          },
+                          "y": {
+                            "type": "number"
+                          },
+                          "width": {
+                            "type": "number"
+                          },
+                          "height": {
+                            "type": "number"
+                          }
+                        },
+                        "required": [
+                          "x",
+                          "y",
+                          "width",
+                          "height"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "label",
+                      "selector",
+                      "box",
+                      "designBox"
+                    ]
+                  }
+                },
+                "total": {
+                  "type": "number"
+                },
+                "changes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "property": {
+                        "type": "string"
+                      },
+                      "design": {
+                        "type": "string"
+                      },
+                      "page": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "property",
+                      "design",
+                      "page"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "aspect",
+                "elements",
+                "total",
+                "changes"
+              ]
+            }
+          },
+          "picture": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "changedRatio": {
+                "type": "number"
+              },
+              "comparedRatio": {
+                "type": "number"
+              },
+              "width": {
+                "type": "number"
+              },
+              "height": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "changedRatio",
+              "comparedRatio",
+              "width",
+              "height"
+            ]
+          }
+        },
+        "required": [
+          "reference",
+          "problem",
+          "texts",
+          "alike",
+          "differences",
+          "picture"
         ]
       },
       "DesignReferenceDto": {
@@ -9397,6 +9660,36 @@
               "captureId",
               "baselineTestRunId",
               "baselineCaptureId",
+              "changedRatio"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "const": "design_diff",
+                "description": "The page next to its reference design, whose rows lie where the page shows them."
+              },
+              "label": {
+                "type": "string",
+                "description": "The design and the screen: “Home – Desktop · desktop 1440×900”."
+              },
+              "testRunId": {
+                "type": "string"
+              },
+              "captureId": {
+                "type": "string"
+              },
+              "changedRatio": {
+                "type": "number",
+                "description": "Share of the compared pixels that differ, 0–1."
+              }
+            },
+            "required": [
+              "kind",
+              "label",
+              "testRunId",
+              "captureId",
               "changedRatio"
             ]
           },
@@ -11008,6 +11301,24 @@
                   "withRemarks",
                   "unreviewed"
                 ]
+              },
+              "design": {
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "properties": {
+                  "compared": {
+                    "type": "number"
+                  },
+                  "differing": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "compared",
+                  "differing"
+                ]
               }
             },
             "required": [
@@ -11017,7 +11328,8 @@
               "captures",
               "failedCaptures",
               "durationMs",
-              "aiUxReview"
+              "aiUxReview",
+              "design"
             ]
           },
           {
@@ -16441,6 +16753,17 @@
           "capture": {
             "$ref": "#/components/schemas/UiCaptureDto"
           },
+          "design": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DesignComparison"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The page next to its reference design, difference by difference."
+          },
           "findings": {
             "type": "array",
             "items": {
@@ -16517,6 +16840,7 @@
         },
         "required": [
           "capture",
+          "design",
           "findings"
         ],
         "description": "One capture with its UI findings and the boxes to draw over the screenshot."
@@ -16659,6 +16983,44 @@
               "review"
             ],
             "description": "Comparison with the baseline (null for the first capture of a page × viewport)."
+          },
+          "design": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "differences": {
+                "type": "number",
+                "description": "In how many ways the page differs from it, as the project's rules judge."
+              },
+              "problem": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Why they couldn't be compared, if they couldn't."
+              },
+              "alike": {
+                "type": "boolean",
+                "description": "False when the design seems to show something else."
+              },
+              "hasPicture": {
+                "type": "boolean",
+                "description": "The design laid over the page can be shown."
+              }
+            },
+            "required": [
+              "name",
+              "differences",
+              "problem",
+              "alike",
+              "hasPicture"
+            ],
+            "description": "Its reference design; null when the audit had none for this page and screen."
           }
         },
         "required": [
@@ -16679,7 +17041,8 @@
           "consoleErrors",
           "failedRequests",
           "isBaseline",
-          "visual"
+          "visual",
+          "design"
         ]
       },
       "UpdateAccountInput": {
@@ -16863,6 +17226,15 @@
               },
               "enableFigmaComparison": {
                 "type": "boolean"
+              },
+              "maskSelectors": {
+                "maxItems": 20,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                }
               },
               "enableShopifyDataAudit": {
                 "type": "boolean"

@@ -5,6 +5,7 @@ export * from './billing.js';
 export * from './collection-expectations.js';
 export * from './constants.js';
 export * from './design.js';
+export * from './design-comparison.js';
 export * from './design-references.js';
 export * from './enums.js';
 export * from './errors.js';

@@ -48,6 +48,16 @@ export type EvidenceItem =
       changedRatio: number;
     }
   | {
+      /** The page next to its reference design, whose rows lie where the page shows them (P10-03). */
+      kind: 'design_diff';
+      /** The design and the screen: “Home – Desktop · desktop 1440×900”. */
+      label: string;
+      testRunId: string;
+      captureId: string;
+      /** Share of the compared pixels that differ, 0–1. */
+      changedRatio: number;
+    }
+  | {
       /** A UX test with the PRD §4.7 result model: expected vs actual business outcome. */
       kind: 'ux_test';
       label: string;

@@ -126,4 +126,10 @@
   html {
     @apply font-sans;
   }
+  /* However long a dialog gets, its end and its buttons stay within reach. */
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"] {
+    max-height: calc(100dvh - 2rem);
+    overflow-y: auto;
+  }
 }

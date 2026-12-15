@@ -36,6 +36,13 @@ export class QueueService implements OnApplicationShutdown {
     return queue;
   }
 
+  /** Workers on a queue of this platform: Valkey lists the clients of all its databases together. */
+  async workersOn(name: QueueName): Promise<number> {
+    const database = new URL(this.config.redisUrl).pathname.slice(1) || '0';
+    const workers = await this.get(name).getWorkers();
+    return workers.filter(({ db }) => db === database).length;
+  }
+
   flows(): FlowProducer {
     this.flowProducer ??= new FlowProducer({ connection: bullConnection(this.config) });
     return this.flowProducer;

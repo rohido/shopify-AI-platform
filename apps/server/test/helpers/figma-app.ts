@@ -24,15 +24,20 @@ export interface FigmaApp {
   close(): Promise<void>;
 }
 
-/** The API and a worker, with the mock Figma in place of the real one. */
-export async function createFigmaApp(): Promise<FigmaApp> {
+/**
+ * The API and a worker, with the mock Figma in place of the real one; `hosts` are the stores the
+ * worker should reach, like a fixture shop.
+ */
+export async function createFigmaApp(
+  hosts: Record<string, { host: string; port: number }> = {},
+): Promise<FigmaApp> {
   const figma = await startMockFigma({ token: FIGMA_TOKEN, publicHost: FIGMA_HOST });
   const config = testConfig();
   const overrides = [
     [APP_CONFIG, { ...config, figma: { ...config.figma, apiUrl: figma.origin } }],
     [
       CRAWLER_NETWORK_OPTIONS,
-      { connectOverrides: { [FIGMA_HOST]: { host: figma.address, port: figma.port } } },
+      { connectOverrides: { ...hosts, [FIGMA_HOST]: { host: figma.address, port: figma.port } } },
     ],
   ] as const;
   const t = await createTestApp(overrides);

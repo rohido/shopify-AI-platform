@@ -1,6 +1,18 @@
 import type { UiFacts } from '@qa/core';
 import type { UiAuditInput } from './types.js';
 
+/** A reference that says something about the page: a frame that shows it, or a picture. */
+function designFacts({ captures, design }: UiAuditInput): UiFacts['design'] {
+  const comparisons = captures.flatMap((capture) => capture.design?.comparison ?? []);
+  const compared = comparisons.filter(({ alike, texts, picture }) => alike && (texts || picture));
+  return design && compared.length > 0
+    ? {
+        compared: compared.length,
+        differing: compared.filter(({ differences }) => differences.length > 0).length,
+      }
+    : null;
+}
+
 export function uiFacts(input: UiAuditInput, durationMs: number): UiFacts {
   return {
     kind: 'UI',
@@ -23,5 +35,6 @@ export function uiFacts(input: UiAuditInput, durationMs: number): UiFacts {
           unreviewed: input.uxReviews.unreviewed,
         }
       : null,
+    design: designFacts(input),
   };
 }
