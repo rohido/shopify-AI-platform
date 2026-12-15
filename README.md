@@ -211,6 +211,20 @@ S3_REGION=…              # default: AWS_REGION
 # S3_ENDPOINT=…          # storage that speaks S3 outside AWS
 ```
 
+## How long things are kept
+
+A nightly job on the `maintenance` queue (so one worker must consume it) erases what was deleted and
+ages evidence:
+
+| Setting                    | Default | What it covers                                                                                                 |
+| -------------------------- | ------- | -------------------------------------------------------------------------------------------------------------- |
+| `ERASURE_GRACE_DAYS`       | 14      | Deleted projects and workspaces, and the data of a store whose app is gone, until they are erased (30 at most) |
+| `EVIDENCE_RETENTION_DAYS`  | 180     | Screenshots, recordings, reports and page details of audits; scores and issues stay                            |
+| `PAGE_COPY_RETENTION_DAYS` | 14      | Copies of crawled pages                                                                                        |
+
+Admins restore a deleted project from the Projects page. A deleted workspace comes back with
+`pnpm --filter @qa/server workspace:restore <slug>` (without a slug it lists them).
+
 ## Email
 
 The API and worker send email through `MAIL_DRIVER`: `file` (default) writes every message to

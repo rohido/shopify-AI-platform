@@ -23,6 +23,7 @@ export const testRunSelect = {
   startedAt: true,
   completedAt: true,
   cancelledAt: true,
+  evidenceRemovedAt: true,
   summary: true,
   aiSummary: true,
   trigger: true,
@@ -104,6 +105,7 @@ export function toTestRunDetailDto(row: TestRunRow, jobs: TestJobRow[]): TestRun
   return {
     ...toTestRunDto(row),
     jobs: jobs.map(toTestJobDto),
+    evidenceRemovedAt: iso(row.evidenceRemovedAt),
     aiSummary: aiSummaryOf(row.aiSummary),
   };
 }

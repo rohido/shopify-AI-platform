@@ -29,6 +29,8 @@ import { PerformanceModule } from './modules/performance/performance.module.js';
 import { PerformanceAuditHandler } from './modules/performance/performance-audit.handler.js';
 import { ReportHandler } from './modules/reports/report.handler.js';
 import { ReportsWorkerModule } from './modules/reports/reports-worker.module.js';
+import { MaintenanceHandler } from './modules/retention/maintenance.handler.js';
+import { MaintenanceModule } from './modules/retention/retention.module.js';
 import { CONTENT_AUDIT_HANDLERS } from './modules/rule-engine/content-audit.service.js';
 import { RuleEngineModule } from './modules/rule-engine/rule-engine.module.js';
 import { SecurityAuditHandler } from './modules/rule-engine/security-audit.handler.js';
@@ -66,6 +68,7 @@ export class WorkerModule {
         PerformanceModule,
         FigmaWorkerModule,
         AiWorkerModule,
+        MaintenanceModule,
       ],
       providers: [
         OutboxDispatcher,
@@ -89,6 +92,7 @@ export class WorkerModule {
             PerformanceAuditHandler,
             FigmaSyncHandler,
             RunSummaryHandler,
+            MaintenanceHandler,
           ],
         },
       ],

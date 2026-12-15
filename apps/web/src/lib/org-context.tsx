@@ -1,6 +1,6 @@
 'use client';
 
-import { hasRole, type MemberRole, type OrganizationDto } from '@qa/core';
+import { hasRole, type MemberRole, type OrganizationDto, type RetentionDto } from '@qa/core';
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
 
 const STORAGE_KEY = 'qa.activeOrganization';
@@ -10,6 +10,8 @@ interface OrgContextValue {
   organization: OrganizationDto;
   organizations: OrganizationDto[];
   role: MemberRole;
+  /** How long the platform keeps things, for the texts that promise it. */
+  retention: RetentionDto;
   /** True when the current user's role in the active organization is at least `role`. */
   can: (role: MemberRole) => boolean;
   switchOrganization: (orgId: string) => void;
@@ -37,9 +39,12 @@ export function rememberActiveOrganization(orgId: string): void {
 /** Holds the organization the user is working in; every org-scoped request uses it. */
 export function OrgProvider({
   organizations,
+  retention,
   children,
 }: {
+  /** At least one: without any there is nothing to work in. */
   organizations: OrganizationDto[];
+  retention: RetentionDto;
   children: React.ReactNode;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(() => readStoredOrgId());
@@ -58,10 +63,11 @@ export function OrgProvider({
       organization,
       organizations,
       role: organization.role,
+      retention,
       can: (role) => hasRole(organization.role, role),
       switchOrganization,
     }),
-    [organization, organizations, switchOrganization],
+    [organization, organizations, retention, switchOrganization],
   );
 
   return <OrgContext.Provider value={value}>{children}</OrgContext.Provider>;

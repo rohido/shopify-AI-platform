@@ -79,6 +79,10 @@ export type CreateOrganizationInput = z.infer<typeof createOrganizationSchema>;
 export const updateOrganizationSchema = z.object({ name: nameSchema });
 export type UpdateOrganizationInput = z.infer<typeof updateOrganizationSchema>;
 
+/** Deleting a workspace asks for its name, so nobody deletes the wrong one. */
+export const deleteOrganizationSchema = z.object({ name: z.string().trim() });
+export type DeleteOrganizationInput = z.infer<typeof deleteOrganizationSchema>;
+
 export const addMemberSchema = z.object({
   email: emailSchema,
   role: z.enum(MEMBER_ROLES).default('MEMBER'),

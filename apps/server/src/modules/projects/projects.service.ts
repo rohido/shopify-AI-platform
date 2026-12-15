@@ -1,6 +1,7 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import {
   type CreateProjectInput,
+  type DeletedProjectDto,
   normalizeWebsiteUrl,
   type PartialAuditConfiguration,
   type ProjectDto,
@@ -8,16 +9,19 @@ import {
   TERMINAL_RUN_STATUSES,
   type UpdateProjectInput,
 } from '@qa/core';
+import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { sealCrawlerSignature } from '../../common/crawler/crawler-access.js';
 import { SecretBoxService } from '../../common/crypto/secret-box.js';
 import { AppError } from '../../common/errors/app-error.js';
 import type { OrgContext, RequestMeta } from '../../common/http/request-context.js';
 import { toJsonObject } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { after, before } from '../../common/time/day.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
 import { PlansService } from '../plans/plans.service.js';
 import { ResultsService } from '../results/results.service.js';
+import { TestRunsService } from '../test-runs/test-runs.service.js';
 import {
   parseStoredConfiguration,
   projectSelect,
@@ -31,11 +35,13 @@ const NO_CRAWLER_ACCESS = { crawlerSignatureEncrypted: null, crawlerSignatureExp
 @Injectable()
 export class ProjectsService {
   constructor(
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
     private readonly secrets: SecretBoxService,
     private readonly results: ResultsService,
     private readonly plans: PlansService,
+    private readonly testRuns: TestRunsService,
   ) {}
 
   async list(organizationId: string): Promise<ProjectDto[]> {
@@ -173,7 +179,62 @@ export class ProjectsService {
     return toProjectDto(row);
   }
 
-  /** Soft delete: audit history stays intact (PRD §11.11). */
+  /** Deleted projects that can still come back, the latest first. */
+  async deleted(organizationId: string): Promise<DeletedProjectDto[]> {
+    const { graceMs } = this.config.retention;
+    const rows = await this.prisma.project.findMany({
+      where: { organizationId, deletedAt: { gt: before(new Date(), graceMs) } },
+      select: { id: true, name: true, websiteUrl: true, deletedAt: true },
+      orderBy: { deletedAt: 'desc' },
+    });
+    return rows.flatMap(({ deletedAt, ...project }) =>
+      deletedAt
+        ? [
+            {
+              ...project,
+              deletedAt: deletedAt.toISOString(),
+              erasedAfter: after(deletedAt, graceMs).toISOString(),
+            },
+          ]
+        : [],
+    );
+  }
+
+  /** Brings a deleted project back as it was, with its history and schedule. */
+  async restore(org: OrgContext, actorUserId: string, projectId: string): Promise<ProjectDto> {
+    const { organizationId } = org;
+    const project = await this.prisma.project.findFirst({
+      where: {
+        id: projectId,
+        organizationId,
+        deletedAt: { gt: before(new Date(), this.config.retention.graceMs) },
+      },
+      select: { normalizedDomain: true, environment: true },
+    });
+    if (!project) {
+      throw AppError.notFound('Deleted project');
+    }
+    await this.assertUnique(organizationId, project.normalizedDomain, project.environment);
+    const row = await this.prisma.$transaction(async (tx) => {
+      await this.plans.assertRoomForStore(tx, organizationId);
+      return tx.project.update({
+        where: { id: projectId },
+        data: { deletedAt: null, status: 'ACTIVE' },
+        select: projectSelect,
+      });
+    });
+    await this.auditLog.record({
+      action: 'project.restored',
+      organizationId,
+      actorUserId,
+      resourceType: 'project',
+      resourceId: projectId,
+      metadata: { name: row.name },
+    });
+    return toProjectDto(row);
+  }
+
+  /** Gone for everyone at once; erased for good by the nightly clean-up after the grace period. */
   async remove(org: OrgContext, actorUserId: string, projectId: string): Promise<void> {
     const [removed] = await this.prisma.project.updateManyAndReturn({
       where: { id: projectId, organizationId: org.organizationId, deletedAt: null },
@@ -183,6 +244,7 @@ export class ProjectsService {
     if (!removed) {
       throw AppError.notFound('Project');
     }
+    await this.testRuns.cancelRunning(org, actorUserId, projectId);
     await this.auditLog.record({
       action: 'project.deleted',
       organizationId: org.organizationId,

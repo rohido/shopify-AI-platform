@@ -28,6 +28,7 @@ import { PlansApiModule } from './modules/plans/plans-api.module.js';
 import { ProjectsModule } from './modules/projects/projects.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { ResultsModule } from './modules/results/results.module.js';
+import { WorkspaceDeletionModule } from './modules/retention/retention.module.js';
 import { RulesModule } from './modules/rules/rules.module.js';
 import { StoreModule } from './modules/store/store.module.js';
 import { TestRunsModule } from './modules/test-runs/test-runs.module.js';
@@ -65,6 +66,7 @@ export class AppModule {
         ReportsModule,
         AutomationModule,
         InvitationsModule,
+        WorkspaceDeletionModule,
       ],
       providers: [
         { provide: APP_FILTER, useClass: ApiExceptionFilter },

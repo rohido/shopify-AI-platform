@@ -147,6 +147,19 @@ export const RULE_SCOPES = [
 ] as const;
 export type RuleScope = (typeof RULE_SCOPES)[number];
 
+/**
+ * Scopes of findings about a record of the store, known through its app: not always public (D-067),
+ * and erased when the app goes (D-076).
+ */
+export const STORE_RECORD_SCOPES: ReadonlySet<RuleScope> = new Set([
+  'PRODUCT',
+  'VARIANT',
+  'INVENTORY_LEVEL',
+  'COLLECTION',
+  'ARTICLE',
+  'MEDIA',
+]);
+
 /** Per run and rule: did the check run, have nothing to check, or crash. */
 export const RULE_EXECUTION_STATUSES = ['EXECUTED', 'NOT_APPLICABLE', 'ERRORED'] as const;
 export type RuleExecutionStatus = (typeof RULE_EXECUTION_STATUSES)[number];

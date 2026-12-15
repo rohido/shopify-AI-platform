@@ -4,6 +4,7 @@ import { FolderKanbanIcon } from 'lucide-react';
 import { PageHeader } from '@/components/common/page-header';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { CreateProjectDialog } from '@/components/projects/create-project-dialog';
+import { DeletedProjects } from '@/components/projects/deleted-projects';
 import { ProjectCard } from '@/components/projects/project-card';
 import {
   Empty,
@@ -57,6 +58,7 @@ export default function ProjectsPage() {
           ))}
         </div>
       )}
+      <DeletedProjects />
     </>
   );
 }

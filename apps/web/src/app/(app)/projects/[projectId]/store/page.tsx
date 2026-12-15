@@ -1,6 +1,6 @@
 'use client';
 
-import { AlertTriangleIcon } from 'lucide-react';
+import { AlertTriangleIcon, CalendarClockIcon } from 'lucide-react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useEffect } from 'react';
 import { toast } from 'sonner';
@@ -8,10 +8,10 @@ import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { ConnectStoreCard } from '@/components/store/connect-store-card';
 import { ConnectionCard } from '@/components/store/connection-card';
 import { StoreDataBrowser } from '@/components/store/store-data-browser';
-import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useStoreOverview } from '@/lib/api/store';
-import { formatDateTime } from '@/lib/format';
+import { formatDate, formatDateTime } from '@/lib/format';
 import { useActiveOrg } from '@/lib/org-context';
 
 /** Shows the result of the Shopify OAuth redirect once, then cleans the URL. */
@@ -45,7 +45,8 @@ export default function ProjectStorePage() {
   if (overview.isError) {
     return <ErrorState error={overview.error} onRetry={() => void overview.refetch()} />;
   }
-  const { connection, counts, snapshotAt, platformAppAvailable, outboundAddresses } = overview.data;
+  const { connection, counts, snapshotAt, platformAppAvailable, outboundAddresses, erasureDueAt } =
+    overview.data;
   const connected = connection?.status === 'ACTIVE';
 
   return (
@@ -53,6 +54,19 @@ export default function ProjectStorePage() {
       <Suspense>
         <OAuthResult projectId={projectId} />
       </Suspense>
+      {erasureDueAt ? (
+        <Alert>
+          <CalendarClockIcon />
+          <AlertTitle>
+            The store’s data is erased on {formatDate(erasureDueAt)} unless you connect it again
+          </AlertTitle>
+          <AlertDescription>
+            That is everything that came through its app: findings about products, stock,
+            collections and articles, and the reports that quote them. What audits saw on the public
+            storefront stays.
+          </AlertDescription>
+        </Alert>
+      ) : null}
       {connection ? (
         <ConnectionCard
           projectId={projectId}

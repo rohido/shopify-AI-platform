@@ -9,6 +9,7 @@ export const queryKeys = {
     ['org', orgId, 'audit-log', filters] as const,
   auditLogPeople: (orgId: string) => ['org', orgId, 'audit-log', 'people'] as const,
   projects: (orgId: string) => ['org', orgId, 'projects'] as const,
+  deletedProjects: (orgId: string) => ['org', orgId, 'deleted-projects'] as const,
   project: (orgId: string, projectId: string) => ['org', orgId, 'projects', projectId] as const,
   projectOverview: (orgId: string, projectId: string) =>
     ['org', orgId, 'projects', projectId, 'overview'] as const,

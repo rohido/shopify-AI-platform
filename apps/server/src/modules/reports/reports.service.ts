@@ -234,9 +234,15 @@ export class ReportsService {
         scope: true,
         expiresAt: true,
         revokedAt: true,
+        testRun: { select: { organization: { select: { status: true } } } },
       },
     });
-    if (!link || link.revokedAt || link.expiresAt <= new Date()) {
+    if (
+      !link ||
+      link.revokedAt ||
+      link.expiresAt <= new Date() ||
+      link.testRun.organization.status !== 'ACTIVE'
+    ) {
       return null;
     }
     const html = await this.previewHtml(link.organizationId, link.testRunId, link.scope).catch(

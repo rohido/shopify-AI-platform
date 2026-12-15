@@ -72,7 +72,17 @@ export interface OrganizationDto {
 
 export interface MeResponse {
   user: UserDto;
+  /** Empty when the user deleted or left the last one. */
   organizations: OrganizationDto[];
+  retention: RetentionDto;
+}
+
+/** How long the platform keeps things (D-076), for the texts that promise it. */
+export interface RetentionDto {
+  /** Days a deleted project or workspace can come back, and a disconnected store's findings stay. */
+  graceDays: number;
+  /** Days an audit keeps its screenshots, recordings, reports and page details. */
+  evidenceDays: number;
 }
 
 export interface MemberDto {
@@ -209,6 +219,16 @@ export interface PageDetailDto extends PageSummaryDto {
   assets: PageAssetDto[];
 }
 
+/** A deleted project until it is erased (D-076). */
+export interface DeletedProjectDto {
+  id: string;
+  name: string;
+  websiteUrl: string;
+  deletedAt: string;
+  /** From then on it can't come back. */
+  erasedAfter: string;
+}
+
 export interface ProjectOverviewDto {
   project: ProjectDto;
   runs: {
@@ -254,6 +274,8 @@ export interface TestRunDto {
 
 export interface TestRunDetailDto extends TestRunDto {
   jobs: TestJobDto[];
+  /** When its screenshots, recordings, reports and page details were removed for age. */
+  evidenceRemovedAt: string | null;
   /** The AI summary (P12-03); null when the audit had no AI. */
   aiSummary: AiRunSummary | null;
 }
@@ -513,6 +535,8 @@ export interface StoreOverviewDto {
   connection: StoreConnectionDto | null;
   /** Whether the platform app is configured, so OAuth works without per-project credentials. */
   platformAppAvailable: boolean;
+  /** When findings about the disconnected store's records are erased; null while it is connected. */
+  erasureDueAt: string | null;
   /** Where the platform's requests to Shopify come from, for the app's IP allowlist; may be empty. */
   outboundAddresses: readonly string[];
   counts: StoreDataCounts;

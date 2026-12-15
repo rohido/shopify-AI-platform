@@ -9,11 +9,10 @@ import {
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { batches } from '../../common/http/csv.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { DAY_MS } from '../../common/time/day.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { AUDIT_ACTIONS, actionsIn, isAuditAction } from './audit-actions.js';
 import { type AuditNames, detailOf, parseMetadata } from './audit-log-details.js';
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 const entrySelect = {
   id: true,

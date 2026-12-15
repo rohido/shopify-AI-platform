@@ -31,7 +31,7 @@ import {
 import { useRunProgress } from '@/hooks/use-run-progress';
 import { useRunResults } from '@/lib/api/results';
 import { useCancelTestRun, useRetryTestRun, useTestRun } from '@/lib/api/test-runs';
-import { formatDateTime, formatDuration } from '@/lib/format';
+import { formatDate, formatDateTime, formatDuration } from '@/lib/format';
 import { errorMessage } from '@/lib/forms';
 import { jobLabel, MODULE_INFO, MODULE_ORDER } from '@/lib/modules';
 import { useActiveOrg } from '@/lib/org-context';
@@ -141,7 +141,7 @@ function RunActions({ run }: { run: TestRunDetailDto }) {
 
 export default function AuditDetailPage() {
   const { runId } = useParams<{ runId: string }>();
-  const { can } = useActiveOrg();
+  const { can, retention } = useActiveOrg();
   const run = useTestRun(runId);
   const live = useRunProgress(runId, run.data?.status);
   const results = useRunResults(runId, live?.status ?? run.data?.status);
@@ -202,6 +202,17 @@ export default function AuditDetailPage() {
         }
         actions={can('MEMBER') ? <RunActions run={data} /> : null}
       />
+
+      {data.evidenceRemovedAt ? (
+        <Alert>
+          <InfoIcon />
+          <AlertDescription>
+            Screenshots, recordings, reports and page details of this audit were removed on{' '}
+            {formatDate(data.evidenceRemovedAt)}: they are kept for {retention.evidenceDays} days.
+            Its scores and issues stay.
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
       {results.data &&
       (isTerminalRunStatus(data.status) ||

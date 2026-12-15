@@ -189,6 +189,11 @@ docs/           PLAN.md (status), DECISIONS.md (why)
 - Keys of stored files come from `common/storage/artifact-keys.ts` only: kind, then project, then audit
   (D-075). S3 lifecycle rules and erasure go by those prefixes, so a key built elsewhere is never
   cleaned up.
+- Deleting only marks; `ErasureService` erases after the grace period (D-076). A new table gets a
+  cascading relation to its project or workspace, or is added there: `retention.test.ts` looks
+  through every table with a `project_id` or `organization_id`. New data taken from the store's app
+  goes into `eraseStoreRecords`, and whatever an audit stores as evidence into
+  `EvidenceRetentionService`. Never erase a capture without checking `visual_baselines`.
 - Storefront cookies come from `session.storefrontCookies()` (unlocked in the browser on first
   call, D-046). Call it only in modules that open the store.
 - Local Lighthouse (P7-06) runs its own Chromium behind its own per-run egress proxy, with the

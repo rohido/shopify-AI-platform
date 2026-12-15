@@ -5,6 +5,7 @@ import type { AiTask } from '@qa/core';
 import { type AiPrice, APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { toJsonValue } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { DAY_MS } from '../../common/time/day.js';
 import { AiService, type AiTaskRequest } from './ai.service.js';
 import { AiBudgetService, type AiScope } from './ai-budget.service.js';
 import { costMicroUsd } from './ai-costs.js';
@@ -30,8 +31,6 @@ export type AiOutcome<T> =
   | { status: 'DONE'; data: T; model: string; cached: boolean; costMicroUsd: number }
   | { status: 'SKIPPED'; reason: AiSkipReason; message: string }
   | { status: 'FAILED'; kind: AiErrorKind; message: string };
-
-const DAY_MS = 86_400_000;
 
 /** Failures of the provider or the account, whatever the request. */
 const OUTAGE: ReadonlySet<AiErrorKind> = new Set([

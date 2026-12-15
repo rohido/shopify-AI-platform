@@ -12,6 +12,7 @@ import {
   type QueueName,
 } from '@qa/core';
 import { z } from 'zod';
+import { DAY_MS } from '../time/day.js';
 
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
@@ -190,6 +191,22 @@ const envSchema = z.object({
   PLANS: z.string().default('{}'),
   /** Plan of workspaces without one of their own: INTERNAL has no limits; a public launch uses FREE. */
   DEFAULT_PLAN: z.string().default('INTERNAL'),
+  /**
+   * Days between deleting a project or workspace (or a store losing its app) and erasing it for
+   * good (D-076). Shopify's terms allow 30 at most for data that came through an app.
+   */
+  ERASURE_GRACE_DAYS: z.coerce.number().int().min(0).max(30).default(14),
+  /** Days an audit keeps screenshots, recordings, reports and page details; scores and issues stay. */
+  EVIDENCE_RETENTION_DAYS: z.coerce.number().int().min(7).max(3_650).default(180),
+  /** Days copies of crawled pages are kept: only the audit itself reads them. */
+  PAGE_COPY_RETENTION_DAYS: z.coerce.number().int().min(1).max(3_650).default(14),
+  /** When the nightly clean-up runs (cron pattern, UTC). */
+  MAINTENANCE_CRON: z
+    .string()
+    .regex(/^\S+( \S+){4}$/, 'must be a cron pattern with five fields')
+    .default('30 2 * * *'),
+  /** Where people reach whoever runs this deployment; shown in emails and legal texts. */
+  SUPPORT_EMAIL: z.email().optional(),
 });
 
 export interface AppConfig {
@@ -254,6 +271,8 @@ export interface AppConfig {
   /** Plans by id, and the one workspaces are on by default (D-073). */
   plans: Readonly<Record<string, Plan>>;
   defaultPlan: string;
+  retention: { graceMs: number; evidenceMs: number; pageCopiesMs: number; cron: string };
+  supportEmail: string | null;
 }
 
 export interface AiPrice {
@@ -319,7 +338,7 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
     databaseUrl: env.DATABASE_URL,
     databasePoolMax: env.DATABASE_POOL_MAX,
     redisUrl: env.REDIS_URL,
-    sessionTtlMs: env.SESSION_TTL_DAYS * 24 * 60 * 60 * 1000,
+    sessionTtlMs: env.SESSION_TTL_DAYS * DAY_MS,
     trustProxy: env.TRUST_PROXY,
     workerQueues: parseWorkerQueues(env.WORKER_QUEUES),
     workerConcurrency: env.WORKER_CONCURRENCY,
@@ -390,6 +409,13 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       uxMaxScreens: env.AI_UX_MAX_SCREENS,
     },
     ...parsePlans(env.PLANS, env.DEFAULT_PLAN),
+    retention: {
+      graceMs: env.ERASURE_GRACE_DAYS * DAY_MS,
+      evidenceMs: env.EVIDENCE_RETENTION_DAYS * DAY_MS,
+      pageCopiesMs: env.PAGE_COPY_RETENTION_DAYS * DAY_MS,
+      cron: env.MAINTENANCE_CRON,
+    },
+    supportEmail: env.SUPPORT_EMAIL ?? null,
   };
 }
 

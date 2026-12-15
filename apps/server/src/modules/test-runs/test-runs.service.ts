@@ -304,6 +304,26 @@ export class TestRunsService {
     return this.get(org.organizationId, testRunId);
   }
 
+  /** Stops every audit still going in the workspace, or in one of its projects. */
+  async cancelRunning(org: OrgContext, actorUserId: string, projectId?: string): Promise<void> {
+    const running = await this.prisma.testRun.findMany({
+      where: {
+        organizationId: org.organizationId,
+        ...(projectId ? { projectId } : {}),
+        status: { notIn: [...TERMINAL_RUN_STATUSES] },
+      },
+      select: { id: true },
+    });
+    for (const { id } of running) {
+      await this.cancel(org, actorUserId, id).catch((error: unknown) => {
+        // Finished on its own in between: nothing left to stop.
+        if (!(error instanceof AppError && error.errorCode === 'RUN_NOT_CANCELLABLE')) {
+          throw error;
+        }
+      });
+    }
+  }
+
   /**
    * Starts a fresh run with the same modules and configuration as a finished one. Its scan level
    * is asked for again, except active tests: consent covered that one audit, so the retry inherits

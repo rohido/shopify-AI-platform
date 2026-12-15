@@ -195,6 +195,8 @@ model Organization {
   status    OrganizationStatus @default(ACTIVE)
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(3)
+  /// When its owner deleted it: closed at once (SUSPENDED), erased after the grace period (D-076).
+  deletedAt DateTime?          @map("deleted_at") @db.Timestamptz(3)
 
   members         OrganizationMember[]
   projects        Project[]
@@ -293,6 +295,8 @@ model Project {
   createdAt                   DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt                   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt                   DateTime?           @map("deleted_at") @db.Timestamptz(3)
+  /// Set while the store's app is gone: by then everything that came through it is erased (D-076).
+  storeErasureDueAt           DateTime?           @map("store_erasure_due_at") @db.Timestamptz(3)
   /// The audit whose third-party inventory is the baseline: later audits flag domains it lacks (P11-04).
   thirdPartyBaselineRunId     String?             @map("third_party_baseline_run_id") @db.Uuid
 
@@ -317,24 +321,26 @@ model Project {
 }
 
 model TestRun {
-  id             String        @id @default(uuid(7)) @db.Uuid
-  organizationId String        @map("organization_id") @db.Uuid
-  projectId      String        @map("project_id") @db.Uuid
-  status         TestRunStatus @default(PENDING)
-  trigger        RunTrigger    @default(MANUAL)
-  triggeredById  String?       @map("triggered_by") @db.Uuid
-  modules        AuditModule[]
+  id                String        @id @default(uuid(7)) @db.Uuid
+  organizationId    String        @map("organization_id") @db.Uuid
+  projectId         String        @map("project_id") @db.Uuid
+  status            TestRunStatus @default(PENDING)
+  trigger           RunTrigger    @default(MANUAL)
+  triggeredById     String?       @map("triggered_by") @db.Uuid
+  modules           AuditModule[]
   /// Fully resolved AuditConfiguration used by this run.
-  configuration  Json
+  configuration     Json
   /// Aggregated result counters (job counts, later scores).
-  summary        Json?
+  summary           Json?
   /// The AI summary (P12-03): PENDING, READY with its text, or SKIPPED/FAILED with why; null without AI.
-  aiSummary      Json?         @map("ai_summary")
-  errorMessage   String?       @map("error_message")
-  startedAt      DateTime?     @map("started_at") @db.Timestamptz(3)
-  completedAt    DateTime?     @map("completed_at") @db.Timestamptz(3)
-  cancelledAt    DateTime?     @map("cancelled_at") @db.Timestamptz(3)
-  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  aiSummary         Json?         @map("ai_summary")
+  errorMessage      String?       @map("error_message")
+  startedAt         DateTime?     @map("started_at") @db.Timestamptz(3)
+  completedAt       DateTime?     @map("completed_at") @db.Timestamptz(3)
+  cancelledAt       DateTime?     @map("cancelled_at") @db.Timestamptz(3)
+  /// When its screenshots, recordings, reports and page details were removed for age (D-076).
+  evidenceRemovedAt DateTime?     @map("evidence_removed_at") @db.Timestamptz(3)
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
 
   organization    Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   project         Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)

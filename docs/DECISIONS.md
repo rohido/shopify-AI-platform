@@ -1681,3 +1681,32 @@ What P13-01 asks for, on the tiers of D-003. Prices and the way they are charged
   Standard-IA bills at least 128 KB.
 - **Files reach browsers through the API**, which checks who asks; the bucket takes no public access and
   no plain HTTP.
+
+### D-076 · How long things are kept, and erasing them for good (Phase 13) · 2026-12-15
+
+Nothing was ever erased: deleted projects stayed in the database, files piled up, and findings quoted a
+store's records long after its app was gone. Shopify's API terms want that data gone within 30 days
+of uninstalling, and a privacy policy can only promise what the code does.
+
+- **Deleting closes at once and erases later.** A deleted project or workspace is out of reach for
+  everyone immediately, its running audits stop, and shared links and invitations end. After
+  `ERASURE_GRACE_DAYS` (14, at most 30) the nightly clean-up erases rows and files. Until then an admin
+  brings a project back from the Projects page, and the operator a workspace with
+  `workspace:restore`. Deleting a workspace takes its owner and its name; owners and admins get an
+  email. Schedules wait with an archived or deleted project (they used to be dropped, so a project
+  that came back never ran again).
+- **A store that loses its app loses what came through it.** Uninstalling or disconnecting starts the
+  same grace period (the Store tab shows the day); `shop/redact` erases at once. Gone are synced
+  records, findings about them (and others that quote one), content figures, the variant matrix,
+  link suggestions, reports and cached AI answers. What audits saw on the public storefront stays.
+  Connecting another shop to the project erases the first one's data.
+- **Audits keep scores, checks and issues; evidence ages.** After `EVIDENCE_RETENTION_DAYS` (180)
+  screenshots, recordings, reports and page details go, except those of the latest audit of each
+  module and the screenshots that are visual baselines. Copies of pages go after
+  `PAGE_COPY_RETENTION_DAYS` (14): only the audit itself reads them, and they are the bulk of the
+  storage (a 200-page audit stores about 8 MB of them).
+- **One nightly job** (`maintenance` queue, `MAINTENANCE_CRON`, 02:30 UTC) does it all, also clearing
+  ended sessions, expired AI answers, delivered outbox rows and old email records. Each part runs
+  even when another fails; then the job fails, so it is retried and noticed.
+- **Use stays counted.** AI calls and audit usage of an erased project keep their amounts without the
+  project, because they were paid for; they go with the workspace.

@@ -2,6 +2,7 @@
 
 import type {
   CreateOrganizationInput,
+  DeleteOrganizationInput,
   MemberDto,
   OrganizationDto,
   UpdateMemberInput,
@@ -29,6 +30,15 @@ export function useUpdateOrganization() {
     mutationFn: (input: UpdateOrganizationInput) =>
       api<OrganizationDto>(`/organizations/${orgId}`, { method: 'PATCH', body: input }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.me }),
+  });
+}
+
+/** Closes the active workspace for everyone; `me` then no longer lists it. */
+export function useDeleteOrganization() {
+  const { orgId } = useActiveOrg();
+  return useMutation({
+    mutationFn: (input: DeleteOrganizationInput) =>
+      api<void>(`/organizations/${orgId}`, { method: 'DELETE', body: input }),
   });
 }
 

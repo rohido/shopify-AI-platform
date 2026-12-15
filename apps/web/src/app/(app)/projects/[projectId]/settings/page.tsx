@@ -317,11 +317,12 @@ function SettingsForm({ project, editable }: { project: ProjectDto; editable: bo
 function DangerZone({ project }: { project: ProjectDto }) {
   const router = useRouter();
   const remove = useDeleteProject(project.id);
+  const { graceDays } = useActiveOrg().retention;
 
   async function confirmDelete() {
     try {
       await remove.mutateAsync();
-      toast.success(`Deleted ${project.name}`);
+      toast.success(`Deleted ${project.name}. An admin can restore it from Projects.`);
       router.push('/projects');
     } catch (error) {
       toast.error(errorMessage(error));
@@ -333,8 +334,8 @@ function DangerZone({ project }: { project: ProjectDto }) {
       <CardHeader>
         <CardTitle>Delete project</CardTitle>
         <CardDescription>
-          Removes the project from your workspace. Audit history is retained for compliance but
-          becomes inaccessible.
+          Closes the project for every member. An admin can restore it for {graceDays} days; then
+          its audits, issues, screenshots and reports are erased for good.
         </CardDescription>
       </CardHeader>
       <CardFooter className="justify-end pt-4">
@@ -351,7 +352,8 @@ function DangerZone({ project }: { project: ProjectDto }) {
             <AlertDialogHeader>
               <AlertDialogTitle>Delete {project.name}?</AlertDialogTitle>
               <AlertDialogDescription>
-                Scheduled audits stop and the project disappears for every member.
+                Running and scheduled audits stop, and shared report links no longer open. You can
+                restore the project for {graceDays} days.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

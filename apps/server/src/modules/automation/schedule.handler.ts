@@ -31,11 +31,22 @@ export class ScheduleHandler implements QueueHandler {
         organizationId: true,
         modules: true,
         enabled: true,
-        project: { select: { status: true, deletedAt: true } },
+        project: {
+          select: { status: true, deletedAt: true, organization: { select: { status: true } } },
+        },
       },
     });
-    if (!schedule?.enabled || schedule.project.deletedAt || schedule.project.status !== 'ACTIVE') {
+    if (!schedule?.enabled) {
       await this.queues.get(QUEUES.schedules).removeJobScheduler(schedulerId(projectId));
+      return;
+    }
+    const { project } = schedule;
+    if (
+      project.deletedAt ||
+      project.status !== 'ACTIVE' ||
+      project.organization.status !== 'ACTIVE'
+    ) {
+      // Archived or deleted: no audit, but the schedule goes on when the project comes back.
       return;
     }
     try {

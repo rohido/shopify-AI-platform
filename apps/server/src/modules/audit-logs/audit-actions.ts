@@ -18,6 +18,8 @@ export const AUDIT_ACTIONS = {
 
   'organization.created': { area: 'WORKSPACE', title: 'Created the workspace' },
   'organization.updated': { area: 'WORKSPACE', title: 'Renamed the workspace' },
+  'organization.deleted': { area: 'WORKSPACE', title: 'Deleted the workspace' },
+  'organization.restored': { area: 'WORKSPACE', title: 'Restored the workspace' },
   'organization.plan_changed': { area: 'WORKSPACE', title: 'Changed the plan' },
   'organization.member_added': { area: 'WORKSPACE', title: 'Added a member' },
   'organization.member_removed': { area: 'WORKSPACE', title: 'Removed a member' },
@@ -30,6 +32,8 @@ export const AUDIT_ACTIONS = {
   'project.created': { area: 'PROJECTS', title: 'Added a project' },
   'project.updated': { area: 'PROJECTS', title: 'Changed project settings' },
   'project.deleted': { area: 'PROJECTS', title: 'Deleted a project' },
+  'project.restored': { area: 'PROJECTS', title: 'Restored a deleted project' },
+  'project.erased': { area: 'PROJECTS', title: 'Erased a deleted project for good' },
   'project.domain_verified': { area: 'PROJECTS', title: 'Verified a domain' },
   'rule.configured': { area: 'PROJECTS', title: 'Changed a check' },
   'rule.reset': { area: 'PROJECTS', title: 'Reset a check to its defaults' },
@@ -52,6 +56,10 @@ export const AUDIT_ACTIONS = {
   'integration.uninstalled': {
     area: 'INTEGRATIONS',
     title: 'The app was uninstalled from the Shopify store',
+  },
+  'integration.data_erased': {
+    area: 'INTEGRATIONS',
+    title: 'Erased the data of a disconnected Shopify store',
   },
   'figma.connected': { area: 'INTEGRATIONS', title: 'Connected Figma' },
   'figma.disconnected': { area: 'INTEGRATIONS', title: 'Disconnected Figma' },

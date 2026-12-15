@@ -2,6 +2,7 @@
 
 import type {
   CreateProjectInput,
+  DeletedProjectDto,
   ProjectDto,
   ProjectOverviewDto,
   ProjectVerificationDto,
@@ -65,7 +66,27 @@ export function useDeleteProject(projectId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: () => api<void>(`/projects/${projectId}`, { method: 'DELETE', orgId }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.projects(orgId) }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.org(orgId) }),
+  });
+}
+
+/** Deleted projects that can still come back (admins only). */
+export function useDeletedProjects(enabled: boolean) {
+  const { orgId } = useActiveOrg();
+  return useQuery({
+    queryKey: queryKeys.deletedProjects(orgId),
+    queryFn: ({ signal }) => api<DeletedProjectDto[]>('/deleted-projects', { orgId, signal }),
+    enabled,
+  });
+}
+
+export function useRestoreProject() {
+  const { orgId } = useActiveOrg();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (projectId: string) =>
+      api<ProjectDto>(`/deleted-projects/${projectId}/restore`, { method: 'POST', orgId }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.org(orgId) }),
   });
 }
 

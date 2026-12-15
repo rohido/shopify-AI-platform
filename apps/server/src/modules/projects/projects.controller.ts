@@ -12,6 +12,7 @@ import {
 import {
   type CreateProjectInput,
   createProjectSchema,
+  type DeletedProjectDto,
   idParamSchema,
   type ProjectDto,
   type ProjectOverviewDto,
@@ -111,5 +112,28 @@ export class ProjectsController {
     @Param('projectId', { schema: idParamSchema }) projectId: string,
   ): Promise<void> {
     return this.projects.remove(org, auth.userId, projectId);
+  }
+}
+
+/** Deleted projects until they are erased (D-076): admins can bring one back. */
+@Controller('deleted-projects')
+@UseGuards(OrgGuard)
+@MinRole('ADMIN')
+export class DeletedProjectsController {
+  constructor(private readonly projects: ProjectsService) {}
+
+  @Get()
+  list(@CurrentOrg() org: OrgContext): Promise<DeletedProjectDto[]> {
+    return this.projects.deleted(org.organizationId);
+  }
+
+  @Post(':projectId/restore')
+  @HttpCode(200)
+  restore(
+    @CurrentOrg() org: OrgContext,
+    @CurrentAuth() auth: AuthContext,
+    @Param('projectId', { schema: idParamSchema }) projectId: string,
+  ): Promise<ProjectDto> {
+    return this.projects.restore(org, auth.userId, projectId);
   }
 }

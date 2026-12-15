@@ -41,7 +41,9 @@ import { toJsonObject } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { DEFAULT_JOB_OPTIONS, QueueService } from '../../common/queue/queue.service.js';
 import { RedisService } from '../../common/redis/redis.module.js';
+import { after } from '../../common/time/day.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
+import { ErasureService } from '../retention/erasure.service.js';
 import { ShopifyAccessService, tokenColumns } from './shopify-access.service.js';
 import { integrationSelect, syncRunSelect, toConnectionDto, toSyncRunDto } from './store.mapper.js';
 import { purgeStoreData } from './store-data.writer.js';
@@ -112,6 +114,7 @@ export class StoreConnectionService {
     private readonly access: ShopifyAccessService,
     private readonly queues: QueueService,
     private readonly auditLog: AuditLogService,
+    private readonly erasure: ErasureService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -128,7 +131,7 @@ export class StoreConnectionService {
   }
 
   async overview(organizationId: string, projectId: string): Promise<StoreOverviewDto> {
-    await this.findProject(organizationId, projectId);
+    const project = await this.findProject(organizationId, projectId);
     const [integration, lastSync, lastCompleted] = await Promise.all([
       this.prisma.projectIntegration.findUnique({
         where: { projectId },
@@ -148,6 +151,7 @@ export class StoreConnectionService {
     return {
       connection: integration ? toConnectionDto(integration, lastSync) : null,
       platformAppAvailable: this.access.platformAppAvailable,
+      erasureDueAt: project.storeErasureDueAt?.toISOString() ?? null,
       outboundAddresses: this.config.outboundAddresses,
       counts: await this.counts(projectId),
       snapshotAt: lastCompleted?.completedAt?.toISOString() ?? null,
@@ -331,6 +335,11 @@ export class StoreConnectionService {
     }
     await this.prisma.projectIntegration.delete({ where: { id: integration.id } });
     await purgeStoreData(this.prisma, projectId);
+    // Findings made from that data go too, unless the store is connected again in time (D-076).
+    await this.prisma.project.update({
+      where: { id: projectId },
+      data: { storeErasureDueAt: after(new Date(), this.config.retention.graceMs) },
+    });
     await this.auditLog.record({
       action: 'integration.disconnected',
       organizationId,
@@ -402,6 +411,18 @@ export class StoreConnectionService {
         connectedById: request.userId,
         connectedAt: new Date(),
       };
+      const previous = await this.prisma.projectIntegration.findUnique({
+        where: { projectId: request.projectId },
+        select: { shopDomain: true },
+      });
+      if (previous && previous.shopDomain !== request.shopDomain) {
+        // Another store takes its place: nothing of the first may stay mixed in.
+        await this.erasure.eraseStoreRecords(request.projectId);
+      }
+      await this.prisma.project.update({
+        where: { id: request.projectId },
+        data: { storeErasureDueAt: null },
+      });
       await this.prisma.projectIntegration.upsert({
         where: { projectId: request.projectId },
         create: { projectId: request.projectId, ...data },
@@ -521,7 +542,7 @@ export class StoreConnectionService {
   private async findProject(organizationId: string, projectId: string) {
     const project = await this.prisma.project.findFirst({
       where: { id: projectId, organizationId, deletedAt: null },
-      select: { id: true },
+      select: { id: true, storeErasureDueAt: true },
     });
     if (!project) {
       throw AppError.notFound('Project');

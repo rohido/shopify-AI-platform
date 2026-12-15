@@ -223,18 +223,31 @@ describe('scheduled audits and notifications (P6-05)', () => {
     });
   });
 
-  it('removes the scheduler of a deleted project instead of auditing it', async () => {
+  it('leaves an archived or deleted project alone, and goes on when it comes back', async () => {
     const project = await createProject(owner);
+    const fire = () =>
+      worker.get(ScheduleHandler).handle({ data: { projectId: project.id } } as Job);
+    const audits = () => t.prisma.testRun.count({ where: { projectId: project.id } });
     await putSchedule(project.id, {
       frequency: 'WEEKLY',
       dayOfWeek: 5,
       hourUtc: 12,
       modules: ['SEO'],
     }).expect(200);
+    const setStatus = (status: string) =>
+      owner.agent.patch(`${API}/projects/${project.id}`).set(org()).send({ status }).expect(200);
+    await setStatus('ARCHIVED');
+    await fire();
     await owner.agent.delete(`${API}/projects/${project.id}`).set(org()).expect(204);
-    await worker.get(ScheduleHandler).handle({ data: { projectId: project.id } } as Job);
-    expect(await schedules().getJobScheduler(schedulerId(project.id))).toBeFalsy();
-    expect(await t.prisma.testRun.count({ where: { projectId: project.id } })).toBe(0);
+    await fire();
+    expect(await audits()).toBe(0);
+
+    await owner.agent.post(`${API}/deleted-projects/${project.id}/restore`).set(org()).expect(200);
+    expect(await schedules().getJobScheduler(schedulerId(project.id))).toMatchObject({
+      pattern: '0 12 * * 5',
+    });
+    await fire();
+    expect(await audits()).toBe(1);
   });
 
   it('emails a summary when an audit finishes', async () => {

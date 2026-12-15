@@ -111,3 +111,24 @@ ${button(input.url, 'Accept the invitation')}
   ].join('\n');
   return { subject, html, text };
 }
+
+export function workspaceDeletedEmail(input: {
+  organizationName: string;
+  deletedBy: string;
+  erasedAfter: Date;
+  supportEmail: string | null;
+}): Omit<OutgoingMail, 'to'> {
+  const until = input.erasedAfter.toUTCString();
+  const subject = oneLine(`${input.organizationName} was deleted`);
+  const what = `${input.deletedBy} deleted the workspace ${input.organizationName}. Nobody can open it any more, and its audits have stopped.`;
+  const then = `Its projects, audits, issues and files are erased for good after ${until}.`;
+  const back = input.supportEmail
+    ? `If this was a mistake, write to ${input.supportEmail} before then and it can be restored.`
+    : 'If this was a mistake, ask whoever runs the platform to restore it before then.';
+  const html = shell(
+    'A workspace was deleted',
+    [what, then, back].map((text) => `<p style="font-size:14px">${esc(text)}</p>`).join('\n'),
+    'Sent to the owners and admins of the workspace.',
+  );
+  return { subject, html, text: [what, then, back].join('\n') };
+}

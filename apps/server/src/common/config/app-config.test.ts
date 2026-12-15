@@ -103,6 +103,21 @@ describe('loadAppConfig', () => {
     ).toThrow(/AI_BASE_URL must use HTTPS/);
   });
 
+  it('keeps deleted things for two weeks by default and never past Shopify’s thirty days', () => {
+    const day = 24 * 60 * 60 * 1000;
+    expect(loadAppConfig(base).retention).toEqual({
+      graceMs: 14 * day,
+      evidenceMs: 180 * day,
+      pageCopiesMs: 14 * day,
+      cron: '30 2 * * *',
+    });
+    expect(loadAppConfig({ ...base, ERASURE_GRACE_DAYS: '30' }).retention.graceMs).toBe(30 * day);
+    expect(() => loadAppConfig({ ...base, ERASURE_GRACE_DAYS: '31' })).toThrow(
+      /ERASURE_GRACE_DAYS/,
+    );
+    expect(() => loadAppConfig({ ...base, MAINTENANCE_CRON: 'nightly' })).toThrow(/cron pattern/);
+  });
+
   it('keeps files in a directory, or in a bucket it was given', () => {
     expect(loadAppConfig(base).artifacts).toEqual({ driver: 'file', dir: '.data/artifacts' });
     const s3 = (env: Record<string, string>) =>

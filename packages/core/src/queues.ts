@@ -27,6 +27,8 @@ export const QUEUES = {
   schedules: 'schedules',
   /** Audit emails: completion summaries and new critical issues (P6-05). */
   notifications: 'notifications',
+  /** The nightly clean-up: erasing what was deleted, ageing evidence (D-076). */
+  maintenance: 'maintenance',
 } as const;
 
 export type QueueName = (typeof QUEUES)[keyof typeof QUEUES];

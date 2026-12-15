@@ -1,8 +1,10 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { LoginInput, MeResponse, RegisterInput } from '@qa/core';
+import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { AppError } from '../../common/errors/app-error.js';
 import type { AuthContext, RequestMeta } from '../../common/http/request-context.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { DAY_MS } from '../../common/time/day.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
 import { OrganizationsService } from '../organizations/organizations.service.js';
 import { PasswordService } from './password.service.js';
@@ -29,6 +31,7 @@ function workspaceName(fullName: string): string {
 @Injectable()
 export class AuthService {
   constructor(
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly prisma: PrismaService,
     private readonly passwords: PasswordService,
     private readonly sessions: SessionService,
@@ -121,6 +124,11 @@ export class AuthService {
     if (!user) {
       throw AppError.unauthenticated();
     }
-    return { user, organizations: await this.organizations.listForUser(userId) };
+    const { graceMs, evidenceMs } = this.config.retention;
+    return {
+      user,
+      organizations: await this.organizations.listForUser(userId),
+      retention: { graceDays: graceMs / DAY_MS, evidenceDays: evidenceMs / DAY_MS },
+    };
   }
 }

@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import {
   QUEUES,
   STORE_SYNC_JOB,
@@ -7,13 +7,15 @@ import {
 } from '@qa/core';
 import { verifyWebhookHmac } from '@qa/shopify';
 import { z } from 'zod';
+import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { AppError } from '../../common/errors/app-error.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { QueueService } from '../../common/queue/queue.service.js';
 import { RedisService } from '../../common/redis/redis.module.js';
+import { after } from '../../common/time/day.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
+import { ErasureService } from '../retention/erasure.service.js';
 import { ShopifyAccessService } from './shopify-access.service.js';
-import { purgeStoreData } from './store-data.writer.js';
 
 export interface WebhookDelivery {
   topic: string | undefined;
@@ -29,7 +31,12 @@ interface Integration {
   organizationId: string;
   projectId: string;
   status: StoreConnectionStatus;
+  project: { deletedAt: Date | null };
 }
+
+/** Whether changes in the store are still worth following. */
+const isInUse = ({ status, project }: Integration): boolean =>
+  status === 'ACTIVE' && project.deletedAt === null;
 
 /** Changes are batched: one incremental sync per project per 30 s window. */
 const SYNC_DEBOUNCE_MS = 30_000;
@@ -58,7 +65,7 @@ export function webhookSyncSlot(projectId: string, now: number): { jobId: string
 
 /**
  * Shopify webhook deliveries (P3-07, D-027): HMAC-verified against the connected app's secret,
- * de-duplicated by delivery id (a failed one is taken again), then applied — uninstall revokes and purges tokens, changes
+ * de-duplicated by delivery id (a failed one is taken again), then applied — uninstall drops the tokens and starts the grace period after which the store's data is erased, changes
  * schedule a debounced incremental sync, deletes apply directly, and the mandatory compliance
  * topics are honoured (we store no customer data; shop/redact purges the shop's data).
  */
@@ -72,6 +79,8 @@ export class ShopifyWebhookService {
     private readonly queues: QueueService,
     private readonly access: ShopifyAccessService,
     private readonly auditLog: AuditLogService,
+    private readonly erasure: ErasureService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   async handle(delivery: WebhookDelivery): Promise<void> {
@@ -86,6 +95,7 @@ export class ShopifyWebhookService {
         organizationId: true,
         projectId: true,
         status: true,
+        project: { select: { deletedAt: true } },
         clientId: true,
         clientSecretEncrypted: true,
       },
@@ -125,15 +135,22 @@ export class ShopifyWebhookService {
     if (topic === 'app/uninstalled') {
       await this.uninstalled(targets, shopDomain);
     } else if (CHANGE_TOPICS.has(topic)) {
-      for (const target of targets.filter((integration) => integration.status === 'ACTIVE')) {
+      for (const target of targets.filter(isInUse)) {
         await this.scheduleIncrementalSync(target.projectId);
       }
     } else if (topic === 'products/delete' || topic === 'collections/delete') {
       await this.deleted(topic, rawBody, targets);
     } else if (topic === 'shop/redact') {
       for (const target of targets) {
-        await purgeStoreData(this.prisma, target.projectId);
+        // The connection last: a delivery that fails half-way must find it again.
+        await this.erasure.eraseStoreRecords(target.projectId);
         await this.prisma.projectIntegration.delete({ where: { id: target.id } });
+        await this.auditLog.record({
+          action: 'integration.data_erased',
+          organizationId: target.organizationId,
+          resourceType: 'project',
+          resourceId: target.projectId,
+        });
       }
     } else if (topic === 'customers/data_request' || topic === 'customers/redact') {
       // We never store customer data (read-only catalogue/content scopes), so there is nothing to export or erase.
@@ -157,7 +174,12 @@ export class ShopifyWebhookService {
   }
 
   private async uninstalled(targets: Integration[], shopDomain: string): Promise<void> {
+    const erasureDueAt = after(new Date(), this.config.retention.graceMs);
     for (const target of targets) {
+      await this.prisma.project.update({
+        where: { id: target.projectId },
+        data: { storeErasureDueAt: erasureDueAt },
+      });
       await this.prisma.projectIntegration.update({
         where: { id: target.id },
         data: {

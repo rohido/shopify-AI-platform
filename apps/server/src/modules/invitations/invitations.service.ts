@@ -209,13 +209,18 @@ export class InvitationsService {
     return { organizationId: invitation.organizationId };
   }
 
-  /** Unknown, revoked and accepted tokens all look the same from outside. */
+  /** Unknown, revoked and accepted tokens, and a deleted workspace's, all look the same from outside. */
   private async active(token: string) {
     const invitation = await this.prisma.invitation.findUnique({
       where: { tokenHash: hashToken(token) },
-      include: { organization: { select: { name: true } } },
+      include: { organization: { select: { name: true, status: true } } },
     });
-    if (!invitation || invitation.revokedAt || invitation.acceptedAt) {
+    if (
+      !invitation ||
+      invitation.revokedAt ||
+      invitation.acceptedAt ||
+      invitation.organization.status !== 'ACTIVE'
+    ) {
       throw AppError.notFound('Invitation');
     }
     return invitation;

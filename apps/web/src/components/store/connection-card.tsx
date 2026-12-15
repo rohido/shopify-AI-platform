@@ -28,6 +28,7 @@ import {
 import { useDisconnectStore, useSyncStore } from '@/lib/api/store';
 import { formatDateTime, formatRelative } from '@/lib/format';
 import { errorMessage } from '@/lib/forms';
+import { useActiveOrg } from '@/lib/org-context';
 import {
   CONNECTION_MODE_LABELS,
   CONNECTION_STATUS_META,
@@ -59,6 +60,7 @@ export function ConnectionCard({
 }) {
   const sync = useSyncStore(projectId);
   const disconnect = useDisconnectStore(projectId);
+  const { graceDays } = useActiveOrg().retention;
   const connection = overview.connection;
   if (!connection) {
     return null;
@@ -169,8 +171,9 @@ export function ConnectionCard({
                     Disconnect {connection.shop?.name ?? connection.shopDomain}?
                   </AlertDialogTitle>
                   <AlertDialogDescription>
-                    Stored tokens and all synced store data are deleted. To revoke access
-                    completely, also uninstall the app in the Shopify admin.
+                    Stored tokens and all synced store data are deleted now, and findings about the
+                    store’s records after {graceDays} days unless you connect it again. To revoke
+                    access completely, also uninstall the app in the Shopify admin.
                   </AlertDialogDescription>
                 </AlertDialogHeader>
                 <AlertDialogFooter>

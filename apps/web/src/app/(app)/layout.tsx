@@ -3,6 +3,7 @@
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { AppSidebar } from '@/components/app-shell/app-sidebar';
+import { NoWorkspace } from '@/components/app-shell/no-workspace';
 import { ThemeToggle } from '@/components/app-shell/theme-toggle';
 import { ErrorState, FullPageSpinner } from '@/components/common/query-state';
 import { Separator } from '@/components/ui/separator';
@@ -36,8 +37,12 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
     );
   }
 
+  if (me.data.organizations.length === 0) {
+    return <NoWorkspace />;
+  }
+
   return (
-    <OrgProvider organizations={me.data.organizations}>
+    <OrgProvider organizations={me.data.organizations} retention={me.data.retention}>
       <SidebarProvider>
         <AppSidebar user={me.data.user} />
         {/* A flex item grows to its widest content (wide tables) unless allowed to shrink. */}

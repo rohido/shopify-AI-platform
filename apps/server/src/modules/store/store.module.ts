@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { CrawlerNetworkModule } from '../../common/crawler/crawler-network.module.js';
 import { OrchestratorModule } from '../orchestrator/orchestrator.module.js';
 import { OrganizationsModule } from '../organizations/organizations.module.js';
+import { ErasureModule } from '../retention/retention.module.js';
 import { ShopifyAccessService } from './shopify-access.service.js';
 import { ShopifyPublicController } from './shopify-public.controller.js';
 import { ShopifyWebhookService } from './shopify-webhook.service.js';
@@ -13,7 +14,7 @@ import { StoreSyncHandler } from './store-sync.handler.js';
 
 /** API side: connect/disconnect, OAuth callback, webhooks, store data browser. */
 @Module({
-  imports: [OrganizationsModule, CrawlerNetworkModule],
+  imports: [OrganizationsModule, CrawlerNetworkModule, ErasureModule],
   controllers: [StoreController, ShopifyPublicController],
   providers: [
     ShopifyAccessService,

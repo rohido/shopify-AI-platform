@@ -1,20 +1,15 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
-import type { EvidenceItem, IssueDetailDto, IssueExplanationDto, RuleScope } from '@qa/core';
+import {
+  type EvidenceItem,
+  type IssueDetailDto,
+  type IssueExplanationDto,
+  STORE_RECORD_SCOPES,
+} from '@qa/core';
 import { findRule, type IssueSubject, issueExplanationRequest } from '@qa/engine';
 import { AppError } from '../../common/errors/app-error.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { IssuesService } from '../issues/issues.service.js';
 import { AiGatewayService } from './ai-gateway.service.js';
-
-/** Issues about store records: their data may not be public, so none of it is sent (D-067). */
-const RECORD_SCOPES: ReadonlySet<RuleScope> = new Set([
-  'PRODUCT',
-  'VARIANT',
-  'INVENTORY_LEVEL',
-  'COLLECTION',
-  'ARTICLE',
-  'MEDIA',
-]);
 
 const MAX_LIST_ITEMS = 10;
 
@@ -44,7 +39,9 @@ export function issueSubjectOf(
   issue: IssueDetailDto,
   store: { shopify: boolean; pages: boolean },
 ): IssueSubject {
-  const publicPage = store.pages && issue.pageUrl !== null && !RECORD_SCOPES.has(issue.entityType);
+  // Data of a store record may not be public, so none of it is sent (D-067).
+  const publicPage =
+    store.pages && issue.pageUrl !== null && !STORE_RECORD_SCOPES.has(issue.entityType);
   return {
     ruleId: issue.ruleId,
     module: issue.module,

@@ -14,7 +14,11 @@ export interface OutgoingMail {
 }
 
 /** What an email is about (stored on `email_messages.kind`). */
-export type EmailKind = 'AUDIT_COMPLETED' | 'NEW_CRITICAL_ISSUES' | 'INVITATION';
+export type EmailKind =
+  | 'AUDIT_COMPLETED'
+  | 'NEW_CRITICAL_ISSUES'
+  | 'INVITATION'
+  | 'WORKSPACE_DELETED';
 
 export interface MailTransport {
   send(mail: OutgoingMail & { from: string }): Promise<{ messageId: string }>;
