@@ -69,7 +69,8 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
               <ThemeToggle />
             </div>
           </header>
-          <main className="mx-auto w-full max-w-6xl flex-1 space-y-6 p-4 md:p-6">{children}</main>
+          {/* `SidebarInset` is the page's `main` already; a page has one. */}
+          <div className="mx-auto w-full max-w-6xl flex-1 space-y-6 p-4 md:p-6">{children}</div>
         </SidebarInset>
       </SidebarProvider>
     </OrgProvider>
