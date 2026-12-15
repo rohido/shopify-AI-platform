@@ -11,21 +11,7 @@ import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { QueueService } from '../../common/queue/queue.service.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
 import { PlansService } from '../plans/plans.service.js';
-
-export const SCHEDULE_JOB = 'schedule.fire';
-export const schedulerId = (projectId: string) => `schedule__${projectId}`;
-
-/** Cron pattern (UTC) of a schedule: weekly on a weekday or monthly on a day, at a full hour. */
-export function cronOf(schedule: {
-  frequency: 'WEEKLY' | 'MONTHLY';
-  dayOfWeek: number | null;
-  dayOfMonth: number | null;
-  hourUtc: number;
-}): string {
-  return schedule.frequency === 'WEEKLY'
-    ? `0 ${schedule.hourUtc} * * ${schedule.dayOfWeek ?? 1}`
-    : `0 ${schedule.hourUtc} ${schedule.dayOfMonth ?? 1} * *`;
-}
+import { cronOf, schedulerId, startTimer } from './schedule-timer.js';
 
 /**
  * Scheduled audits and audit emails per project (P6-05). Schedules are mirrored into BullMQ job
@@ -89,15 +75,7 @@ export class AutomationService {
     });
     const queue = this.queues.get(QUEUES.schedules);
     if (data.enabled) {
-      await queue.upsertJobScheduler(
-        schedulerId(projectId),
-        { pattern: cronOf(data), tz: 'UTC' },
-        {
-          name: SCHEDULE_JOB,
-          data: { projectId },
-          opts: { attempts: 3, backoff: { type: 'exponential', delay: 60_000 } },
-        },
-      );
+      await startTimer(queue, projectId, data);
     } else {
       await queue.removeJobScheduler(schedulerId(projectId));
     }

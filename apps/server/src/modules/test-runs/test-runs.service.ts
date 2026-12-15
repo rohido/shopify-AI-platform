@@ -274,34 +274,67 @@ export class TestRunsService {
     if (!run) {
       throw AppError.notFound('Audit');
     }
-    if (isTerminalRunStatus(run.status)) {
+    if (
+      isTerminalRunStatus(run.status) ||
+      !(await this.stop(org.organizationId, testRunId, actorUserId))
+    ) {
       throw AppError.conflict('RUN_NOT_CANCELLABLE', 'This audit has already finished');
     }
+    return this.get(org.organizationId, testRunId);
+  }
+
+  /** Ends an audit where it stands; false when it finished on its own in between. */
+  private async stop(
+    organizationId: string,
+    testRunId: string,
+    actorUserId: string | null,
+  ): Promise<boolean> {
     const now = new Date();
-    await this.prisma.$transaction(async (tx) => {
+    const stopped = await this.prisma.$transaction(async (tx) => {
       // Guarded: an audit that finished meanwhile stays finished, and is metered once.
       const { count } = await tx.testRun.updateMany({
         where: { id: testRunId, status: { notIn: [...TERMINAL_RUN_STATUSES] } },
         data: { status: 'CANCELLED', cancelledAt: now, completedAt: now },
       });
       if (count === 0) {
-        throw AppError.conflict('RUN_NOT_CANCELLABLE', 'This audit has already finished');
+        return false;
       }
       await tx.testJob.updateMany({
         where: { testRunId, status: { in: ['PENDING', 'RUNNING'] } },
         data: { status: 'CANCELLED', completedAt: now },
       });
       await this.usage.recordAudit(tx, testRunId, now);
+      return true;
     });
-    await this.progress.publish(testRunId);
-    await this.auditLog.record({
-      action: 'test_run.cancelled',
-      organizationId: org.organizationId,
-      actorUserId,
-      resourceType: 'test_run',
-      resourceId: testRunId,
+    if (stopped) {
+      await this.progress.publish(testRunId);
+      await this.auditLog.record({
+        action: 'test_run.cancelled',
+        organizationId,
+        actorUserId,
+        resourceType: 'test_run',
+        resourceId: testRunId,
+      });
+    }
+    return stopped;
+  }
+
+  /**
+   * Ends audits that began long ago and never finished: their jobs got lost, for example with a
+   * restored backup. One like that blocks every further audit of its store.
+   */
+  async stopAbandoned(startedBefore: Date): Promise<number> {
+    const abandoned = await this.prisma.testRun.findMany({
+      where: {
+        createdAt: { lt: startedBefore },
+        status: { notIn: [...TERMINAL_RUN_STATUSES] },
+      },
+      select: { id: true, organizationId: true },
     });
-    return this.get(org.organizationId, testRunId);
+    for (const { id, organizationId } of abandoned) {
+      await this.stop(organizationId, id, null);
+    }
+    return abandoned.length;
   }
 
   /** Stops every audit still going in the workspace, or in one of its projects. */
@@ -315,12 +348,7 @@ export class TestRunsService {
       select: { id: true },
     });
     for (const { id } of running) {
-      await this.cancel(org, actorUserId, id).catch((error: unknown) => {
-        // Finished on its own in between: nothing left to stop.
-        if (!(error instanceof AppError && error.errorCode === 'RUN_NOT_CANCELLABLE')) {
-          throw error;
-        }
-      });
+      await this.stop(org.organizationId, id, actorUserId);
     }
   }
 

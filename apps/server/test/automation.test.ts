@@ -12,8 +12,8 @@ import { defineRule, type Rule, runRules } from '@qa/engine';
 import type { Job } from 'bullmq';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { QueueService } from '../src/common/queue/queue.service.js';
-import { schedulerId } from '../src/modules/automation/automation.service.js';
 import { ScheduleHandler } from '../src/modules/automation/schedule.handler.js';
+import { schedulerId } from '../src/modules/automation/schedule-timer.js';
 import { NotificationHandler } from '../src/modules/notifications/notification.handler.js';
 import { IssueRecorder } from '../src/modules/rule-engine/issue-recorder.service.js';
 import { startFixtureSite } from './helpers/fixture-network.js';
@@ -179,6 +179,29 @@ describe('scheduled audits and notifications (P6-05)', () => {
       ).schedule,
     ).toBeNull();
     expect(await schedules().getJobScheduler(schedulerId(project.id))).toBeFalsy();
+  });
+
+  it('sets the timers again where Valkey lost them, as after a restored backup', async () => {
+    const [daily, weekly] = [
+      await createProject(owner),
+      await createProject(owner, 'https://b.example.com'),
+    ];
+    const body = { hourUtc: 5, modules: ['SEO'] };
+    await putSchedule(daily.id, { ...body, frequency: 'DAILY' }).expect(200);
+    await putSchedule(weekly.id, { ...body, frequency: 'WEEKLY', dayOfWeek: 1 }).expect(200);
+    const timer = (projectId: string) => schedules().getJobScheduler(schedulerId(projectId));
+    expect(await timer(daily.id)).toMatchObject({ pattern: '0 5 * * *' });
+
+    // Valkey doesn't know the first any more, has an old time for the second and one of nobody.
+    await schedules().removeJobScheduler(schedulerId(daily.id));
+    const gone = schedulerId(crypto.randomUUID());
+    for (const id of [schedulerId(weekly.id), gone]) {
+      await schedules().upsertJobScheduler(id, { pattern: '0 1 1 1 *', tz: 'UTC' });
+    }
+    await worker.get(ScheduleHandler).onApplicationBootstrap();
+    expect(await timer(daily.id)).toMatchObject({ pattern: '0 5 * * *', tz: 'UTC' });
+    expect(await timer(weekly.id)).toMatchObject({ pattern: '0 5 * * 1' });
+    expect(await schedules().getJobScheduler(gone)).toBeFalsy();
   });
 
   it('fires a scheduled audit like a member would, once at a time', async () => {

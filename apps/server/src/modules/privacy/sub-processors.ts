@@ -8,12 +8,9 @@ const KNOWN_HOSTS: [suffix: string, provider: Pick<SubProcessorDto, 'name' | 'lo
   ['sentry.io', { name: 'Sentry', location: 'United States' }],
 ];
 
-function providerAt(url: string): Pick<SubProcessorDto, 'name' | 'location'> {
-  const { hostname } = new URL(url);
-  const known = KNOWN_HOSTS.find(
-    ([suffix]) => hostname === suffix || hostname.endsWith(`.${suffix}`),
-  );
-  return known?.[1] ?? { name: hostname, location: null };
+function providerAt(host: string): Pick<SubProcessorDto, 'name' | 'location'> {
+  const known = KNOWN_HOSTS.find(([suffix]) => host === suffix || host.endsWith(`.${suffix}`));
+  return known?.[1] ?? { name: host, location: null };
 }
 
 /**
@@ -31,13 +28,12 @@ export function subProcessorsOf(
       purpose: 'Servers, database, stored files and backups',
       data: 'Everything the platform keeps',
     },
-    ...(mail.driver === 'ses'
+    ...(mail.smtp
       ? [
           {
-            name: 'Amazon Web Services (SES)',
+            ...providerAt(mail.smtp.host),
             purpose: 'Sending emails',
             data: 'Email addresses and the emails themselves',
-            location: mail.sesRegion ?? null,
           },
         ]
       : []),
@@ -54,7 +50,7 @@ export function subProcessorsOf(
     ...(ai.apiKey
       ? [
           {
-            ...providerAt(ai.baseUrl),
+            ...providerAt(new URL(ai.baseUrl).hostname),
             purpose: 'AI explanations and suggestions, where they are switched on',
             data: `Texts and pictures of audited stores${ai.privateDataAllowed ? ', also ones only the store’s admin shows' : ' that anyone can see'}; email addresses, phone numbers and credentials are taken out of the texts first`,
           },
@@ -73,7 +69,7 @@ export function subProcessorsOf(
     ...(sentry
       ? [
           {
-            ...providerAt(sentry.endpoint),
+            ...providerAt(new URL(sentry.endpoint).hostname),
             purpose: 'Reports about errors of the platform',
             data: 'Where the error happened in our code; no names, addresses or ids',
           },

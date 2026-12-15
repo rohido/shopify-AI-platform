@@ -167,7 +167,10 @@ function Policy({ policy }: { policy: PrivacyDto }) {
             project.
           </li>
           <li>Copies of crawled pages: {retention.pageCopyDays} days.</li>
-          <li>Technical logs, which hold no names, email or network addresses: up to 30 days.</li>
+          <li>
+            Technical logs hold no names, email or network addresses and are overwritten after a
+            while.
+          </li>
           <li>What was erased is gone from our backups after {retention.backupDays} more days.</li>
         </Points>
       </Section>

@@ -5682,7 +5682,7 @@
         "tags": [
           "Checks and automation"
         ],
-        "summary": "Audit a project daily, weekly or monthly",
+        "summary": "Audit a project every day, week or month",
         "description": "Who: Member.",
         "parameters": [
           {
@@ -6435,6 +6435,48 @@
         }
       }
     },
+    "/health/platform": {
+      "get": {
+        "operationId": "Health.all",
+        "tags": [
+          "Platform"
+        ],
+        "summary": "The platform as a whole, for an uptime monitor; 503 with the reasons otherwise",
+        "description": "Who: Anyone.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "degraded",
+                        "ok"
+                      ]
+                    },
+                    "problems": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "status",
+                    "problems"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/operations/queues": {
       "get": {
         "operationId": "Operations.queues",
@@ -6676,6 +6718,34 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/operations/problems": {
+      "get": {
+        "operationId": "Problems.problems",
+        "tags": [
+          "Platform"
+        ],
+        "summary": "What keeps the platform from doing its work, in words",
+        "description": "Who: Operator.",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
           }
         }
       }
@@ -7523,6 +7593,7 @@
           "frequency": {
             "type": "string",
             "enum": [
+              "DAILY",
               "WEEKLY",
               "MONTHLY"
             ]
@@ -14022,6 +14093,7 @@
       "ScheduleFrequency": {
         "type": "string",
         "enum": [
+          "DAILY",
           "MONTHLY",
           "WEEKLY"
         ]

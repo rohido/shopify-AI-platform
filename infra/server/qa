@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# The platform on this server. docs/DEPLOYMENT.md explains.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")"
+# The version that runs, as the last update wrote it down; logs and error reports carry it.
+RELEASE=$(cat .release 2>/dev/null || true)
+export RELEASE
+
+usage() {
+  cat <<'TEXT'
+./qa setup            first of all: writes .env with fresh keys, for you to fill in
+./qa update           builds this version, backs up and migrates the database, replaces the containers
+./qa restart          after a change in .env
+./qa status           containers, and whether the platform is well
+./qa logs [service]   follows the logs: web, api, worker, caddy, postgres, valkey, backup
+./qa backup [name]    a dump of the database right now; one is made every night anyway
+./qa restore <file>   replaces the database by a dump from the backups folder
+./qa run <script> …   set-operator, set-plan or restore-workspace, with its arguments
+TEXT
+}
+
+say() { printf '\n%s\n' "$*"; }
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+need_env() { [ -f .env ] || fail 'There is no .env yet: run ./qa setup first.'; }
+
+setup() {
+  [ ! -e .env ] || fail '.env exists already. Edit it, then ./qa restart.'
+  command -v openssl >/dev/null || fail 'openssl is missing.'
+  docker compose version >/dev/null || fail 'Docker with the Compose plugin is missing.'
+  (
+    umask 077
+    sed -e "s|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=$(openssl rand -hex 24)|" \
+        -e "s|^ENCRYPTION_KEY=.*|ENCRYPTION_KEY=$(openssl rand -base64 32)|" env.example >.env
+  )
+  say 'Wrote .env. Fill in DOMAIN, SMTP_URL, MAIL_FROM, SUPPORT_EMAIL and OUTBOUND_ADDRESSES, keep a
+copy of it somewhere else (without ENCRYPTION_KEY every connected store has to be connected again),
+then run ./qa update.'
+}
+
+# Reads .env the way the platform will, before anything that runs is replaced.
+check_settings() {
+  docker compose run --rm --no-deps --entrypoint node api --input-type=module --eval "
+    import { loadAppConfig } from './dist/common/config/app-config.js';
+    try { loadAppConfig(); } catch (error) { console.error(error.message); process.exit(1); }" ||
+    fail 'Nothing was replaced: correct .env, then try again.'
+}
+
+start() {
+  check_settings
+  docker compose up --detach --remove-orphans --wait
+  # The worker's first report takes a moment.
+  for _ in $(seq 30); do
+    [ "$(problems)" != 'All is well.' ] || break
+    sleep 2
+  done
+  status
+}
+
+problems() {
+  docker compose exec -T api node -e "
+    fetch('http://127.0.0.1:4000/api/v1/health/platform').then((r) => r.json()).then(({ problems }) =>
+      console.log(problems.length ? problems.join('\n') : 'All is well.'))"
+}
+
+update() {
+  need_env
+  mkdir -p "$(setting BACKUP_FOLDER ./backups)"
+  RELEASE=$(git describe --always --dirty --abbrev=8)
+  say "Building version $RELEASE"
+  docker compose --profile tools build --pull
+  docker compose up --detach --wait postgres valkey
+  local users
+  users=$(docker compose exec -T postgres psql -U qa -d qa -tAc "SELECT to_regclass('users')")
+  if [ -n "$users" ]; then
+    say 'Backing up the database'
+    backup "before-$RELEASE"
+  fi
+  say 'Migrating the database'
+  docker compose run --rm migrate
+  say 'Replacing the containers; a worker may take two minutes to finish what it is doing'
+  echo "$RELEASE" >.release
+  start
+  # What earlier versions left behind.
+  docker image prune --force >/dev/null
+  docker builder prune --force --filter until=336h >/dev/null
+}
+
+# A value of .env, read the way Compose reads it.
+setting() {
+  docker compose config --environment | sed -n "s|^$1=||p" | grep . || printf '%s\n' "$2"
+}
+
+status() {
+  docker compose ps --all --format 'table {{.Service}}\t{{.Status}}'
+  say "The platform: $(problems)"
+}
+
+backup() {
+  docker compose run --rm --no-deps backup now "${1:-$(date -u +%Y-%m-%d-%H%M)}"
+}
+
+restore() {
+  local file folder
+  folder=$(setting BACKUP_FOLDER ./backups)
+  file=$(basename "${1:?Which one? ./qa restore <file>, from the backups folder}")
+  [ -e "$folder/$file" ] || fail "There is no $file in $folder: $(ls "$folder")"
+  read -rp "This replaces the whole database by $file. Type 'restore' to go on: " answer
+  [ "$answer" = restore ] || fail 'Nothing was changed.'
+  docker compose stop web api worker
+  if ! docker compose run --rm backup restore "$file"; then
+    start
+    fail "$file could not be restored. The database is as it was."
+  fi
+  # The jobs in there belong to the database that is gone. Schedules come back by themselves.
+  docker compose exec -T valkey valkey-cli FLUSHALL
+  docker compose run --rm migrate
+  start
+}
+
+command=${1:-}
+[ $# -eq 0 ] || shift
+case "$command" in
+  setup) setup ;;
+  update) update ;;
+  restart) need_env; start ;;
+  status) need_env; status ;;
+  logs) need_env; docker compose logs --follow --tail 100 "$@" ;;
+  backup) need_env; backup "$@" ;;
+  restore) need_env; restore "$@" ;;
+  run)
+    need_env
+    script=${1:?Which script? set-operator, set-plan or restore-workspace}
+    shift
+    docker compose exec api node "dist/$script.js" "$@"
+    ;;
+  *) usage ;;
+esac

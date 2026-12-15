@@ -86,9 +86,14 @@ const reportName = (scope: string | undefined): Part => {
   return module ? `${MODULE_NAMES[module]} report` : 'whole report';
 };
 
-/** The schedule's cron pattern names a day of the month or a day of the week (`cronOf`). */
-const frequency = (pattern: string | undefined): Part =>
-  pattern === undefined ? null : pattern.split(' ')[2] === '*' ? 'weekly' : 'monthly';
+/** The schedule's cron pattern names a day of the month, a day of the week, or neither (`cronOf`). */
+function frequency(pattern: string | undefined): Part {
+  if (pattern === undefined) {
+    return null;
+  }
+  const [, , dayOfMonth, , dayOfWeek] = pattern.split(' ');
+  return dayOfMonth !== '*' ? 'monthly' : dayOfWeek !== '*' ? 'weekly' : 'daily';
+}
 
 function notifiedAbout({ onCompletion, onNewCritical }: AuditMetadata): Part {
   const about = [

@@ -1,15 +1,15 @@
 import { readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
-import { describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { type MockSmtp, startMockSmtp } from '../../../test/helpers/mock-smtp.js';
 import type { AppConfig } from '../config/app-config.js';
 import type { PrismaService } from '../prisma/prisma.service.js';
 import {
   FileMailTransport,
   MailService,
   type MailTransport,
-  SesMailTransport,
+  SmtpMailTransport,
 } from './mail.module.js';
 
 const mail = {
@@ -21,28 +21,39 @@ const mail = {
 };
 
 describe('mail transports', () => {
-  it('send through SES v2 with HTML and text parts', async () => {
-    const commands: SendEmailCommand[] = [];
-    const client = {
-      send: async (command: SendEmailCommand) => {
-        commands.push(command);
-        return { MessageId: 'ses-1', $metadata: {} };
-      },
-    } as unknown as Pick<SESv2Client, 'send'>;
-    expect(await new SesMailTransport(client).send(mail)).toEqual({ messageId: 'ses-1' });
-    expect(commands[0]?.input).toEqual({
-      FromEmailAddress: 'QA <no-reply@example.com>',
-      Destination: { ToAddresses: ['a@example.com'] },
-      Content: {
-        Simple: {
-          Subject: { Data: 'Hello', Charset: 'UTF-8' },
-          Body: {
-            Html: { Data: '<p>Hi</p>', Charset: 'UTF-8' },
-            Text: { Data: 'Hi', Charset: 'UTF-8' },
-          },
-        },
-      },
-    });
+  let smtp: MockSmtp;
+  beforeAll(async () => {
+    smtp = await startMockSmtp();
+  });
+  afterAll(() => smtp.close());
+  const transport = (login: { user: string; password: string } | null) =>
+    new SmtpMailTransport({ host: smtp.host, port: smtp.port, encrypted: false, login });
+
+  it('send to a mail server, as HTML and as text', async () => {
+    const to = ['a@example.com', 'b@example.com'];
+    const { messageId } = await transport(null).send({ ...mail, to });
+    expect(messageId).toMatch(/@/);
+    expect(smtp.messages).toHaveLength(1);
+    const [message] = smtp.messages;
+    expect(message?.to).toEqual(to);
+    for (const part of [
+      'From: QA <no-reply@example.com>',
+      'Subject: Hello',
+      'Content-Type: text/plain',
+      'Content-Type: text/html',
+      '<p>Hi</p>',
+      messageId,
+    ]) {
+      expect(message?.source).toContain(part);
+    }
+  });
+
+  it('never send a password to a server that offers no encryption', async () => {
+    smtp.commands.length = 0;
+    const login = { user: 'user', password: 's3cret' };
+    await expect(transport(login).send(mail)).rejects.toThrow();
+    expect(smtp.messages).toHaveLength(1);
+    expect(smtp.commands.join('\n')).not.toMatch(/AUTH|s3cret/);
   });
 
   it('write each email to disk in development', async () => {

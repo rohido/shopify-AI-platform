@@ -4,6 +4,7 @@ export const queryKeys = {
   privacy: ['privacy'] as const,
   /** The platform's own, for operators: no organization's. */
   queues: ['operations', 'queues'] as const,
+  problems: ['operations', 'problems'] as const,
   failedJobs: (queue: string, page: number) =>
     ['operations', 'queues', queue, 'failed', page] as const,
   org: (orgId: string) => ['org', orgId] as const,

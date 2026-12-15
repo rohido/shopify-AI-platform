@@ -225,7 +225,7 @@ export const SECTIONS: readonly Section[] = [
       },
       Automation: {
         schedule: 'When a project is audited by itself',
-        saveSchedule: 'Audit a project daily, weekly or monthly',
+        saveSchedule: 'Audit a project every day, week or month',
         removeSchedule: 'Stop auditing by itself',
         notifications: 'Who gets emails about a project, and about what',
         saveNotifications: 'Change who gets them',
@@ -265,6 +265,7 @@ export const SECTIONS: readonly Section[] = [
       Health: {
         live: 'The process runs',
         ready: 'Database and queue can be reached; 503 otherwise',
+        all: 'The platform as a whole, for an uptime monitor; 503 with the reasons otherwise',
       },
       Operations: {
         queues: 'Every queue with its load, workers and failed jobs',
@@ -272,6 +273,7 @@ export const SECTIONS: readonly Section[] = [
         retry: 'Give a failed job another try',
         discard: 'Remove a failed job',
       },
+      Problems: { problems: 'What keeps the platform from doing its work, in words' },
       ClientErrors: { report: 'Errors of the web app, sent by itself' },
       Privacy: { get: 'What the privacy policy says about this deployment; 404 without one' },
       ShopifyPublic: {

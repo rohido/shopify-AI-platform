@@ -1,0 +1,178 @@
+# The whole platform on one server. ./qa runs it; docs/DEPLOYMENT.md explains.
+name: qa
+
+x-logging: &logging
+  driver: local # rotated and compressed by Docker
+  options:
+    max-size: 20m
+    max-file: "5"
+
+# API and workers share code and settings. What follows from this file is set here, the rest in .env.
+x-server: &server
+  restart: unless-stopped
+  env_file: .env
+  environment:
+    NODE_ENV: production
+    API_PORT: "4000"
+    WEB_ORIGIN: https://${DOMAIN:?Set DOMAIN in .env}
+    TRUST_PROXY: "true"
+    DATABASE_URL: postgresql://qa:${POSTGRES_PASSWORD:?Run ./qa setup first}@postgres:5432/qa
+    REDIS_URL: redis://valkey:6379/0
+    ARTIFACTS_DIR: /data/files
+    BACKUP_DIR: /backups
+    RELEASE: ${RELEASE:-}
+  depends_on:
+    postgres:
+      condition: service_healthy
+    valkey:
+      condition: service_healthy
+  networks: [default, data]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  logging: *logging
+
+services:
+  # Certificate, HTTPS and the way to web and API. Left out when COMPOSE_PROFILES is empty, for a
+  # server whose own web server does that.
+  caddy:
+    image: caddy:2-alpine
+    profiles: [https]
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports: ["80:80", "443:443", "443:443/udp"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+    logging: *logging
+
+  web:
+    image: qa-web
+    build:
+      context: ../..
+      dockerfile: infra/docker/web.Dockerfile
+      args:
+        API_URL: http://api:4000
+    restart: unless-stopped
+    ports: ["127.0.0.1:${WEB_PORT:-3000}:3000"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/login').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      start_period: 30s
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+  api:
+    <<: *server
+    image: qa-api
+    build:
+      context: ../..
+      dockerfile: infra/docker/server.Dockerfile
+      target: api
+    ports: ["127.0.0.1:${API_PORT:-4000}:4000"]
+    volumes: ["files:/data"]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4000/api/v1/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 10s
+      start_period: 30s
+
+  # Runs the audits, with a browser in it. Its memory is capped, so that a heavy page can't take the
+  # database down with it.
+  worker:
+    <<: *server
+    image: qa-worker
+    build:
+      context: ../..
+      dockerfile: infra/docker/server.Dockerfile
+      target: worker
+    volumes: ["files:/data", "${BACKUP_FOLDER:-./backups}:/backups:ro"]
+    mem_limit: ${WORKER_MEMORY:-4g}
+    stop_grace_period: 2m
+
+  # Brings the database to the version of the code; ./qa update runs it.
+  migrate:
+    image: qa-migrate
+    build:
+      context: ../..
+      dockerfile: infra/docker/server.Dockerfile
+      target: migrate
+    profiles: [tools]
+    environment:
+      DATABASE_URL: postgresql://qa:${POSTGRES_PASSWORD}@postgres:5432/qa
+    networks: [data]
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: qa
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: qa
+    volumes: ["database:/var/lib/postgresql"]
+    shm_size: 256m
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qa -d qa"]
+      interval: 5s
+      retries: 20
+    networks: [data]
+    logging: *logging
+
+  valkey:
+    image: valkey/valkey:9-alpine
+    restart: unless-stopped
+    command: ["valkey-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    volumes: ["queues:/data"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      retries: 20
+    networks: [data]
+    logging: *logging
+
+  # One dump of the database every night, kept as long as the privacy policy says.
+  backup:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    entrypoint: ["/bin/sh", "/backup.sh"]
+    command: ["nightly"]
+    environment:
+      PGHOST: postgres
+      PGUSER: qa
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: qa
+      BACKUP_TIME: ${BACKUP_TIME:-01:30}
+      KEEP_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - ./backup.sh:/backup.sh:ro
+      - ${BACKUP_FOLDER:-./backups}:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [data]
+    logging: *logging
+
+volumes:
+  certificates:
+  database:
+  files:
+  queues:
+
+networks:
+  # Web and API; workers reach the stores through it.
+  default:
+  # Database and queues: nothing on it reaches the internet, or is reached from there.
+  data:
+    internal: true

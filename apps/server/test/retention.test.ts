@@ -26,8 +26,8 @@ import {
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../src/common/storage/artifact-storage.js';
 import { DAY_MS } from '../src/common/time/day.js';
 import type { Prisma } from '../src/generated/prisma/client.js';
-import { schedulerId } from '../src/modules/automation/automation.service.js';
 import { ScheduleHandler } from '../src/modules/automation/schedule.handler.js';
+import { schedulerId } from '../src/modules/automation/schedule-timer.js';
 import { EvidenceRetentionService } from '../src/modules/retention/evidence-retention.service.js';
 import {
   MAINTENANCE_JOB,
@@ -632,6 +632,46 @@ describe('retention and erasure (P13-10)', () => {
       });
       expect(left).toEqual([{ htmlStorageKey: null, metadata: { status: 200, title: '/' } }]);
     });
+  });
+
+  it('ends audits nothing works on any more, so the store can be audited again', async () => {
+    const [stuck, fresh] = [
+      await createProject(owner),
+      await createProject(owner, 'https://other.example.com'),
+    ];
+    const run = (project: ProjectDto, createdAt: Date) =>
+      t.prisma.testRun.create({
+        data: {
+          organizationId: owner.orgId,
+          projectId: project.id,
+          status: 'RUNNING',
+          modules: ['SEO'],
+          configuration: {},
+          createdAt,
+          startedAt: createdAt,
+          jobs: { create: { jobType: 'seo-audit', queueName: QUEUES.seoAudit, status: 'RUNNING' } },
+        },
+      });
+    const [lost, running] = [await run(stuck, ago(2 * DAY_MS)), await run(fresh, ago(60_000))];
+    const start = () =>
+      owner.agent
+        .post(`${API}/projects/${stuck.id}/test-runs`)
+        .set('x-organization-id', owner.orgId)
+        .send({ modules: ['SEO'] });
+    await start().expect(409);
+
+    await maintain();
+    const stateOf = (id: string) =>
+      t.prisma.testRun.findUniqueOrThrow({
+        where: { id },
+        select: { status: true, jobs: { select: { status: true } } },
+      });
+    expect(await stateOf(lost.id)).toEqual({
+      status: 'CANCELLED',
+      jobs: [{ status: 'CANCELLED' }],
+    });
+    expect(await stateOf(running.id)).toMatchObject({ status: 'RUNNING' });
+    await start().expect(202);
   });
 
   it('runs every part each night, also when one fails, and then reports the failure', async () => {

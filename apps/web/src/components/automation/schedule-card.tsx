@@ -49,6 +49,7 @@ import { MODULE_INFO, MODULE_ORDER } from '@/lib/modules';
 type FormInput = z.input<typeof auditScheduleSchema>;
 
 const FREQUENCY_ITEMS = [
+  { value: 'DAILY', label: 'Daily' },
   { value: 'WEEKLY', label: 'Weekly' },
   { value: 'MONTHLY', label: 'Monthly' },
 ];
@@ -167,7 +168,11 @@ function ScheduleForm({
 
   return (
     <Card>
-      <form onSubmit={(event) => void onSubmit(event)} noValidate>
+      <form
+        onSubmit={(event) => void onSubmit(event)}
+        noValidate
+        className="flex flex-col gap-(--card-spacing)"
+      >
         <CardHeader>
           <CardTitle>Scheduled audits</CardTitle>
           <CardDescription>
@@ -249,7 +254,7 @@ function ScheduleForm({
                       />
                     )}
                   />
-                ) : (
+                ) : frequency === 'MONTHLY' ? (
                   <Controller
                     control={form.control}
                     name="dayOfMonth"
@@ -262,7 +267,7 @@ function ScheduleForm({
                       />
                     )}
                   />
-                )}
+                ) : null}
                 <Controller
                   control={form.control}
                   name="hourUtc"

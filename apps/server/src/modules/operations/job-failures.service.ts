@@ -3,13 +3,11 @@ import { ALL_QUEUES, QUEUES, type QueueName } from '@qa/core';
 import { type Job, UnrecoverableError } from 'bullmq';
 import { z } from 'zod';
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
-import { MailService } from '../../common/mail/mail.module.js';
 import { ErrorReporter } from '../../common/observability/error-reporter.js';
-import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { redactPrivate } from '../../common/privacy/redaction.js';
 import { QueueService } from '../../common/queue/queue.service.js';
 import { jobsFailedEmail } from '../notifications/email-templates.js';
-import { LOG_JOB_FAILED } from './log-messages.js';
+import { OperatorMailService } from './operator-mail.service.js';
 
 export const FAILURE_DIGEST_JOB = 'failures.digest';
 export const failureDigestSchema = z.object({ since: z.number().int() });
@@ -31,10 +29,9 @@ export class JobFailuresService {
 
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
-    private readonly prisma: PrismaService,
     private readonly queues: QueueService,
     private readonly errors: ErrorReporter,
-    private readonly mail: MailService,
+    private readonly operators: OperatorMailService,
   ) {}
 
   /** Called for every failed attempt; only the last one of an unexpected failure counts. */
@@ -58,7 +55,7 @@ export class JobFailuresService {
       this.logger.warn(details, 'Job ended without a result');
       return;
     }
-    this.logger.error(details, LOG_JOB_FAILED);
+    this.logger.error(details, 'Job failed for good');
     this.errors.capture(error, {
       service: 'qa-worker',
       tags: { queue, ...(job ? { job: job.name } : {}) },
@@ -86,10 +83,6 @@ export class JobFailuresService {
   }
 
   async sendDigest(since: number): Promise<void> {
-    const operators = await this.prisma.user.findMany({
-      where: { isOperator: true },
-      select: { email: true },
-    });
     const until = since + this.config.alertIntervalMs;
     const failures = (
       await Promise.all(ALL_QUEUES.map((queue) => this.failuresOf(queue, since, until)))
@@ -97,13 +90,9 @@ export class JobFailuresService {
     if (failures.length === 0) {
       return;
     }
-    if (operators.length === 0) {
-      this.logger.warn({ failures }, 'Jobs failed, and there is no operator to tell');
-      return;
-    }
     const email = jobsFailedEmail({ failures, url: `${this.config.webOrigin}/operations` });
-    for (const { email: address } of operators) {
-      await this.mail.send('JOBS_FAILED', null, { to: [address], ...email });
+    if (!(await this.operators.tell('JOBS_FAILED', email))) {
+      this.logger.warn({ failures }, 'Jobs failed, and there is no operator to tell');
     }
   }
 

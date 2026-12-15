@@ -17,7 +17,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { useFailedJobAction, useFailedJobs, useQueues } from '@/lib/api/operations';
+import { useFailedJobAction, useFailedJobs, useProblems, useQueues } from '@/lib/api/operations';
 import { formatDateTime, formatRelative } from '@/lib/format';
 import { errorMessage } from '@/lib/forms';
 
@@ -155,6 +155,17 @@ function QueueRow({ queue, onFailed }: { queue: QueueStatusDto; onFailed: () => 
   );
 }
 
+/** What the worker that keeps watch found on the server (P13-04). */
+function Problems() {
+  const { data = [] } = useProblems();
+  return data.map((problem) => (
+    <Alert key={problem} variant="destructive">
+      <TriangleAlertIcon />
+      <AlertDescription>{problem}</AlertDescription>
+    </Alert>
+  ));
+}
+
 /** What the platform is working on, what waits and what failed (P13-05), for its operators. */
 export function QueuesView() {
   const queues = useQueues();
@@ -189,6 +200,8 @@ export function QueuesView() {
           Every queue has a worker, and nothing has failed this week.
         </p>
       ) : null}
+      {/* Without any worker nobody looks, and the alert above says it already. */}
+      {idle.length < queues.data.length ? <Problems /> : null}
       {open ? <FailedJobs key={open} queue={open} onClose={() => setOpen(null)} /> : null}
       <div className="rounded-xl ring-1 ring-foreground/10">
         <Table>

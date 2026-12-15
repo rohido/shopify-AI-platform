@@ -9,4 +9,4 @@
 apps/server/src/generated
 .git
 docs
-infra/terraform
+infra/server

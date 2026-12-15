@@ -67,6 +67,8 @@ RUN apt-get update \
 
 FROM chromium AS worker
 ENV NODE_ENV=production
+# Where a volume for the stored files goes (ARTIFACTS_DIR): it takes over who owns the folder.
+RUN mkdir /data && chown node:node /data
 WORKDIR /app
 COPY --from=build --chown=node:node /out ./
 USER node
@@ -77,6 +79,7 @@ CMD ["node", "--enable-source-maps", "dist/worker.js"]
 
 FROM node AS api
 ENV NODE_ENV=production
+RUN mkdir /data && chown node:node /data
 WORKDIR /app
 COPY --from=build --chown=node:node /out ./
 USER node

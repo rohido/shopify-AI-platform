@@ -31,7 +31,9 @@ import { RateLimitService } from '../auth/rate-limit.service.js';
 import { JobFailuresService } from './job-failures.service.js';
 import { OperationsService } from './operations.service.js';
 import { OperatorGuard } from './operator.guard.js';
-import { QueueMetricsService } from './queue-metrics.service.js';
+import { OperatorMailService } from './operator-mail.service.js';
+import { PlatformStatusService } from './platform-status.service.js';
+import { PlatformWatchService } from './platform-watch.service.js';
 
 /** The platform's queues, for its operators only. */
 @Controller('operations/queues')
@@ -73,6 +75,17 @@ export class OperationsController {
   }
 }
 
+@Controller('operations/problems')
+@UseGuards(OperatorGuard)
+export class ProblemsController {
+  constructor(private readonly status: PlatformStatusService) {}
+
+  @Get()
+  problems(): Promise<string[]> {
+    return this.status.problems();
+  }
+}
+
 const CLIENT_ERROR_LIMIT = { hits: 30, windowSeconds: 60 * 60 };
 
 /** Unexpected errors of the web app, passed on to the error service like the server's own. */
@@ -109,16 +122,20 @@ export class ClientErrorsController {
   }
 }
 
+@Module({ providers: [PlatformStatusService], exports: [PlatformStatusService] })
+export class PlatformStatusModule {}
+
 @Module({
-  imports: [AuthModule],
-  controllers: [OperationsController, ClientErrorsController],
+  imports: [AuthModule, PlatformStatusModule],
+  controllers: [OperationsController, ProblemsController, ClientErrorsController],
   providers: [OperationsService, OperatorGuard],
 })
 export class OperationsModule {}
 
-/** Worker side: what happens when a job fails, and the figures monitoring reads. */
+/** Worker side: what happens when a job fails, and the watch over the platform. */
 @Module({
-  providers: [JobFailuresService, QueueMetricsService],
+  imports: [PlatformStatusModule],
+  providers: [JobFailuresService, OperatorMailService, PlatformWatchService],
   exports: [JobFailuresService],
 })
 export class OperationsWorkerModule {}

@@ -1,15 +1,22 @@
+import { mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { INestApplicationContext } from '@nestjs/common';
 import type { FailedJobDto, MeResponse, Paginated, QueueStatusDto } from '@qa/core';
 import { ALL_QUEUES, QUEUES } from '@qa/core';
 import { type Job, UnrecoverableError } from 'bullmq';
+import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { APP_CONFIG } from '../src/common/config/app-config.js';
+import { APP_CONFIG, type AppConfig } from '../src/common/config/app-config.js';
 import { QueueService } from '../src/common/queue/queue.service.js';
+import { RedisService } from '../src/common/redis/redis.module.js';
 import {
   FAILURE_DIGEST_JOB,
   JobFailuresService,
 } from '../src/modules/operations/job-failures.service.js';
-import { QueueMetricsService } from '../src/modules/operations/queue-metrics.service.js';
+import { OperatorMailService } from '../src/modules/operations/operator-mail.service.js';
+import { PlatformStatusService } from '../src/modules/operations/platform-status.service.js';
+import { PlatformWatchService } from '../src/modules/operations/platform-watch.service.js';
 import { ProjectsService } from '../src/modules/projects/projects.service.js';
 import { ReportHandler } from '../src/modules/reports/report.handler.js';
 import { MaintenanceHandler } from '../src/modules/retention/maintenance.handler.js';
@@ -86,10 +93,87 @@ describe('operating the platform (P13-05)', () => {
     for (const queue of queues) {
       expect(queue, queue.name).toMatchObject({ waiting: 0, failed: 0, workers: 1 });
     }
-    expect(await worker.get(QueueMetricsService).measure()).toEqual({
-      waiting: 0,
-      active: 0,
-      oldestWaitSeconds: 0,
+  });
+
+  describe('keeping watch', () => {
+    const HOUR = 60 * 60_000;
+    let backups: string;
+    let config: AppConfig;
+
+    beforeAll(async () => {
+      backups = await mkdtemp(join(tmpdir(), 'qa-backups-'));
+      config = testConfig({ BACKUP_DIR: backups, ALERT_DISK_FREE_PERCENT: '0' });
+    });
+    afterAll(() => rm(backups, { recursive: true }));
+
+    /** The worker's look at the platform, with other settings than the running one's. */
+    const look = (settings: AppConfig, now = Date.now()) => {
+      const watch = new PlatformWatchService(
+        settings,
+        worker.get(QueueService),
+        worker.get(RedisService),
+        worker.get(PlatformStatusService, { strict: false }),
+        worker.get(OperatorMailService, { strict: false }),
+      );
+      return watch.look(now);
+    };
+    const health = async () => {
+      const { status, body } = await request(t.http).get(`${API}/health/platform`);
+      return [status, (body as { problems: string[] }).problems] as const;
+    };
+    const emails = () => t.prisma.emailMessage.count({ where: { kind: 'PLATFORM_PROBLEM' } });
+    const backup = async (name: string, at: number) => {
+      const file = join(backups, name);
+      await writeFile(file, 'dump');
+      await utimes(file, new Date(at), new Date(at));
+    };
+
+    it('tells an uptime monitor whether all is well', async () => {
+      expect(await health()).toEqual([503, [expect.stringMatching(/^No worker is running/)]]);
+      await backup('qa-old.dump', Date.now() - 50 * HOUR);
+      await backup('qa-new.dump', Date.now() - 3 * HOUR);
+      await look(config);
+      expect(await health()).toEqual([200, []]);
+      expect(await emails()).toBe(0);
+
+      vi.spyOn(t.prisma, '$queryRaw').mockRejectedValueOnce(new Error('gone'));
+      expect(await health()).toEqual([503, ['The database can’t be reached.']]);
+    });
+
+    it('starts with an empty installation, and says what it couldn’t look at', async () => {
+      const artifacts = { driver: 'file' as const, dir: join(backups, 'not-yet/files') };
+      await look({ ...config, artifacts, backupDir: join(backups, 'nowhere') });
+      expect(await health()).toEqual([
+        503,
+        [expect.stringMatching(/^The backups couldn’t be checked: ENOENT/)],
+      ]);
+    });
+
+    it('notices a late backup, a full disk and jobs that wait, and tells operators once a day', async () => {
+      await backup('qa-new.dump', Date.now() - 30 * HOUR);
+      await reports().pause();
+      await reports().add('report', {});
+      try {
+        const full = { ...config, alerts: { ...config.alerts, diskFreePercent: 101 } };
+        const problems = [
+          expect.stringMatching(/^Jobs have waited for more than 60 minutes/),
+          expect.stringMatching(/^The disk is almost full: \d+ % is left/),
+          'There is no database backup from the last day.',
+        ];
+        await look(full, Date.now() + 2 * HOUR);
+        expect(await health()).toEqual([503, problems]);
+        expect(await emails()).toBe(3);
+        await look(full, Date.now() + 2 * HOUR);
+        expect(await emails()).toBe(3);
+
+        const path = `${API}/operations/problems`;
+        expect((await operator.agent.get(path).expect(200)).body).toEqual(problems);
+        const other = await registerUser(t.http);
+        await other.agent.get(path).expect(404);
+      } finally {
+        await reports().obliterate({ force: true });
+        await reports().resume();
+      }
     });
   });
 

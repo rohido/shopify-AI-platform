@@ -171,6 +171,23 @@ export function workspaceDeletedEmail(input: {
   return { subject, html, text: [what, then, back].join('\n') };
 }
 
+/** For the platform's operators: something about the server needs a hand. */
+export function platformProblemEmail(input: {
+  text: string;
+  url: string;
+}): Omit<OutgoingMail, 'to'> {
+  const html = shell(
+    'The platform needs attention',
+    `<p style="font-size:14px">${esc(input.text)}</p>${button(input.url, 'Open the queues')}`,
+    'You receive this because you operate this platform; once a day while it lasts.',
+  );
+  return {
+    subject: 'The platform needs attention',
+    html,
+    text: [input.text, input.url].join('\n'),
+  };
+}
+
 /** For the platform's operators: what failed since the last such email, queue by queue. */
 export function jobsFailedEmail(input: {
   failures: { queue: string; count: number; reasons: string[] }[];

@@ -5,7 +5,7 @@ import { QueueService } from '../../common/queue/queue.service.js';
 import { ARTIFACT_KINDS, projectPrefix } from '../../common/storage/artifact-keys.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
 import { Prisma } from '../../generated/prisma/client.js';
-import { schedulerId } from '../automation/automation.service.js';
+import { schedulerId } from '../automation/schedule-timer.js';
 import { BillingService } from '../billing/billing.service.js';
 import { purgeStoreData } from '../store/store-data.writer.js';
 

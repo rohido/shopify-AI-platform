@@ -12,6 +12,7 @@ import {
   failureDigestSchema,
   JobFailuresService,
 } from '../operations/job-failures.service.js';
+import { TestRunsService } from '../test-runs/test-runs.service.js';
 import { ErasureService } from './erasure.service.js';
 import { EvidenceRetentionService } from './evidence-retention.service.js';
 
@@ -20,12 +21,15 @@ const SCHEDULER_ID = 'maintenance';
 
 /** Dispatched outbox rows are only kept to look into a delivery. */
 const OUTBOX_RETENTION_MS = 7 * DAY_MS;
+/** No audit takes a day, waiting for its turn included. */
+const ABANDONED_AFTER_MS = DAY_MS;
 
 /**
- * The platform's housekeeping. The nightly clean-up (P13-10, D-076): erases what was deleted once its grace period is over, ages
- * evidence and drops rows nothing reads any more. Each part runs even when another fails, and the
- * job fails at the end if one did, so it is retried and shows up among failed jobs. The same queue
- * sends the operators' digest of failed jobs (P13-05).
+ * The platform's housekeeping. The nightly clean-up (P13-10, D-076) erases what was deleted once its
+ * grace period is over, ages evidence, ends audits whose jobs got lost and drops rows nothing reads
+ * any more. Each part runs even when another fails, and the job fails at the end if one did, so it
+ * is retried and shows up among failed jobs. The same queue sends the operators' digest of failed
+ * jobs (P13-05).
  */
 @Injectable()
 export class MaintenanceHandler implements QueueHandler, OnApplicationBootstrap {
@@ -40,6 +44,7 @@ export class MaintenanceHandler implements QueueHandler, OnApplicationBootstrap 
     private readonly evidence: EvidenceRetentionService,
     private readonly auditLog: AuditLogService,
     private readonly failures: JobFailuresService,
+    private readonly testRuns: TestRunsService,
   ) {}
 
   /** Whichever worker consumes the queue keeps its schedule, with the pattern configured now. */
@@ -73,6 +78,7 @@ export class MaintenanceHandler implements QueueHandler, OnApplicationBootstrap 
       pageCopies: () => this.evidence.expirePageCopies(before(now, pageCopiesMs)),
       evidence: () => this.evidence.expireEvidence(before(now, evidenceMs)),
       rows: () => this.dropStaleRows(now, before(now, evidenceMs)),
+      abandonedAudits: () => this.testRuns.stopAbandoned(before(now, ABANDONED_AFTER_MS)),
     };
     const failed: string[] = [];
     for (const [part, run] of Object.entries(parts)) {

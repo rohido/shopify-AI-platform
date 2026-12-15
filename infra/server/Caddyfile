@@ -1,0 +1,21 @@
+# HTTPS for the platform: Caddy gets and renews the certificate of DOMAIN by itself. It writes no
+# access log, so no visitor's address is kept.
+{$DOMAIN} {
+	encode zstd gzip
+	header Strict-Transport-Security max-age=31536000
+
+	handle /api/* {
+		reverse_proxy api:4000 {
+			# The progress of an audit is a stream: every line goes out at once.
+			flush_interval -1
+			# While ./qa update replaces a container, requests wait for the new one.
+			lb_try_duration 30s
+		}
+	}
+
+	handle {
+		reverse_proxy web:3000 {
+			lb_try_duration 30s
+		}
+	}
+}

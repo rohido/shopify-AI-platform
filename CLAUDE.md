@@ -32,7 +32,8 @@ apps/server     NestJS 12 — src/main.ts = API, src/worker.ts = BullMQ workers 
 packages/core   shared contracts: enums, zod schemas, queue payloads, normalized domain models
 packages/*      pure engines added per phase: crawler (P1), engine (P2), shopify (P3), browser (P5),
                 figma (P10), ai (P12)
-docs/           PLAN.md (status), DECISIONS.md (why)
+infra/          docker/ (images), server/ (one Linux server: Compose, Caddy, backups, `qa` script)
+docs/           PLAN.md (status), DECISIONS.md (why), guides, API reference (generated)
 ```
 
 ## Non-negotiable rules
@@ -90,7 +91,9 @@ docs/           PLAN.md (status), DECISIONS.md (why)
 - Prefer HTTP crawling over a browser; browser work only on sampled templates.
 - Free data sources first (PageSpeed Insights, open-source axe/pixelmatch/sharp/lighthouse).
 - AI is optional, cached and budget-capped, on the cheapest model that passes the eval (DECISIONS D-026); deterministic checks first.
-- Store screenshots as WebP with S3 lifecycle expiry; avoid paid SaaS when open source is good.
+- Store screenshots as WebP and let them age (D-076); avoid paid SaaS when open source is good.
+- The platform runs on one ordinary Linux server, not on AWS (Aditya, 2026-12-15; D-083): no Terraform,
+  nothing that only one cloud has. Open protocols (SMTP, S3) are fine.
 
 **Product correctness (PRD intent)**
 
@@ -198,11 +201,19 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   `DEFAULT_AUDIT_CONFIGURATION`, with a `.default()` only in `auditConfigurationSchema` (runs stored
   before it existed). Never put a default on a schema whose output is merged over other settings.
 - Keys of stored files come from `common/storage/artifact-keys.ts` only: kind, then project, then audit
-  (D-075). S3 lifecycle rules and erasure go by those prefixes, so a key built elsewhere is never
+  (D-075). Ageing and erasure go by those prefixes, so a key built elsewhere is never
   cleaned up.
 - Throw bullmq's `UnrecoverableError` only for what the store or its owner has to fix: such failures
   alert nobody (D-078). Everything else that fails for good goes to the error service and into the
-  operators' email. Log messages monitoring looks for live in `operations/log-messages.ts`.
+  operators' email. What can go wrong quietly on the server itself is looked at every minute by
+  `PlatformWatchService` (D-083): its problems are sentences people read, in emails and the health check.
+- Valkey can be lost (a restored backup, another server): whatever lives only there has to come back from
+  the database when a worker starts, like the timers of scheduled audits (`ScheduleHandler`) and the nightly
+  job. An audit whose jobs are gone is ended by the nightly clean-up after a day.
+- An empty environment variable counts as unset (`loadAppConfig`), because `.env` files have lines left empty.
+- `infra/server/qa` and `backup.sh`: run `shellcheck` on them (Docker image `koalaman/shellcheck`) and the whole
+  stack once after a change, with `DOMAIN=localhost` (Caddy makes its own certificate). `set -e` doesn't hold
+  inside a function whose result is tested: chain with `&&`.
 - Error reports never carry a request, an id or a name: pass `ErrorReporter.capture` tags with the
   route's pattern or the queue, nothing else.
 - Deleting only marks; `ErasureService` erases after the grace period (D-076). A new table gets a

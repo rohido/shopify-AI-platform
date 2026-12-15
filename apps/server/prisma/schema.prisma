@@ -1212,6 +1212,7 @@ model ShareLink {
 }
 
 enum ScheduleFrequency {
+  DAILY
   WEEKLY
   MONTHLY
 }

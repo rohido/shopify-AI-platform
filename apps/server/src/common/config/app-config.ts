@@ -19,7 +19,7 @@ const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
   // Ports, origins and the sender address have no defaults: a guessed value quietly breaks the
-  // Origin guard, links in emails or SES delivery, so a missing one stops startup instead.
+  // Origin guard, links in emails or their delivery, so a missing one stops startup instead.
   API_PORT: z.coerce.number().int().min(1).max(65535),
   WEB_ORIGIN: z.url(),
   DATABASE_URL: z.url(),
@@ -84,11 +84,13 @@ const envSchema = z.object({
     .regex(/^\d+(,\d+)*$/, 'must be seconds, comma-separated')
     .default('600,900')
     .transform((value) => value.split(',').map(Number)),
-  /** `file` writes emails to MAIL_DIR (development); `ses` sends through Amazon SES. */
-  MAIL_DRIVER: z.enum(['file', 'ses']).default('file'),
   MAIL_FROM: z.string().min(3),
+  /**
+   * The mail server emails go out through: `smtps://user:password@host:465`, or `smtp://…:587` with
+   * STARTTLS. Without one they are written to MAIL_DIR (development only).
+   */
+  SMTP_URL: z.url({ protocol: /^smtps?$/ }).optional(),
   MAIL_DIR: z.string().min(1).default('.data/mail'),
-  SES_REGION: z.string().min(1).optional(),
   /**
    * Free Google Cloud API key with the PageSpeed Insights and Chrome UX Report APIs enabled
    * (P7-04). Without it PageSpeed Insights is not used: keyless calls share an exhausted quota.
@@ -229,6 +231,12 @@ const envSchema = z.object({
   SENTRY_DSN: z.url().optional(),
   /** Operators get one email about failed jobs per interval at most. */
   ALERT_INTERVAL_MINUTES: z.coerce.number().int().min(1).max(1_440).default(15),
+  /** When operators are told, and the health check fails: a job waiting this long, … */
+  ALERT_QUEUE_WAIT_MINUTES: z.coerce.number().int().min(1).max(10_080).default(60),
+  /** … less room than this on the disk, … */
+  ALERT_DISK_FREE_PERCENT: z.coerce.number().int().min(0).max(90).default(10),
+  /** … or no database backup (*.dump) from the last day in this folder. Unset: not checked. */
+  BACKUP_DIR: z.string().min(1).optional(),
   /** Where people reach whoever runs this deployment; shown in emails and legal texts. */
   SUPPORT_EMAIL: z.email().optional(),
   /**
@@ -271,7 +279,18 @@ export interface AppConfig {
   browserPageIntervalMs: number;
   browserCartIntervalMs: number;
   browserBlockCooldownsMs: readonly number[];
-  mail: { driver: 'file' | 'ses'; from: string; dir: string; sesRegion: string | null };
+  mail: {
+    from: string;
+    /** Where emails are written without a mail server. */
+    dir: string;
+    smtp: {
+      host: string;
+      port: number;
+      /** Encrypted from the first byte, instead of after STARTTLS. */
+      encrypted: boolean;
+      login: { user: string; password: string } | null;
+    } | null;
+  };
   pagespeedApiKey: string | null;
   localLighthouse: boolean;
   figma: { apiUrl: string; maxBodyBytes: number; maxSelectedFrames: number };
@@ -329,6 +348,8 @@ export interface AppConfig {
   deployment: { name: string; release: string | null };
   sentry: { endpoint: string; publicKey: string } | null;
   alertIntervalMs: number;
+  alerts: { queueWaitMs: number; diskFreePercent: number };
+  backupDir: string | null;
 }
 
 export interface AiPrice {
@@ -377,7 +398,9 @@ function parseHostOverrides(raw: string, isProduction: boolean): AppConfig['craw
 
 /** Parses and validates process environment once at startup; fails fast with a readable message. */
 export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfig {
-  const result = envSchema.safeParse(source);
+  // A line left empty in .env means "not set".
+  const settings = Object.entries(source).filter(([, value]) => value !== '');
+  const result = envSchema.safeParse(Object.fromEntries(settings));
   if (!result.success) {
     const problems = result.error.issues
       .map((issue) => `  - ${issue.path.join('.')}: ${issue.message}`)
@@ -417,12 +440,7 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
     browserPageIntervalMs: env.BROWSER_PAGE_INTERVAL_MS,
     browserCartIntervalMs: env.BROWSER_CART_INTERVAL_MS,
     browserBlockCooldownsMs: env.BROWSER_BLOCK_COOLDOWNS_S.map((seconds) => seconds * 1000),
-    mail: {
-      driver: env.MAIL_DRIVER,
-      from: env.MAIL_FROM,
-      dir: env.MAIL_DIR,
-      sesRegion: env.SES_REGION ?? null,
-    },
+    mail: { from: env.MAIL_FROM, dir: env.MAIL_DIR, smtp: parseSmtp(env) },
     pagespeedApiKey: env.PAGESPEED_API_KEY ?? null,
     localLighthouse: env.LOCAL_LIGHTHOUSE,
     figma: {
@@ -478,6 +496,11 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
     deployment: { name: env.DEPLOYMENT_NAME ?? env.NODE_ENV, release: env.RELEASE ?? null },
     sentry: env.SENTRY_DSN ? parseSentryDsn(env.SENTRY_DSN) : null,
     alertIntervalMs: env.ALERT_INTERVAL_MINUTES * 60_000,
+    alerts: {
+      queueWaitMs: env.ALERT_QUEUE_WAIT_MINUTES * 60_000,
+      diskFreePercent: env.ALERT_DISK_FREE_PERCENT,
+    },
+    backupDir: env.BACKUP_DIR ?? null,
   };
 }
 
@@ -493,6 +516,25 @@ function parseSentryDsn(raw: string): AppConfig['sentry'] {
   return {
     endpoint: `${protocol}//${host}${path}/api/${project}/envelope/`,
     publicKey: username,
+  };
+}
+
+function parseSmtp({ SMTP_URL, NODE_ENV }: z.infer<typeof envSchema>): AppConfig['mail']['smtp'] {
+  if (!SMTP_URL) {
+    if (NODE_ENV === 'production') {
+      throw new Error('SMTP_URL is missing: invitations and password links could not be sent');
+    }
+    return null;
+  }
+  const { protocol, hostname, port, username, password } = new URL(SMTP_URL);
+  const encrypted = protocol === 'smtps:';
+  return {
+    host: hostname,
+    port: port ? Number(port) : encrypted ? 465 : 587,
+    encrypted,
+    login: username
+      ? { user: decodeURIComponent(username), password: decodeURIComponent(password) }
+      : null,
   };
 }
 

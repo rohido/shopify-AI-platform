@@ -22,8 +22,7 @@ describe('subProcessorsOf', () => {
 
   it('lists a service once its settings are there, with where it is', () => {
     const all = listed({
-      MAIL_DRIVER: 'ses',
-      SES_REGION: 'eu-west-1',
+      SMTP_URL: 'smtps://user:password@smtp.mail.example:465',
       DEFAULT_PLAN: 'FREE',
       STRIPE_SECRET_KEY: 'sk_test_key',
       STRIPE_WEBHOOK_SECRET: 'whsec_test',
@@ -34,7 +33,7 @@ describe('subProcessorsOf', () => {
     });
     expect(all.map(({ name, location }) => [name, location])).toEqual([
       ['Example Hosting', 'India'],
-      ['Amazon Web Services (SES)', 'eu-west-1'],
+      ['smtp.mail.example', null],
       ['Stripe', 'United States and Ireland'],
       ['Alibaba Cloud (Model Studio)', 'Singapore'],
       ['Google (PageSpeed Insights, Chrome UX Report)', 'United States'],

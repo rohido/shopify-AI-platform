@@ -1,0 +1,32 @@
+# For a server whose own nginx answers on ports 80 and 443 (COMPOSE_PROFILES is empty in .env). Set the
+# name and the certificate as for your other sites; the ports are WEB_PORT and API_PORT of .env.
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name qa.example.com;
+    ssl_certificate     /etc/letsencrypt/live/qa.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/qa.example.com/privkey.pem;
+
+    add_header Strict-Transport-Security "max-age=31536000" always;
+    # No visitor's address is kept; the privacy policy says so.
+    access_log off;
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    # The API counts attempts to sign in by this address.
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    # Straight to the API, not through the web app.
+    location /api/ {
+        proxy_pass http://127.0.0.1:4000;
+        # The progress of an audit is a stream.
+        proxy_buffering off;
+        proxy_read_timeout 5m;
+    }
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+    }
+}

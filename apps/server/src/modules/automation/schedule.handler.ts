@@ -1,27 +1,56 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { QUEUES, scheduleJobPayloadSchema } from '@qa/core';
 import type { Job } from 'bullmq';
+import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { AppError } from '../../common/errors/app-error.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { QueueService } from '../../common/queue/queue.service.js';
 import type { QueueHandler } from '../../worker/queue-handler.js';
 import { TestRunsService } from '../test-runs/test-runs.service.js';
-import { schedulerId } from './automation.service.js';
+import { cronOf, schedulerId, startTimer } from './schedule-timer.js';
 
 /**
  * Fires a scheduled audit (P6-05): creates the run exactly like a member would (outbox, one
  * active run per project). Schedules of archived or deleted projects remove themselves.
  */
 @Injectable()
-export class ScheduleHandler implements QueueHandler {
+export class ScheduleHandler implements QueueHandler, OnApplicationBootstrap {
   readonly queue = QUEUES.schedules;
   private readonly logger = new Logger(ScheduleHandler.name);
 
   constructor(
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly prisma: PrismaService,
     private readonly queues: QueueService,
     private readonly testRuns: TestRunsService,
   ) {}
+
+  /**
+   * The database knows the schedules, Valkey holds their timers. After a restored backup, or on a
+   * new server, the two don't match: without this, scheduled audits would stop without a word.
+   */
+  async onApplicationBootstrap(): Promise<void> {
+    if (!this.config.workerQueues.includes(this.queue)) {
+      return;
+    }
+    const queue = this.queues.get(this.queue);
+    const [schedules, timers] = await Promise.all([
+      this.prisma.auditSchedule.findMany({ where: { enabled: true } }),
+      queue.getJobSchedulers(),
+    ]);
+    const wanted = new Map(schedules.map((each) => [schedulerId(each.projectId), each]));
+    for (const { key } of timers.filter((timer) => !wanted.has(timer.key))) {
+      await queue.removeJobScheduler(key);
+    }
+    const running = new Map(timers.map(({ key, pattern }) => [key, pattern]));
+    const missing = [...wanted].filter(([id, schedule]) => running.get(id) !== cronOf(schedule));
+    for (const [, schedule] of missing) {
+      await startTimer(queue, schedule.projectId, schedule);
+    }
+    if (missing.length > 0) {
+      this.logger.log({ schedules: missing.length }, 'Timers of scheduled audits set again');
+    }
+  }
 
   async handle(job: Job): Promise<void> {
     const { projectId } = scheduleJobPayloadSchema.parse(job.data);

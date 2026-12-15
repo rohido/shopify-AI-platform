@@ -460,8 +460,8 @@ export const auditScheduleSchema = z
     enabled: z.boolean().default(true),
   })
   .refine(
-    (value) =>
-      value.frequency === 'WEEKLY' ? value.dayOfWeek !== null : value.dayOfMonth !== null,
+    ({ frequency, dayOfWeek, dayOfMonth }) =>
+      frequency === 'DAILY' || (frequency === 'WEEKLY' ? dayOfWeek : dayOfMonth) !== null,
     {
       message: 'Pick the day the audit runs',
       path: ['frequency'],

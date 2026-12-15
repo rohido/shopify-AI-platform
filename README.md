@@ -110,8 +110,8 @@ packages/
   core/         Shared contracts: enums, zod schemas, queue payloads, API response types
   ai/           OpenAI-compatible AI client (Model Studio): structured answers, sized requests
 infra/docker/   Dockerfiles (server image runs API or worker; web is a Next standalone server)
-infra/terraform/ AWS modules (checked with `terraform validate` and `terraform test`)
-docs/           PLAN.md, DECISIONS.md, SHOPIFY-APP-STORE.md (what a listing would take)
+infra/server/   The platform on one Linux server: Compose file, Caddy, backups and the `qa` script
+docs/           PLAN.md, DECISIONS.md, guides, SHOPIFY-APP-STORE.md (what a listing would take)
 ```
 
 ## How an audit runs
@@ -124,6 +124,11 @@ POST /api/v1/projects/:id/test-runs → test_run + outbox row (one transaction)
 ```
 
 Module engines arrive phase by phase (see the plan); until then their jobs finish as `SKIPPED`.
+
+## Running it on a server
+
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md): one ordinary Linux server, `./qa setup` and `./qa update` in
+`infra/server`.
 
 ## Docker
 
@@ -234,14 +239,17 @@ On a developer's machine that is the office or home connection's public address.
 
 ## Stored files
 
-Page copies, screenshots, recordings and PDF reports go to `ARTIFACTS_DIR`, or to a private S3 bucket
-when more than one server needs them:
+Page copies, screenshots, recordings and PDF reports go to the folder `ARTIFACTS_DIR`. When more than one
+server needs them, any storage that speaks S3 can hold them (MinIO, Cloudflare R2, Hetzner…), in a private
+bucket:
 
 ```bash
 ARTIFACTS_DRIVER=s3
-S3_BUCKET=…              # infra/terraform/modules/artifacts creates one, with the policy the server needs
-S3_REGION=…              # default: AWS_REGION
-# S3_ENDPOINT=…          # storage that speaks S3 outside AWS
+S3_ENDPOINT=…            # address of the storage
+S3_BUCKET=…
+S3_REGION=…              # what the storage calls its region
+AWS_ACCESS_KEY_ID=…      # its keys, under the names every S3 client knows
+AWS_SECRET_ACCESS_KEY=…
 ```
 
 ## How long things are kept
@@ -264,19 +272,20 @@ Admins restore a deleted project from the Projects page. A deleted workspace com
 pnpm --filter @qa/server operator:set you@example.com on   # you need an account first
 ```
 
-Operators see the **Operations** page (queues, workers, failed jobs) and get an email when jobs fail.
-With `SENTRY_DSN` set, unexpected errors of the API, workers and web app also go to Sentry, or to
-anything that takes its reports (GlitchTip…). Logs are JSON lines on stdout;
-`DEPLOYMENT_NAME` and `RELEASE` mark them. On AWS, `infra/terraform/modules/monitoring` turns them into
-metrics and alarms.
+Operators see the **Operations** page (queues, workers, failed jobs). They get an email when jobs fail, when
+jobs wait too long (`ALERT_QUEUE_WAIT_MINUTES`), when the disk fills up (`ALERT_DISK_FREE_PERCENT`) and
+when `BACKUP_DIR` has no database dump of the last day. `/api/v1/health/platform` answers 503 with the same
+reasons, for an uptime monitor. With `SENTRY_DSN` set, unexpected errors of the API, workers and web app
+also go to Sentry, or to anything that takes its reports (GlitchTip…). Logs are JSON lines on stdout;
+`DEPLOYMENT_NAME` and `RELEASE` mark them.
 
 ## Email
 
-The API and worker send email through `MAIL_DRIVER`: `file` (default) writes every message to
-`MAIL_DIR` (`apps/server/.data/mail`, one `.json` + `.html` per email — open the HTML to see
-invitations and audit notifications), `ses` sends through Amazon SES v2 with the standard AWS
-credential chain (`SES_REGION`). `MAIL_FROM` is always required (with SES, on a verified domain).
-Every attempt is logged in the `email_messages` table.
+The API and worker send email through the SMTP server of any mail provider:
+`SMTP_URL=smtps://user:password@smtp.example.com:465`, or `smtp://…:587` with STARTTLS. Production needs it.
+Without it, in development, every message is written to `MAIL_DIR` (`apps/server/.data/mail`, one `.json` +
+`.html` per email — open the HTML to see invitations and audit notifications). `MAIL_FROM` is always
+required. Every attempt is logged in the `email_messages` table.
 
 ## Testing
 

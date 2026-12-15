@@ -183,7 +183,7 @@ stored in the DB with key id + nonce. Avoids $0.40/secret/month per connected st
 Manager while keeping tokens encrypted at rest, out of logs and away from the frontend.
 Deviation from PRD §18.3 wording, same security goal.
 
-### D-017 · Infrastructure in two stages
+### D-017 · Infrastructure in two stages · _replaced by D-083_
 
 Starter: single ARM EC2 + Docker Compose (api, web, workers, Postgres or small RDS, Valkey) + S3 —
 roughly $40–70/month. Scale: PRD target (ECS Fargate with Fargate Spot for retryable browser workers,
@@ -1829,3 +1829,28 @@ policy can only promise what the app can do.
   in (D-081), tokens of invitations and share links in request logs (now masked), and that only the texts sent
   to the AI are freed of personal data, not the pictures.
 - It is a draft for a lawyer to read, not legal advice; the runbook says so.
+
+### D-083 · One ordinary server instead of AWS (Phase 13) · 2026-12-15 · _replaces D-017 and the AWS parts of D-075 and D-078_
+
+Aditya: the platform is hosted on a normal server, not on AWS. The client's PRD names AWS and Terraform among
+its deliverables; if the client insists, the container images run there as well.
+
+- **One Linux server, Docker Compose, one script.** `infra/server/qa` sets up, updates, backs up and restores.
+  An update builds the new version next to the running one, checks the settings, saves and migrates the
+  database, then replaces the containers while Caddy holds requests: none failed in a test with 665 of
+  them. Images are built on the server from the checkout, so there is no registry and no pipeline (D-048).
+- **Caddy** gets and renews the certificate. A server that has a web server already leaves it out.
+- **SMTP instead of Amazon SES:** every provider speaks it, SES included. A password never goes to a server that
+  offers no encryption. Files stay in a folder; the S3 driver remains for storage of any provider, should
+  there ever be a second server.
+- **The platform watches its server itself,** because nobody else does: backups that didn't happen, a full disk,
+  jobs that wait. Operators get an email, and one address (`/health/platform`) tells any uptime monitor, which
+  also notices when the whole server is gone. This replaces the CloudWatch metrics and alarms.
+- **What only Valkey knew comes back from the database.** After a restored backup scheduled audits would have
+  stopped without a word; now each worker sets their timers when it starts. Audits whose jobs got
+  lost, and which block every further one of their store, are ended after a day.
+- **Daily schedules** exist now: the Pro and Agency plans are sold with daily audits, but only weekly and
+  monthly ones could be set.
+- Left out: running Chromium in its own sandbox inside the container. It needs a security profile that depends on
+  the server's kernel and AppArmor; the worker runs without rights, and its browser reaches public addresses
+  only (D-046).

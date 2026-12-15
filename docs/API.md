@@ -199,7 +199,7 @@ Which checks run and how strict they are, when audits run, and who hears about i
 | `PUT /projects/{projectId}/rules/{ruleId}` | Set a check for a project: on or off, severity, limits | Member |
 | `DELETE /projects/{projectId}/rules/{ruleId}` | Back to the check’s defaults | Member |
 | `GET /projects/{projectId}/schedule` | When a project is audited by itself | Viewer |
-| `PUT /projects/{projectId}/schedule` | Audit a project daily, weekly or monthly | Member |
+| `PUT /projects/{projectId}/schedule` | Audit a project every day, week or month | Member |
 | `DELETE /projects/{projectId}/schedule` | Stop auditing by itself | Member |
 | `GET /projects/{projectId}/notifications` | Who gets emails about a project, and about what | Viewer |
 | `PUT /projects/{projectId}/notifications` | Change who gets them | Member |
@@ -236,10 +236,12 @@ For whoever runs the platform, and for services that call it.
 | --- | --- | --- |
 | `GET /health/live` | The process runs | Anyone |
 | `GET /health/ready` | Database and queue can be reached; 503 otherwise | Anyone |
+| `GET /health/platform` | The platform as a whole, for an uptime monitor; 503 with the reasons otherwise | Anyone |
 | `GET /operations/queues` | Every queue with its load, workers and failed jobs | Operator |
 | `GET /operations/queues/{queue}/failed` | A queue’s failed jobs | Operator |
 | `POST /operations/queues/{queue}/failed/{jobId}/retry` | Give a failed job another try | Operator |
 | `DELETE /operations/queues/{queue}/failed/{jobId}` | Remove a failed job | Operator |
+| `GET /operations/problems` | What keeps the platform from doing its work, in words | Operator |
 | `POST /client-errors` | Errors of the web app, sent by itself | Signed in |
 | `GET /privacy` | What the privacy policy says about this deployment; 404 without one | Anyone |
 | `GET /integrations/shopify/callback` | Where Shopify sends the browser after an app was approved | Anyone |

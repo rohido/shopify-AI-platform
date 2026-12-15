@@ -109,7 +109,11 @@ function NotificationsForm({
 
   return (
     <Card>
-      <form onSubmit={(event) => void onSubmit(event)} noValidate>
+      <form
+        onSubmit={(event) => void onSubmit(event)}
+        noValidate
+        className="flex flex-col gap-(--card-spacing)"
+      >
         <CardHeader>
           <CardTitle>Email notifications</CardTitle>
           <CardDescription>Who hears about this project&apos;s audits, and when.</CardDescription>

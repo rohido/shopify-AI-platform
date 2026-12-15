@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
 import { Global, Inject, Injectable, Logger, Module } from '@nestjs/common';
+import { createTransport } from 'nodemailer';
 import { APP_CONFIG, type AppConfig } from '../config/app-config.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
@@ -21,13 +21,17 @@ export type EmailKind =
   | 'PASSWORD_RESET'
   | 'PASSWORD_CHANGED'
   | 'WORKSPACE_DELETED'
-  | 'JOBS_FAILED';
+  | 'JOBS_FAILED'
+  | 'PLATFORM_PROBLEM';
 
 export interface MailTransport {
   send(mail: OutgoingMail & { from: string }): Promise<{ messageId: string }>;
 }
 
 export const MAIL_TRANSPORT = Symbol('MAIL_TRANSPORT');
+
+type SmtpConfig = NonNullable<AppConfig['mail']['smtp']>;
+const SMTP_TIMEOUT_MS = 20_000;
 
 /** Development: each email becomes `<id>.json` + `<id>.html` in MAIL_DIR. */
 export class FileMailTransport implements MailTransport {
@@ -51,27 +55,27 @@ export class FileMailTransport implements MailTransport {
   }
 }
 
-/** Production: Amazon SES v2 with the standard AWS credential chain. */
-export class SesMailTransport implements MailTransport {
-  constructor(private readonly client: Pick<SESv2Client, 'send'>) {}
+/** Production: the SMTP server of whichever mail provider is used. */
+export class SmtpMailTransport implements MailTransport {
+  private readonly transporter: ReturnType<typeof createTransport>;
+
+  constructor({ host, port, encrypted, login }: SmtpConfig) {
+    this.transporter = createTransport({
+      host,
+      port,
+      secure: encrypted,
+      // A password never travels in clear: without encryption from the start, STARTTLS is a must.
+      requireTLS: !encrypted && login !== null,
+      ...(login ? { auth: { user: login.user, pass: login.password } } : {}),
+      connectionTimeout: SMTP_TIMEOUT_MS,
+      greetingTimeout: SMTP_TIMEOUT_MS,
+      socketTimeout: SMTP_TIMEOUT_MS,
+    });
+  }
 
   async send(mail: OutgoingMail & { from: string }): Promise<{ messageId: string }> {
-    const result = await this.client.send(
-      new SendEmailCommand({
-        FromEmailAddress: mail.from,
-        Destination: { ToAddresses: mail.to },
-        Content: {
-          Simple: {
-            Subject: { Data: mail.subject, Charset: 'UTF-8' },
-            Body: {
-              Html: { Data: mail.html, Charset: 'UTF-8' },
-              Text: { Data: mail.text, Charset: 'UTF-8' },
-            },
-          },
-        },
-      }),
-    );
-    return { messageId: result.MessageId ?? '' };
+    const { messageId } = await this.transporter.sendMail(mail);
+    return { messageId };
   }
 }
 
@@ -122,10 +126,8 @@ export class MailService {
     {
       provide: MAIL_TRANSPORT,
       useFactory: (config: AppConfig): MailTransport =>
-        config.mail.driver === 'ses'
-          ? new SesMailTransport(
-              new SESv2Client(config.mail.sesRegion ? { region: config.mail.sesRegion } : {}),
-            )
+        config.mail.smtp
+          ? new SmtpMailTransport(config.mail.smtp)
           : new FileMailTransport(config.mail.dir),
       inject: [APP_CONFIG],
     },

@@ -23,7 +23,7 @@ export class ErasureModule {}
 
 /** Worker side: the nightly clean-up. */
 @Module({
-  imports: [ErasureModule, OperationsWorkerModule],
+  imports: [ErasureModule, OperationsWorkerModule, TestRunsModule],
   providers: [EvidenceRetentionService, MaintenanceHandler],
   exports: [MaintenanceHandler],
 })

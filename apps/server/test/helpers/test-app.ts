@@ -39,7 +39,7 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
     WORKER_CONCURRENCY: '4',
     ENCRYPTION_KEY: TEST_ENCRYPTION_KEY,
     ARTIFACTS_DIR: TEST_ARTIFACTS_DIR,
-    MAIL_DRIVER: 'file',
+    SMTP_URL: undefined,
     MAIL_FROM: 'QA Intelligence <no-reply@example.com>',
     MAIL_DIR: TEST_MAIL_DIR,
     // The mock Shopify in tests speaks plain HTTP (refused in production).

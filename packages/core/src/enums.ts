@@ -217,7 +217,7 @@ export type ReportScope = (typeof REPORT_SCOPES)[number];
 export const REPORT_STATUSES = ['PENDING', 'RUNNING', 'COMPLETED', 'FAILED'] as const;
 export type ReportStatus = (typeof REPORT_STATUSES)[number];
 
-export const SCHEDULE_FREQUENCIES = ['WEEKLY', 'MONTHLY'] as const;
+export const SCHEDULE_FREQUENCIES = ['DAILY', 'WEEKLY', 'MONTHLY'] as const;
 export type ScheduleFrequency = (typeof SCHEDULE_FREQUENCIES)[number];
 
 /** Who started an audit: a person, or the project's schedule. */

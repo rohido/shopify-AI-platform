@@ -11,6 +11,8 @@ const base = {
   MAIL_FROM: 'QA <no-reply@example.com>',
 };
 
+const production = { ...base, NODE_ENV: 'production', SMTP_URL: 'smtps://smtp.example.com' };
+
 const without = (name: keyof typeof base) =>
   Object.fromEntries(Object.entries(base).filter(([key]) => key !== name));
 
@@ -34,6 +36,12 @@ describe('loadAppConfig', () => {
     for (const name of ['API_PORT', 'WEB_ORIGIN', 'MAIL_FROM'] as const) {
       expect(() => loadAppConfig(without(name))).toThrow(new RegExp(name));
     }
+  });
+
+  it('takes a setting left empty for one that isn’t there', () => {
+    const empty = { SUPPORT_EMAIL: '', RELEASE: '', OUTBOUND_ADDRESSES: '', BACKUP_DIR: '' };
+    expect(loadAppConfig({ ...base, ...empty })).toEqual(loadAppConfig(base));
+    expect(() => loadAppConfig({ ...base, WEB_ORIGIN: '' })).toThrow(/WEB_ORIGIN/);
   });
 
   it('parses an explicit queue list', () => {
@@ -98,9 +106,9 @@ describe('loadAppConfig', () => {
     );
     expect(() => loadAppConfig({ ...base, AI_EXTRA_BODY: '[1]' })).toThrow(/JSON object/);
     expect(() => loadAppConfig({ ...base, AI_EXTRA_BODY: '{nope' })).toThrow(/JSON object/);
-    expect(() =>
-      loadAppConfig({ ...base, NODE_ENV: 'production', AI_BASE_URL: 'http://ai.example.com/v1' }),
-    ).toThrow(/AI_BASE_URL must use HTTPS/);
+    expect(() => loadAppConfig({ ...production, AI_BASE_URL: 'http://ai.example.com/v1' })).toThrow(
+      /AI_BASE_URL must use HTTPS/,
+    );
   });
 
   it('keeps deleted things for two weeks by default and never past Shopify’s thirty days', () => {
@@ -179,6 +187,25 @@ describe('loadAppConfig', () => {
     expect(plans('{}', 'GOLD')).toThrow(/DEFAULT_PLAN "GOLD" isn't one of INTERNAL, FREE/);
   });
 
+  it('sends emails through a mail server, which production can’t do without', () => {
+    const smtp = (SMTP_URL: string) => loadAppConfig({ ...base, SMTP_URL }).mail.smtp;
+    expect(loadAppConfig(base).mail.smtp).toBeNull();
+    expect(smtp('smtps://me%40shop.example:p%2Fss@smtp.example.com')).toEqual({
+      host: 'smtp.example.com',
+      port: 465,
+      encrypted: true,
+      login: { user: 'me@shop.example', password: 'p/ss' },
+    });
+    expect(smtp('smtp://smtp.example.com')).toMatchObject({
+      port: 587,
+      encrypted: false,
+      login: null,
+    });
+    expect(smtp('smtp://mail:2525')).toMatchObject({ host: 'mail', port: 2525 });
+    expect(() => smtp('https://smtp.example.com')).toThrow(/SMTP_URL/);
+    expect(() => loadAppConfig({ ...base, NODE_ENV: 'production' })).toThrow(/SMTP_URL is missing/);
+  });
+
   it('publishes a privacy policy only when it knows everything the policy says', () => {
     expect(loadAppConfig(base).company).toBeNull();
     const company = {
@@ -238,7 +265,7 @@ describe('loadAppConfig', () => {
     // Keys never travel unencrypted in production.
     const plain = { STRIPE_API_URL: 'http://stripe.test' };
     expect(prices(pro, plain)?.stripe.apiUrl).toBe('http://stripe.test');
-    expect(() => prices(pro, { ...plain, NODE_ENV: 'production' })).toThrow(/STRIPE_API_URL/);
+    expect(() => prices(pro, { ...production, ...plain })).toThrow(/STRIPE_API_URL/);
   });
 
   it('prices every model in use and turns budgets into micro-dollars', () => {

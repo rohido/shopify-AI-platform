@@ -67,14 +67,13 @@ workspace can only be brought back by the operator, until the same deadline.
 
 ## Running the platform
 
-Commands run where the server's settings are: in development with `pnpm --filter @qa/server <command>`, in a
-container as `node dist/<script>.js`.
+Commands run on the server, in the folder `infra/server`:
 
-| To                                      | Command (script)                                    |
-| --------------------------------------- | --------------------------------------------------- |
-| Make someone an operator, or stop it    | `operator:set <email> on` or `off` (`set-operator`) |
-| Put a workspace on a plan by hand       | `plan:set <slug> PRO` (`set-plan`)                  |
-| List deleted workspaces, bring one back | `workspace:restore [slug]` (`restore-workspace`)    |
+| To                                      | Command                                     |
+| --------------------------------------- | ------------------------------------------- |
+| Make someone an operator, or stop it    | `./qa run set-operator <email> on` or `off` |
+| Put a workspace on a plan by hand       | `./qa run set-plan <slug> PRO`              |
+| List deleted workspaces, bring one back | `./qa run restore-workspace [slug]`         |
 
 The slug of a workspace is shown to its members under Settings → Workspace.
 
@@ -88,6 +87,9 @@ it, and its failed jobs with the error. Give a job another try once its cause is
   purpose. If different stores wait, add a worker.
 - **Emails about failed jobs** come at most every 15 minutes. What only a store's owner can fix (a wrong
   password, a store that is closed) doesn't count as failed.
+- **Emails about the server** come once a day while the problem lasts: the disk is almost full, the last
+  backup is more than a day old, jobs wait too long. The [runbook](DEPLOYMENT.md#watching-it) says what else to
+  set up.
 
 ### Requests about personal data
 
