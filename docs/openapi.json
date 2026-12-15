@@ -5426,6 +5426,476 @@
         }
       }
     },
+    "/projects/{projectId}/design/references/{pageType}/{viewport}": {
+      "put": {
+        "operationId": "DesignReferences.setFrame",
+        "tags": [
+          "Design files"
+        ],
+        "summary": "Compare a kind of page, at a screen size, with a frame",
+        "description": "Who: Member.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "pageType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "HOME",
+                "COLLECTION",
+                "PRODUCT",
+                "CART",
+                "COLLECTION_LIST",
+                "SEARCH",
+                "PAGE",
+                "BLOG",
+                "ARTICLE",
+                "POLICY"
+              ]
+            }
+          },
+          {
+            "name": "viewport",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 30
+            }
+          },
+          {
+            "$ref": "#/components/parameters/workspace"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDesignFrameInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDesignDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "$ref": "#/components/responses/NotAllowed"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "DesignReferences.remove",
+        "tags": [
+          "Design files"
+        ],
+        "summary": "Stop comparing it",
+        "description": "Who: Member.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "pageType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "HOME",
+                "COLLECTION",
+                "PRODUCT",
+                "CART",
+                "COLLECTION_LIST",
+                "SEARCH",
+                "PAGE",
+                "BLOG",
+                "ARTICLE",
+                "POLICY"
+              ]
+            }
+          },
+          {
+            "name": "viewport",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 30
+            }
+          },
+          {
+            "$ref": "#/components/parameters/workspace"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDesignDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "$ref": "#/components/responses/NotAllowed"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/design/references/{pageType}/{viewport}/screenshot": {
+      "put": {
+        "operationId": "DesignReferences.setScreenshot",
+        "tags": [
+          "Design files"
+        ],
+        "summary": "Compare it with a screenshot instead: the picture is the body",
+        "description": "Who: Member.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "pageType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "HOME",
+                "COLLECTION",
+                "PRODUCT",
+                "CART",
+                "COLLECTION_LIST",
+                "SEARCH",
+                "PAGE",
+                "BLOG",
+                "ARTICLE",
+                "POLICY"
+              ]
+            }
+          },
+          {
+            "name": "viewport",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 30
+            }
+          },
+          {
+            "$ref": "#/components/parameters/workspace"
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "schema": {
+              "default": "Screenshot",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDesignDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "$ref": "#/components/responses/NotAllowed"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/design/references/suggestions": {
+      "post": {
+        "operationId": "DesignReferences.applySuggestions",
+        "tags": [
+          "Design files"
+        ],
+        "summary": "Take every frame suggested by its name and width",
+        "description": "Who: Member.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/workspace"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDesignDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "$ref": "#/components/responses/NotAllowed"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/design/pages/{pageType}": {
+      "put": {
+        "operationId": "DesignReferences.setPage",
+        "tags": [
+          "Design files"
+        ],
+        "summary": "Choose the page of a kind that is compared, or leave it to the audit",
+        "description": "Who: Member.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "pageType",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "HOME",
+                "COLLECTION",
+                "PRODUCT",
+                "CART",
+                "COLLECTION_LIST",
+                "SEARCH",
+                "PAGE",
+                "BLOG",
+                "ARTICLE",
+                "POLICY"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/workspace"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetDesignPageInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDesignDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "$ref": "#/components/responses/NotAllowed"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/projects/{projectId}/design/references/{referenceId}/image/{variant}": {
+      "get": {
+        "operationId": "DesignReferences.image",
+        "tags": [
+          "Design files"
+        ],
+        "summary": "A reference as a picture",
+        "description": "Who: Viewer.",
+        "parameters": [
+          {
+            "name": "projectId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "referenceId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "variant",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "full",
+                "thumb"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/workspace"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          },
+          "403": {
+            "$ref": "#/components/responses/NotAllowed"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
     "/rules": {
       "get": {
         "operationId": "Rules.catalog",
@@ -8495,6 +8965,119 @@
         },
         "required": [
           "externalId"
+        ]
+      },
+      "DesignReferenceDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "pageType": {
+            "$ref": "#/components/schemas/DesignedPageType"
+          },
+          "viewport": {
+            "type": "string"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "FRAME"
+                  },
+                  "frameId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "frameId"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "const": "SCREENSHOT"
+                  }
+                },
+                "required": [
+                  "kind"
+                ]
+              }
+            ],
+            "description": "A frame of a design file, or a picture somebody uploaded."
+          },
+          "name": {
+            "type": "string",
+            "description": "The frame's or the file's name."
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          },
+          "hasImage": {
+            "type": "boolean",
+            "description": "False until a frame's render has arrived from the design tool."
+          },
+          "pageUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The page of this kind that is compared; null: the first one an audit visits."
+          }
+        },
+        "required": [
+          "id",
+          "pageType",
+          "viewport",
+          "source",
+          "name",
+          "width",
+          "height",
+          "hasImage",
+          "pageUrl"
+        ],
+        "description": "How one kind of page should look at one screen size."
+      },
+      "DesignSuggestionDto": {
+        "type": "object",
+        "properties": {
+          "pageType": {
+            "$ref": "#/components/schemas/DesignedPageType"
+          },
+          "viewport": {
+            "type": "string"
+          },
+          "frameId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pageType",
+          "viewport",
+          "frameId"
+        ],
+        "description": "A frame that looks meant for a kind of page at a screen size, by its name and width."
+      },
+      "DesignedPageType": {
+        "type": "string",
+        "enum": [
+          "ARTICLE",
+          "BLOG",
+          "CART",
+          "COLLECTION",
+          "COLLECTION_LIST",
+          "HOME",
+          "PAGE",
+          "POLICY",
+          "PRODUCT",
+          "SEARCH"
         ]
       },
       "DiscoverySource": {
@@ -11588,6 +12171,25 @@
           "findingsBySeverity"
         ]
       },
+      "NamedViewport": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "width": {
+            "type": "number"
+          },
+          "height": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "name",
+          "width",
+          "height"
+        ]
+      },
       "NotificationSettingsDto": {
         "type": "object",
         "properties": {
@@ -12903,12 +13505,35 @@
           "maxSelectedFrames": {
             "type": "number",
             "description": "How many frames a file may have chosen (`FIGMA_MAX_SELECTED_FRAMES`)."
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DesignReferenceDto"
+            },
+            "description": "What each kind of page is compared with, and the screen sizes it can be set for."
+          },
+          "viewports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NamedViewport"
+            }
+          },
+          "suggestions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DesignSuggestionDto"
+            },
+            "description": "Frames that look right for what has no reference yet."
           }
         },
         "required": [
           "connection",
           "files",
-          "maxSelectedFrames"
+          "maxSelectedFrames",
+          "references",
+          "viewports",
+          "suggestions"
         ],
         "description": "GET /projects/:id/design"
       },
@@ -14338,6 +14963,37 @@
           "missingPagesJudged"
         ],
         "description": "Page-level SEO changes between two audits, from their page snapshots."
+      },
+      "SetDesignFrameInput": {
+        "type": "object",
+        "properties": {
+          "frameId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        },
+        "required": [
+          "frameId"
+        ]
+      },
+      "SetDesignPageInput": {
+        "type": "object",
+        "properties": {
+          "pageUrl": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uri"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "pageUrl"
+        ]
       },
       "Severity": {
         "type": "string",

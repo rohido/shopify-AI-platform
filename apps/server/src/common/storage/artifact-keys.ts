@@ -46,6 +46,12 @@ export const reportKey = (audit: AuditRef, reportId: string): string =>
   `${auditPrefix('reports', audit)}${reportId}.pdf`;
 export const designFilePrefix = (projectId: string, fileId: string): string =>
   `${projectPrefix('designs', projectId)}${fileId}/`;
+/** A screenshot uploaded as a page's reference (P10-02). */
+export const designUploadKey = (
+  projectId: string,
+  referenceId: string,
+  variant: 'full' | 'thumb',
+): string => `${projectPrefix('designs', projectId)}uploads/${referenceId}-${variant}.webp`;
 export const designKey = (
   projectId: string,
   fileId: string,

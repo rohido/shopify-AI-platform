@@ -1854,3 +1854,18 @@ its deliverables; if the client insists, the container images run there as well.
 - Left out: running Chromium in its own sandbox inside the container. It needs a security profile that depends on
   the server's kernel and AppArmor; the worker runs without rights, and its browser reaches public addresses
   only (D-046).
+
+### D-084 · Reference designs: one per kind of page and screen size (Phase 10) · 2026-12-15
+
+- **A matrix, not a list of pages.** Shopify renders pages from templates, and audits sample one or two
+  pages of each (D-020), so a design belongs to a kind of page at a screen size of the project. Where the design
+  shows a certain product or article, that page can be named, and audits then visit it.
+- **Suggested, never assumed.** Frame names ("PDP_desktop_v3"), the section and page a frame lies in, and
+  its width say what it probably shows (`suggestDesignReferences`); parts of screens, archives and odd
+  widths are left out. Somebody confirms, all at once if they like.
+- **One render request for many choices.** A frame that becomes a reference is chosen in its file, and its
+  picture is asked for 20 seconds later, so that filling the matrix costs one of the few requests a Figma
+  seat has (D-056). Such a frame stays chosen as long as it is in use.
+- **A screenshot instead of a frame** for stores without a design file: PNG, JPEG or WebP, up to
+  `DESIGN_SCREENSHOT_MAX_MB`. It is decoded and stored anew, so what is kept is a plain picture.
+- Part of plans with design comparison (`figma`), uploads included.

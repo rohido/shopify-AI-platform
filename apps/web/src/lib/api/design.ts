@@ -3,6 +3,7 @@
 import type {
   AddFigmaFileInput,
   ConnectFigmaInput,
+  DesignedPageType,
   FigmaConnectionDto,
   FigmaFileDto,
   ProjectDesignDto,
@@ -35,6 +36,58 @@ export function frameImageUrl(
   variant: 'full' | 'thumb',
 ): string {
   return `${API_BASE}/projects/${projectId}/design/frames/${frameId}/image/${variant}?organizationId=${orgId}`;
+}
+
+/** Picture of what a kind of page is compared with, for <img>. */
+export function referenceImageUrl(
+  orgId: string,
+  projectId: string,
+  referenceId: string,
+  variant: 'full' | 'thumb',
+): string {
+  return `${API_BASE}/projects/${projectId}/design/references/${referenceId}/image/${variant}?organizationId=${orgId}`;
+}
+
+/** A change of what the store is compared with. */
+export type DesignReferenceChange =
+  | { kind: 'FRAME'; pageType: DesignedPageType; viewport: string; frameId: string }
+  | { kind: 'SCREENSHOT'; pageType: DesignedPageType; viewport: string; file: File }
+  | { kind: 'REMOVE'; pageType: DesignedPageType; viewport: string }
+  | { kind: 'PAGE'; pageType: DesignedPageType; pageUrl: string | null }
+  | { kind: 'SUGGESTIONS' };
+
+function referenceRequest(change: DesignReferenceChange): [path: string, options: object] {
+  switch (change.kind) {
+    case 'SUGGESTIONS':
+      return ['references/suggestions', { method: 'POST' }];
+    case 'PAGE':
+      return [`pages/${change.pageType}`, { method: 'PUT', body: { pageUrl: change.pageUrl } }];
+    default: {
+      const place = `references/${change.pageType}/${encodeURIComponent(change.viewport)}`;
+      if (change.kind === 'REMOVE') {
+        return [place, { method: 'DELETE' }];
+      }
+      return change.kind === 'FRAME'
+        ? [place, { method: 'PUT', body: { frameId: change.frameId } }]
+        : [
+            `${place}/screenshot?name=${encodeURIComponent(change.file.name)}`,
+            { method: 'PUT', file: change.file },
+          ];
+    }
+  }
+}
+
+/** Every change answers with the project's design as it is now. */
+export function useChangeDesignReference(projectId: string) {
+  const { orgId } = useActiveOrg();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (change: DesignReferenceChange) => {
+      const [path, options] = referenceRequest(change);
+      return api<ProjectDesignDto>(`/projects/${projectId}/design/${path}`, { ...options, orgId });
+    },
+    onSuccess: (design) => queryClient.setQueryData(queryKeys.design(orgId, projectId), design),
+  });
 }
 
 /** The connection shows on every project's design view. */

@@ -32,6 +32,7 @@ import {
 } from '../../common/http/request-context.js';
 import { OrgGuard } from '../organizations/org.guard.js';
 import { DesignFilesService, type FrameImageVariant } from './design-files.service.js';
+import { DesignReferencesService } from './design-references.service.js';
 import { FigmaConnectionService } from './figma-connection.service.js';
 
 const variantSchema = z.enum(['full', 'thumb']);
@@ -69,14 +70,17 @@ export class FigmaConnectionController {
 @Controller('projects/:projectId/design')
 @UseGuards(OrgGuard)
 export class DesignController {
-  constructor(private readonly design: DesignFilesService) {}
+  constructor(
+    private readonly design: DesignFilesService,
+    private readonly references: DesignReferencesService,
+  ) {}
 
   @Get()
   overview(
     @CurrentOrg() org: OrgContext,
     @Param('projectId', { schema: idParamSchema }) projectId: string,
   ): Promise<ProjectDesignDto> {
-    return this.design.overview(org.organizationId, projectId);
+    return this.references.overview(org.organizationId, projectId);
   }
 
   @Post('files')

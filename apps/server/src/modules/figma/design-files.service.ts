@@ -22,6 +22,10 @@ import { FigmaConnectionService } from './figma-connection.service.js';
 
 export const FIGMA_SYNC_JOB = 'figma-sync';
 export type FrameImageVariant = 'full' | 'thumb';
+/** Frames chosen one after the other are rendered together: every render request counts (D-056). */
+const RENDER_DELAY_MS = 20_000;
+
+type DesignFilesDto = Pick<ProjectDesignDto, 'connection' | 'files' | 'maxSelectedFrames'>;
 
 /**
  * A project's design files (P10-01, D-056): added by link, read in the worker (`FigmaSyncHandler`)
@@ -40,8 +44,7 @@ export class DesignFilesService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
-  async overview(organizationId: string, projectId: string): Promise<ProjectDesignDto> {
-    await this.findProject(organizationId, projectId);
+  async overview(organizationId: string, projectId: string): Promise<DesignFilesDto> {
     const [connection, files] = await Promise.all([
       this.connections.get(organizationId),
       this.prisma.figmaFile.findMany({
@@ -115,7 +118,10 @@ export class DesignFilesService {
     return this.fileDto(file.id);
   }
 
-  /** The frames to compare with; their renders are fetched for those that lack a current one. */
+  /**
+   * The frames to compare with; their renders are fetched for those that lack a current one. Frames
+   * a kind of page is compared with stay chosen.
+   */
   async selectFrames(
     organizationId: string,
     projectId: string,
@@ -123,12 +129,12 @@ export class DesignFilesService {
     input: SelectFigmaFramesInput,
   ): Promise<FigmaFileDto> {
     const file = await this.findFile(organizationId, projectId, fileId);
-    const ids = [...new Set(input.frameIds)];
-    const max = this.config.figma.maxSelectedFrames;
-    if (ids.length > max) {
-      const message = `Choose at most ${max} frames`;
-      throw AppError.validation([{ path: 'frameIds', message }], message);
-    }
+    const inUse = await this.prisma.figmaFrame.findMany({
+      where: { figmaFileId: file.id, references: { some: {} } },
+      select: { id: true },
+    });
+    const ids = [...new Set([...input.frameIds, ...inUse.map(({ id }) => id)])];
+    this.assertFits(ids.length, 'frameIds');
     const owned = await this.prisma.figmaFrame.count({
       where: { figmaFileId: file.id, id: { in: ids } },
     });
@@ -146,6 +152,50 @@ export class DesignFilesService {
         data: { selected: true },
       }),
     ]);
+    await this.renderMissing(file);
+    return this.fileDto(file.id);
+  }
+
+  /** Chooses frames a kind of page is now compared with, on top of those chosen already. */
+  async chooseFrames(projectId: string, frameIds: readonly string[]): Promise<void> {
+    const files = await this.prisma.figmaFile.findMany({
+      where: { projectId, frames: { some: { id: { in: [...frameIds] } } } },
+      select: {
+        id: true,
+        version: true,
+        retryAt: true,
+        _count: {
+          select: {
+            frames: { where: { OR: [{ selected: true }, { id: { in: [...frameIds] } }] } },
+          },
+        },
+      },
+    });
+    for (const { _count } of files) {
+      this.assertFits(_count.frames, 'frameId');
+    }
+    await this.prisma.figmaFrame.updateMany({
+      where: { projectId, id: { in: [...frameIds] } },
+      data: { selected: true },
+    });
+    for (const file of files) {
+      await this.renderMissing(file, RENDER_DELAY_MS);
+    }
+  }
+
+  private assertFits(chosen: number, path: string): void {
+    const max = this.config.figma.maxSelectedFrames;
+    if (chosen > max) {
+      const message = `Choose at most ${max} frames of a file`;
+      throw AppError.validation([{ path, message }], message);
+    }
+  }
+
+  /** Asks Figma for the renders chosen frames still lack, unless it wants to be left alone. */
+  private async renderMissing(
+    file: { id: string; version: string | null; retryAt: Date | null },
+    delayMs = 0,
+  ): Promise<void> {
     const missing = await this.prisma.figmaFrame.count({
       where: {
         figmaFileId: file.id,
@@ -162,9 +212,8 @@ export class DesignFilesService {
         where: { id: file.id },
         data: { status: 'PENDING', error: null },
       });
-      await this.enqueue(file.id);
+      await this.enqueue(file.id, delayMs);
     }
-    return this.fileDto(file.id);
   }
 
   async removeFile(
@@ -204,12 +253,13 @@ export class DesignFilesService {
     return body;
   }
 
-  private async enqueue(figmaFileId: string): Promise<void> {
+  private async enqueue(figmaFileId: string, delay = 0): Promise<void> {
     const payload: FigmaSyncJobPayload = { figmaFileId };
     // One read per file at a time; the handler records failures itself, so nothing is retried
     // (each try would count against Figma's limit).
     await this.queues.get(QUEUES.figmaSync).add(FIGMA_SYNC_JOB, payload, {
       attempts: 1,
+      delay,
       deduplication: { id: `figma-sync__${figmaFileId}` },
     });
   }

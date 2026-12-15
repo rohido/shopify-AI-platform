@@ -6,6 +6,11 @@ import type {
   VisualReview,
 } from './ai.js';
 import type {
+  DesignReferenceDto,
+  DesignSuggestionDto,
+  NamedViewport,
+} from './design-references.js';
+import type {
   AuditModule,
   CollectionType,
   DiscoverySource,
@@ -983,4 +988,9 @@ export interface ProjectDesignDto {
   files: FigmaFileDto[];
   /** How many frames a file may have chosen (`FIGMA_MAX_SELECTED_FRAMES`). */
   maxSelectedFrames: number;
+  /** What each kind of page is compared with, and the screen sizes it can be set for. */
+  references: DesignReferenceDto[];
+  viewports: NamedViewport[];
+  /** Frames that look right for what has no reference yet. */
+  suggestions: DesignSuggestionDto[];
 }

@@ -72,6 +72,8 @@ export const AUDIT_ACTIONS = {
   'figma.disconnected': { area: 'INTEGRATIONS', title: 'Disconnected Figma' },
   'design.file_added': { area: 'INTEGRATIONS', title: 'Added a design file' },
   'design.file_removed': { area: 'INTEGRATIONS', title: 'Removed a design file' },
+  'design.reference_set': { area: 'PROJECTS', title: 'Chose a reference design' },
+  'design.reference_removed': { area: 'PROJECTS', title: 'Removed a reference design' },
 } as const satisfies Record<string, AuditActionInfo>;
 
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

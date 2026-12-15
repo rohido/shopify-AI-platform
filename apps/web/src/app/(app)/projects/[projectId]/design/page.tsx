@@ -4,6 +4,7 @@ import { FileImageIcon } from 'lucide-react';
 import { useParams } from 'next/navigation';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { AddFigmaFileCard } from '@/components/design/add-figma-file-card';
+import { DesignReferencesCard } from '@/components/design/design-references-card';
 import { FigmaConnectionCard } from '@/components/design/figma-connection-card';
 import { FigmaFileCard } from '@/components/design/figma-file-card';
 import {
@@ -16,7 +17,7 @@ import {
 import { useProjectDesign } from '@/lib/api/design';
 import { useActiveOrg } from '@/lib/org-context';
 
-/** The designs the store is compared with (P10-01): Figma connection, files, chosen frames. */
+/** The designs the store is compared with: what goes with which page, and where it comes from. */
 export default function ProjectDesignPage() {
   const { projectId } = useParams<{ projectId: string }>();
   const { can } = useActiveOrg();
@@ -33,6 +34,7 @@ export default function ProjectDesignPage() {
 
   return (
     <div className="space-y-4">
+      <DesignReferencesCard projectId={projectId} design={design.data} editable={can('MEMBER')} />
       <FigmaConnectionCard connection={connection} editable={can('ADMIN')} />
       {connection && can('ADMIN') ? (
         <AddFigmaFileCard projectId={projectId} disabled={!connected} />

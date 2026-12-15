@@ -9,6 +9,8 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/qa.example.com/privkey.pem;
 
     add_header Strict-Transport-Security "max-age=31536000" always;
+    # Uploaded reference designs (DESIGN_SCREENSHOT_MAX_MB); nginx allows 1 MB otherwise.
+    client_max_body_size 20m;
     # No visitor's address is kept; the privacy policy says so.
     access_log off;
 

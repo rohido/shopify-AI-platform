@@ -25,6 +25,8 @@ export function isApiError(error: unknown, status?: number): error is ApiError {
 interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   body?: unknown;
+  /** Sent as it is instead of a JSON body. */
+  file?: File;
   orgId?: string;
   signal?: AbortSignal;
 }
@@ -32,7 +34,9 @@ interface RequestOptions {
 /** Same-origin JSON fetch against the API (proxied by Next.js rewrites; cookie is first-party). */
 export async function api<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const headers: Record<string, string> = { accept: 'application/json' };
-  if (options.body !== undefined) {
+  if (options.file) {
+    headers['content-type'] = options.file.type;
+  } else if (options.body !== undefined) {
     headers['content-type'] = 'application/json';
   }
   if (options.orgId) {
@@ -41,7 +45,7 @@ export async function api<T>(path: string, options: RequestOptions = {}): Promis
   const response = await fetch(`${API_BASE}${path}`, {
     method: options.method ?? 'GET',
     headers,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
+    body: options.file ?? (options.body === undefined ? undefined : JSON.stringify(options.body)),
     credentials: 'same-origin',
     signal: options.signal ?? null,
   });

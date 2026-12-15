@@ -39,11 +39,11 @@ workspace's plan doesn't cover it.`;
 interface Endpoint extends Route {
   section: string;
   text: string;
-  file: string | null;
+  file?: string;
+  sends?: readonly string[];
 }
 
-const wordsOf = (wording: Wording) =>
-  typeof wording === 'string' ? { text: wording, file: null } : wording;
+const wordsOf = (wording: Wording) => (typeof wording === 'string' ? { text: wording } : wording);
 
 /** The routes in reading order; fails for a route without words, and for words without a route. */
 export function endpointsOf(routes: readonly Route[]): Endpoint[] {
@@ -155,7 +155,16 @@ function failuresOf(route: Route): JsonSchema {
   };
 }
 
-function bodyOf(route: Route, types: SourceTypes): JsonSchema {
+function bodyOf(route: Endpoint, types: SourceTypes): JsonSchema {
+  if (route.sends) {
+    const picture = { type: 'string', format: 'binary' };
+    return {
+      requestBody: {
+        required: true,
+        content: Object.assign({}, ...route.sends.map((type) => content(type, picture))),
+      },
+    };
+  }
   if (!route.body) {
     return {};
   }

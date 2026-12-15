@@ -156,6 +156,8 @@ const PARTS: Partial<Record<AuditAction, (data: AuditMetadata, names: AuditNames
   'figma.connected': ({ handle }) => [handle],
   'design.file_added': ({ name }) => [name],
   'design.file_removed': ({ name }) => [name],
+  'design.reference_set': ({ page, viewport, name }) => [page, viewport, name],
+  'design.reference_removed': ({ page, viewport }) => [page, viewport],
 };
 
 /** The thing an action was done to: a project, an audit's project, a person or an invited address. */

@@ -6,6 +6,8 @@ import { designFramesOf } from '../normalize.js';
 import { renderFramePng } from './png.js';
 import { storeDesign } from './store-design.js';
 
+export { renderFramePng } from './png.js';
+
 /**
  * A stand-in for Figma's REST API with one store design, for tests and the local demo (D-056):
  * the account, file metadata, the document, frame renders and their downloads. It counts requests

@@ -187,6 +187,12 @@ Figma files the store is compared with.
 | `PUT /projects/{projectId}/design/files/{fileId}/frames` | Choose the frames to compare | Member |
 | `DELETE /projects/{projectId}/design/files/{fileId}` | Remove a file and its pictures | Admin |
 | `GET /projects/{projectId}/design/frames/{frameId}/image/{variant}` | A frame as a picture | Viewer |
+| `PUT /projects/{projectId}/design/references/{pageType}/{viewport}` | Compare a kind of page, at a screen size, with a frame | Member |
+| `PUT /projects/{projectId}/design/references/{pageType}/{viewport}/screenshot` | Compare it with a screenshot instead: the picture is the body | Member |
+| `POST /projects/{projectId}/design/references/suggestions` | Take every frame suggested by its name and width | Member |
+| `PUT /projects/{projectId}/design/pages/{pageType}` | Choose the page of a kind that is compared, or leave it to the audit | Member |
+| `DELETE /projects/{projectId}/design/references/{pageType}/{viewport}` | Stop comparing it | Member |
+| `GET /projects/{projectId}/design/references/{referenceId}/image/{variant}` | A reference as a picture | Viewer |
 
 ## Checks and automation
 

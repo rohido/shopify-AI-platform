@@ -343,20 +343,21 @@ model Project {
   /// The audit whose third-party inventory is the baseline: later audits flag domains it lacks (P11-04).
   thirdPartyBaselineRunId     String?             @map("third_party_baseline_run_id") @db.Uuid
 
-  organization    Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  testRuns        TestRun[]
-  pages           Page[]
-  issues          Issue[]
-  integration     ProjectIntegration?
-  baselines       VisualBaseline[]
-  schedule        AuditSchedule?
-  notification    ProjectNotification?
-  syncRuns        SyncRun[]
-  figmaFiles      FigmaFile[]
-  thirdParties    ThirdPartyHost[]
-  aiCalls         AiCall[]
-  auditUsage      AuditUsage[]
-  linkSuggestions LinkSuggestion[]
+  organization     Organization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  testRuns         TestRun[]
+  pages            Page[]
+  issues           Issue[]
+  integration      ProjectIntegration?
+  baselines        VisualBaseline[]
+  schedule         AuditSchedule?
+  notification     ProjectNotification?
+  syncRuns         SyncRun[]
+  figmaFiles       FigmaFile[]
+  designReferences DesignReference[]
+  thirdParties     ThirdPartyHost[]
+  aiCalls          AiCall[]
+  auditUsage       AuditUsage[]
+  linkSuggestions  LinkSuggestion[]
 
   @@index([organizationId, deletedAt])
   @@index([organizationId, normalizedDomain])
@@ -1384,11 +1385,40 @@ model FigmaFrame {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  file FigmaFile @relation(fields: [figmaFileId], references: [id], onDelete: Cascade)
+  file       FigmaFile         @relation(fields: [figmaFileId], references: [id], onDelete: Cascade)
+  references DesignReference[]
 
   @@unique([figmaFileId, nodeId])
   @@index([projectId])
   @@map("figma_frames")
+}
+
+/// What one kind of page should look like at one screen size (P10-02): a frame of a design file, or
+/// an uploaded screenshot (then the image columns are set).
+model DesignReference {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  projectId      String   @map("project_id") @db.Uuid
+  pageType       PageType @map("page_type")
+  /// Name of the screen size in the project's settings.
+  viewport       String
+  figmaFrameId   String?  @map("figma_frame_id") @db.Uuid
+  fileName       String?  @map("file_name")
+  imageKey       String?  @map("image_key")
+  thumbKey       String?  @map("thumb_key")
+  imageWidth     Int?     @map("image_width")
+  imageHeight    Int?     @map("image_height")
+  /// The page of this kind to compare; null: the first one an audit visits.
+  pageUrl        String?  @map("page_url")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  frame   FigmaFrame? @relation(fields: [figmaFrameId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, pageType, viewport])
+  @@index([figmaFrameId])
+  @@map("design_references")
 }
 
 /// A third-party domain the project's audits saw running code on the storefront (P11-04, D-060).

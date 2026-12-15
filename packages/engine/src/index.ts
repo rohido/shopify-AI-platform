@@ -11,6 +11,7 @@ export * from './content/facts.js';
 export * from './content/helpers.js';
 export { type ImageRef, imagesToAnalyse, storeImages } from './content/rules/media-rules.js';
 export * from './content/types.js';
+export * from './design/suggest.js';
 export * from './exposed-files.js';
 export * from './facts.js';
 export * from './history/seo-changes.js';

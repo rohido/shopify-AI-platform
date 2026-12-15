@@ -107,6 +107,8 @@ const envSchema = z.object({
   FIGMA_MAX_FILE_MB: z.coerce.number().int().min(1).max(1024).default(64),
   /** How many frames of one design file may be chosen for comparison; each is rendered and kept. */
   FIGMA_MAX_SELECTED_FRAMES: z.coerce.number().int().min(1).max(500).default(30),
+  /** The largest screenshot that can be uploaded as a reference design, in MB (P10-02). */
+  DESIGN_SCREENSHOT_MAX_MB: z.coerce.number().int().min(1).max(100).default(15),
   /** At the STANDARD scan level: the most of the site's own scripts read per audit (P11-02). */
   SECURITY_SCRIPT_LIMIT: z.coerce.number().int().min(1).max(1000).default(80),
   /** The largest script or source map read, in MB. */
@@ -294,6 +296,7 @@ export interface AppConfig {
   pagespeedApiKey: string | null;
   localLighthouse: boolean;
   figma: { apiUrl: string; maxBodyBytes: number; maxSelectedFrames: number };
+  designScreenshotMaxBytes: number;
   securityScripts: { limit: number; maxBytes: number };
   securityThirdParty: { blocklistUrl: string | null; blocklistMaxBytes: number; sizeLimit: number };
   securityLogin: { pageLimit: number };
@@ -448,6 +451,7 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       maxBodyBytes: env.FIGMA_MAX_FILE_MB * 1024 * 1024,
       maxSelectedFrames: env.FIGMA_MAX_SELECTED_FRAMES,
     },
+    designScreenshotMaxBytes: env.DESIGN_SCREENSHOT_MAX_MB * 1024 * 1024,
     securityScripts: {
       limit: env.SECURITY_SCRIPT_LIMIT,
       maxBytes: env.SECURITY_SCRIPT_MAX_MB * 1024 * 1024,

@@ -20,6 +20,21 @@ const STATUS_TO_CODE: Partial<Record<number, ErrorCode>> = {
   [HttpStatus.TOO_MANY_REQUESTS]: 'RATE_LIMITED',
 };
 
+/** What Express's body parsers refuse (too large, malformed): the client's mistake, not ours. */
+function refusedBody(error: unknown): { status: number; message: string } | null {
+  if (!(error instanceof Error) || !('status' in error) || !('expose' in error)) {
+    return null;
+  }
+  const { status, message } = error;
+  if (typeof status !== 'number' || status < 400 || status >= 500) {
+    return null;
+  }
+  return {
+    status,
+    message: status === HttpStatus.PAYLOAD_TOO_LARGE ? 'This is too large to be taken in' : message,
+  };
+}
+
 function isPrismaUniqueViolation(error: unknown): boolean {
   return (
     typeof error === 'object' &&
@@ -77,6 +92,14 @@ export class ApiExceptionFilter implements ExceptionFilter {
           ? raw.message
           : exception.message;
       return { statusCode, errorCode: STATUS_TO_CODE[statusCode] ?? 'INTERNAL_ERROR', message };
+    }
+    const refused = refusedBody(exception);
+    if (refused) {
+      return {
+        statusCode: refused.status,
+        errorCode: STATUS_TO_CODE[refused.status] ?? 'VALIDATION_FAILED',
+        message: refused.message,
+      };
     }
     if (isPrismaUniqueViolation(exception)) {
       return { statusCode: HttpStatus.CONFLICT, errorCode: 'CONFLICT', message: 'Already exists' };

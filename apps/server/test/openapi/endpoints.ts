@@ -1,5 +1,10 @@
-/** One line about an endpoint; `file` for those that answer with something other than JSON. */
-export type Wording = string | { text: string; file: string };
+import { DESIGN_IMAGE_TYPES } from '@qa/core';
+
+/**
+ * One line about an endpoint; `file` for those that answer with something other than JSON, `sends` for
+ * those that take something else.
+ */
+export type Wording = string | { text: string; file?: string; sends?: readonly string[] };
 
 export interface Section {
   name: string;
@@ -210,6 +215,17 @@ export const SECTIONS: readonly Section[] = [
         selectFrames: 'Choose the frames to compare',
         removeFile: 'Remove a file and its pictures',
         frameImage: { text: 'A frame as a picture', file: 'image/webp' },
+      },
+      DesignReferences: {
+        setFrame: 'Compare a kind of page, at a screen size, with a frame',
+        setScreenshot: {
+          text: 'Compare it with a screenshot instead: the picture is the body',
+          sends: DESIGN_IMAGE_TYPES,
+        },
+        applySuggestions: 'Take every frame suggested by its name and width',
+        setPage: 'Choose the page of a kind that is compared, or leave it to the audit',
+        remove: 'Stop comparing it',
+        image: { text: 'A reference as a picture', file: 'image/webp' },
       },
     },
   },

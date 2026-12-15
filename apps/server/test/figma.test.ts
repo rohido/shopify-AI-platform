@@ -1,30 +1,23 @@
 import { randomUUID } from 'node:crypto';
-import type { INestApplicationContext } from '@nestjs/common';
-import type { FigmaConnectionDto, FigmaFileDto, ProjectDesignDto } from '@qa/core';
-import { type MockFigma, startMockFigma } from '@qa/figma/testing';
+import type { FigmaConnectionDto, FigmaFileDto } from '@qa/core';
+import type { MockFigma } from '@qa/figma/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { APP_CONFIG } from '../src/common/config/app-config.js';
-import { CRAWLER_NETWORK_OPTIONS } from '../src/common/crawler/crawler-network.module.js';
 import { SecretBoxService } from '../src/common/crypto/secret-box.js';
 import { designKey } from '../src/common/storage/artifact-keys.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../src/common/storage/artifact-storage.js';
 import {
-  createTestApp,
-  createTestWorker,
-  resetState,
-  type TestApp,
-  testConfig,
-  waitFor,
-} from './helpers/test-app.js';
+  createFigmaApp,
+  designOf,
+  FIGMA_TOKEN,
+  type FigmaApp,
+  settledFile,
+} from './helpers/figma-app.js';
+import type { TestApp } from './helpers/test-app.js';
 import { API, createProject, registerUser, type TestUser } from './helpers/users.js';
 
-const TOKEN = 'figd_server_test_token_0001';
-/** Reserved for tests: connect overrides send it to the mock Figma API. */
-const FIGMA_HOST = 'figma.test';
-
 describe('Figma designs (P10-01)', () => {
+  let stack: FigmaApp;
   let t: TestApp;
-  let worker: INestApplicationContext;
   let figma: MockFigma;
   let owner: TestUser;
   const org = () => ({ 'x-organization-id': owner.orgId });
@@ -32,38 +25,14 @@ describe('Figma designs (P10-01)', () => {
   const files = (projectId: string) => `${API}/projects/${projectId}/design/files`;
 
   beforeAll(async () => {
-    figma = await startMockFigma({ token: TOKEN, publicHost: FIGMA_HOST });
-    const config = testConfig();
-    const overrides = [
-      [APP_CONFIG, { ...config, figma: { ...config.figma, apiUrl: figma.origin } }],
-      [
-        CRAWLER_NETWORK_OPTIONS,
-        { connectOverrides: { [FIGMA_HOST]: { host: figma.address, port: figma.port } } },
-      ],
-    ] as const;
-    t = await createTestApp(overrides);
-    await resetState(t);
-    worker = await createTestWorker(overrides);
+    stack = await createFigmaApp();
+    ({ t, figma } = stack);
     owner = await registerUser(t.http, 'Owner');
   });
-  afterAll(async () => {
-    await worker?.close();
-    await t?.close();
-    await figma?.close();
-  });
+  afterAll(() => stack?.close());
 
-  const design = async (projectId: string, user = owner) =>
-    (await user.agent.get(`${API}/projects/${projectId}/design`).set(org()).expect(200))
-      .body as ProjectDesignDto;
-  /** The file once its sync is over (READY or FAILED). */
-  const settled = (projectId: string, fileId: string) =>
-    waitFor(
-      async () => {
-        const file = (await design(projectId)).files.find((candidate) => candidate.id === fileId);
-        return file && (file.status === 'READY' || file.status === 'FAILED') ? file : undefined;
-      },
-      { timeoutMs: 30_000 },
-    );
+  const design = (projectId: string) => designOf(owner, projectId);
+  const settled = (projectId: string, fileId: string) => settledFile(owner, projectId, fileId);
   const used = (before: ReturnType<MockFigma['calls']>) => {
     const now = figma.calls();
     return {
@@ -93,18 +62,18 @@ describe('Figma designs (P10-01)', () => {
     expect(refused.body.details).toEqual([
       { path: 'token', message: expect.stringContaining('Figma refused the access token') },
     ]);
-    const connected = (await owner.agent.put(connection()).send({ token: TOKEN }).expect(200))
+    const connected = (await owner.agent.put(connection()).send({ token: FIGMA_TOKEN }).expect(200))
       .body as FigmaConnectionDto;
     expect(connected).toMatchObject({
       status: 'ACTIVE',
       statusMessage: null,
       handle: 'Store Designer',
     });
-    expect(JSON.stringify(connected)).not.toContain(TOKEN);
+    expect(JSON.stringify(connected)).not.toContain(FIGMA_TOKEN);
     const stored = await t.prisma.figmaConnection.findUniqueOrThrow({
       where: { organizationId: owner.orgId },
     });
-    expect(stored.tokenEncrypted).not.toContain(TOKEN);
+    expect(stored.tokenEncrypted).not.toContain(FIGMA_TOKEN);
     expect((await owner.agent.get(connection()).expect(200)).body).toEqual(connected);
   });
 
@@ -244,7 +213,7 @@ describe('Figma designs (P10-01)', () => {
       .post(`${files(project.id)}/${file.id}/sync`)
       .set(org())
       .expect(409);
-    await owner.agent.put(connection()).send({ token: TOKEN }).expect(200);
+    await owner.agent.put(connection()).send({ token: FIGMA_TOKEN }).expect(200);
     await owner.agent
       .post(`${files(project.id)}/${file.id}/sync`)
       .set(org())
@@ -304,7 +273,7 @@ describe('Figma designs (P10-01)', () => {
       .delete(`${files(project.id)}/${file.id}`)
       .set(org())
       .expect(403);
-    await member.agent.put(connection()).send({ token: TOKEN }).expect(403);
+    await member.agent.put(connection()).send({ token: FIGMA_TOKEN }).expect(403);
     await member.agent.delete(connection()).expect(403);
   });
 
@@ -319,7 +288,7 @@ describe('Figma designs (P10-01)', () => {
       .expect(400);
     expect(tooMany.body.details[0]).toEqual({
       path: 'frameIds',
-      message: `Choose at most ${max} frames`,
+      message: `Choose at most ${max} frames of a file`,
     });
     const other = await newProject();
     const foreign = (await addFile(other.id)).frames[0];
