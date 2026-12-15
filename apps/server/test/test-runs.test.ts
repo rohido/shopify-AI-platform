@@ -62,6 +62,21 @@ describe('test runs', () => {
     expect(events[0]).toMatchObject({ type: 'test-run.requested', status: 'PENDING' });
   });
 
+  it('keeps the project’s settings when an audit overrides only some of them', async () => {
+    const own = {
+      enableAiAnalysis: false,
+      samplesPerPageType: 4,
+      rules: { 'ui.visual.changed': { enabled: false } },
+    };
+    await user.agent
+      .patch(`${API}/projects/${project.id}`)
+      .set(org())
+      .send({ configuration: own })
+      .expect(200);
+    const run = await getRun(await startRun());
+    expect(run.configuration).toMatchObject({ ...own, maxPages: 25 });
+  });
+
   it('allows only one active run per project', async () => {
     await startRun();
     const response = await user.agent

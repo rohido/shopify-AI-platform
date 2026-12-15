@@ -336,6 +336,15 @@ export const uiFactsSchema = z.object({
   captures: count,
   failedCaptures: count,
   durationMs: count,
+  /** The AI UX review (P12-03): screens read, and those left out by reason; null when not asked. */
+  aiUxReview: z
+    .object({
+      screens: count,
+      withRemarks: count,
+      unreviewed: z.array(z.object({ reason: z.string(), count })),
+    })
+    .nullable()
+    .default(null),
 });
 export type UiFacts = z.infer<typeof uiFactsSchema>;
 

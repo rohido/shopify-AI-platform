@@ -23,3 +23,16 @@ export function formatUsd(amount: number): string {
   const decimals = amount > 0 && amount < 0.01 ? 4 : 2;
   return `$${amount.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
 }
+
+const UNREVIEWED_REASONS: Record<string, string> = {
+  BUDGET: 'AI budget used up',
+  LIMIT: 'over the request limit',
+  PRIVATE_DATA: 'not public, kept private',
+  TOO_LARGE: 'too long',
+  NO_SCREENSHOT: 'no screenshot',
+  FAILED: 'AI provider failed',
+};
+
+/** Why an AI review left something out, in the words of the results pages. */
+export const unreviewedReason = (reason: string): string =>
+  UNREVIEWED_REASONS[reason] ?? reason.toLowerCase();

@@ -85,3 +85,14 @@ export const visualReviewSchema = z.object({
   reviewedAt: z.string(),
 });
 export type VisualReview = z.infer<typeof visualReviewSchema>;
+
+/** What the AI UX review of a page's first screen may remark on (P12-03, D-071). */
+export const UX_REVIEW_TOPICS = [
+  'CALL_TO_ACTION',
+  'HIERARCHY',
+  'READABILITY',
+  'LAYOUT',
+  'IMAGERY',
+  'NAVIGATION',
+] as const;
+export type UxReviewTopic = (typeof UX_REVIEW_TOPICS)[number];

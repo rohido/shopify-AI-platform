@@ -12,6 +12,7 @@ import type { StoreAuditInput } from '../content/types.js';
 import * as performanceRules from '../performance/rules.js';
 import type { PerformanceAuditInput } from '../performance/types.js';
 import type { CrawlAuditInput, Rule, RuleMeta } from '../types.js';
+import * as uiAiRules from '../ui/ai-rules.js';
 import * as uiRules from '../ui/rules.js';
 import type { UiAuditInput } from '../ui/types.js';
 import * as uxRules from '../ux/rules.js';
@@ -79,6 +80,8 @@ export const PERFORMANCE_RULES: readonly Rule<PerformanceAuditInput>[] =
 
 /** UI Basic: layout and image checks on rendered page × viewport captures (P5-04). */
 export const UI_RULES: readonly Rule<UiAuditInput>[] = rulesIn<UiAuditInput>(uiRules);
+/** The AI UX review's topics (P12-03): run only in audits that asked for the review (D-071). */
+export const UI_AI_RULES: readonly Rule<UiAuditInput>[] = rulesIn<UiAuditInput>(uiAiRules);
 
 /** UX Basic: one rule per shopping-journey test (P5-06). */
 export const UX_RULES: readonly Rule<UxAuditInput>[] = rulesIn<UxAuditInput>(uxRules);
@@ -95,7 +98,7 @@ export const RULES_BY_MODULE: Readonly<Partial<Record<AuditModule, readonly AnyR
   SEO: [...SEO_RULES, ...PERFORMANCE_RULES],
   SECURITY: SECURITY_RULES,
   CONTENT: CONTENT_RULES,
-  UI: UI_RULES,
+  UI: [...UI_RULES, ...UI_AI_RULES],
   UX: UX_RULES,
 };
 

@@ -24,26 +24,31 @@ interface Flagged {
   items: { label: string; box: Box }[];
 }
 
+/** The capture's screenshot with elements outlined; nothing when none was stored. */
+export function screenshotEvidence(capture: UiCapture, items: Flagged['items']): EvidenceItem[] {
+  const shot = capture.screenshot;
+  return shot
+    ? [
+        {
+          kind: 'screenshot',
+          label: `${capture.viewport.name} · ${capture.viewport.width}×${capture.viewport.height}`,
+          testRunId: capture.testRunId,
+          captureId: capture.id,
+          width: shot.width,
+          height: shot.height,
+          boxes: items
+            .filter((item) => item.box.y < shot.height)
+            .slice(0, MAX_BOXES)
+            .map((item) => ({ ...item.box, label: item.label })),
+        },
+      ]
+    : [];
+}
+
 /** Screenshot with the flagged elements outlined, plus the element list. */
 function captureEvidence(capture: UiCapture, flagged: Flagged): EvidenceItem[] {
-  const shot = capture.screenshot;
   return [
-    ...(shot
-      ? [
-          {
-            kind: 'screenshot' as const,
-            label: `${capture.viewport.name} · ${capture.viewport.width}×${capture.viewport.height}`,
-            testRunId: capture.testRunId,
-            captureId: capture.id,
-            width: shot.width,
-            height: shot.height,
-            boxes: flagged.items
-              .filter((item) => item.box.y < shot.height)
-              .slice(0, MAX_BOXES)
-              .map((item) => ({ ...item.box, label: item.label })),
-          },
-        ]
-      : []),
+    ...screenshotEvidence(capture, flagged.items),
     evidenceList(
       'Elements',
       flagged.items.map((item) => item.label),

@@ -3,6 +3,7 @@ export * from './ai/description-suggestion.js';
 export * from './ai/issue-explanation.js';
 export * from './ai/link-suggestions.js';
 export * from './ai/run-summary.js';
+export * from './ai/ux-review.js';
 export * from './ai/visual-review.js';
 export * from './content/collection-conditions.js';
 export * from './content/facts.js';

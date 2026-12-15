@@ -16,5 +16,12 @@ export function uiFacts(input: UiAuditInput, durationMs: number): UiFacts {
     captures: input.captures.length,
     failedCaptures: input.captures.filter((capture) => capture.layout === null).length,
     durationMs: Math.round(durationMs),
+    aiUxReview: input.uxReviews
+      ? {
+          screens: input.uxReviews.reviews.length,
+          withRemarks: input.uxReviews.reviews.filter((review) => review.remarks.length > 0).length,
+          unreviewed: input.uxReviews.unreviewed,
+        }
+      : null,
   };
 }

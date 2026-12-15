@@ -64,6 +64,7 @@ export function areaLabel(area: string): string {
     tls: 'TLS',
     robots_txt: 'robots.txt',
     third_party: 'Third parties',
+    ai: 'AI review (advisory)',
   };
   const label = special[area] ?? area.replace(/_/g, ' ');
   return label.charAt(0).toUpperCase() + label.slice(1);

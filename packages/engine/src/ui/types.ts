@@ -1,4 +1,5 @@
 import type { LayoutFacts, PageType, VisualReview } from '@qa/core';
+import type { UxRemark } from '../ai/ux-review.js';
 
 /** One sampled page rendered at one viewport (P5-02/P5-03). */
 export interface UiCapture {
@@ -26,4 +27,12 @@ export interface UiCapture {
 export interface UiAuditInput {
   captures: UiCapture[];
   now: string;
+  /** The AI UX review (P12-03, D-071); null or absent when this audit didn't ask for one. */
+  uxReviews?: UxReviews | null;
+}
+
+/** The AI UX review of one audit: the screens it read, and those it didn't by reason. */
+export interface UxReviews {
+  reviews: { captureId: string; remarks: UxRemark[]; model: string; cached: boolean }[];
+  unreviewed: { reason: string; count: number }[];
 }

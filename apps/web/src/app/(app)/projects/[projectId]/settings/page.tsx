@@ -10,7 +10,7 @@ import {
 } from '@qa/core';
 import { Trash2Icon } from 'lucide-react';
 import { useParams, useRouter } from 'next/navigation';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useForm, useWatch } from 'react-hook-form';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { NotificationsCard } from '@/components/automation/notifications-card';
@@ -71,6 +71,7 @@ const settingsSchema = z.object({
   maxDepth: auditConfigurationSchema.shape.maxDepth,
   includeExternalLinks: z.boolean(),
   enableAiAnalysis: z.boolean(),
+  enableAiUxReview: z.boolean(),
   securityScanLevel: z.enum(OFFERED_SCAN_LEVELS),
 });
 type SettingsInput = z.input<typeof settingsSchema>;
@@ -93,10 +94,12 @@ function SettingsForm({ project, editable }: { project: ProjectDto; editable: bo
       maxDepth: project.configuration.maxDepth,
       includeExternalLinks: project.configuration.includeExternalLinks,
       enableAiAnalysis: project.configuration.enableAiAnalysis,
+      enableAiUxReview: project.configuration.enableAiUxReview,
       securityScanLevel: defaultScanLevel(project),
     },
   });
   const { errors, isSubmitting, isDirty } = form.formState;
+  const aiOn = useWatch({ control: form.control, name: 'enableAiAnalysis' });
 
   const onSubmit = form.handleSubmit(async (values) => {
     try {
@@ -109,6 +112,7 @@ function SettingsForm({ project, editable }: { project: ProjectDto; editable: bo
           maxDepth: values.maxDepth,
           includeExternalLinks: values.includeExternalLinks,
           enableAiAnalysis: values.enableAiAnalysis,
+          enableAiUxReview: values.enableAiUxReview,
           securityScanLevel: values.securityScanLevel,
         },
       });
@@ -120,6 +124,7 @@ function SettingsForm({ project, editable }: { project: ProjectDto; editable: bo
         maxDepth: saved.configuration.maxDepth,
         includeExternalLinks: saved.configuration.includeExternalLinks,
         enableAiAnalysis: saved.configuration.enableAiAnalysis,
+        enableAiUxReview: saved.configuration.enableAiUxReview,
         securityScanLevel: defaultScanLevel(saved),
       });
       toast.success('Settings saved');
@@ -137,7 +142,11 @@ function SettingsForm({ project, editable }: { project: ProjectDto; editable: bo
 
   return (
     <Card>
-      <form onSubmit={(event) => void onSubmit(event)} noValidate>
+      <form
+        className="flex flex-col gap-(--card-spacing)"
+        onSubmit={(event) => void onSubmit(event)}
+        noValidate
+      >
         <CardHeader>
           <CardTitle>Project settings</CardTitle>
           <CardDescription>
@@ -265,8 +274,26 @@ function SettingsForm({ project, editable }: { project: ProjectDto; editable: bo
                       disabled={!editable}
                     />
                     <Label htmlFor="enableAiAnalysis" className="font-normal">
-                      Review product descriptions and articles with AI (advisory; needs the
-                      platform’s AI provider)
+                      Use AI to review texts, read visual changes, suggest links and summarize
+                      audits (advisory; needs the platform’s AI provider)
+                    </Label>
+                  </Field>
+                )}
+              />
+              <Controller
+                control={form.control}
+                name="enableAiUxReview"
+                render={({ field }) => (
+                  <Field orientation="horizontal" className="pl-6">
+                    <Checkbox
+                      id="enableAiUxReview"
+                      checked={aiOn && field.value}
+                      onCheckedChange={field.onChange}
+                      disabled={!editable || !aiOn}
+                    />
+                    <Label htmlFor="enableAiUxReview" className="font-normal">
+                      Also let AI review the design of key pages from their screenshots (part of UI
+                      audits; uses more of the AI budget)
                     </Label>
                   </Field>
                 )}
@@ -275,7 +302,7 @@ function SettingsForm({ project, editable }: { project: ProjectDto; editable: bo
           </fieldset>
         </CardContent>
         {editable ? (
-          <CardFooter className="justify-end pt-4">
+          <CardFooter className="justify-end">
             <Button type="submit" disabled={!isDirty || isSubmitting}>
               {isSubmitting ? <Spinner data-icon="inline-start" /> : null}
               Save changes

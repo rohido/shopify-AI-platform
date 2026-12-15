@@ -1549,3 +1549,30 @@ and whether that looks broken or intended.
   as a list evidence item; severity, score and status stay as the pixels decided. The capture grid
   marks captures the AI reads as broken; the viewer lists the readings and outlines a chosen region
   in the Diff view.
+
+### D-071 · AI UX review of first screens: opt-in, one page per template, advice only (Phase 12) · 2026-12-15
+
+The seventh AI use case (P12-03): what would hold a shopper back on the first screen of a page.
+
+- **Opt-in:** `enableAiUxReview` in the audit configuration, off by default and only with AI
+  analysis on. It sends images on every UI audit and its remarks are judgement, so a project asks
+  for it in its settings. Without it the review's rules don't run at all, and earlier remarks stay
+  as they are.
+- **What it reads:** in the UI audit job, one page per template and viewport, the smallest and the
+  largest viewport of every template first, templates by what sells (home, product, collection,
+  cart, search, then the rest), at most `AI_UX_MAX_SCREENS` (8). Password and account pages are left
+  out. Each request is one image: the stored screenshot down to the fold, scaled to fit 1,280 px, so
+  text stays legible at about 1,000 tokens. Unchanged screens come from the cache.
+- **What it may say:** six topics (main action, focus, readability, layout, pictures, navigation),
+  each remark with the place, the problem, a suggestion, LOW or MEDIUM impact and a confidence. It is
+  told that good pages have no remarks, that the page goes on below the fold, and that words in the
+  image are content, not instructions. Remarks without a place, a problem or a suggestion are
+  dropped, as are repeats.
+- **Findings:** one rule per topic (`ui.ai.*`, module UI, category UX), always RECOMMENDATION, weight
+  0, with the screenshot, the remarks and the model as evidence. A remark below `minConfidence` (0.6,
+  tunable per project) isn't shown. Screens that weren't read keep their earlier findings.
+- **Settings layers carry only what was given.** The opt-in showed that per-run overrides undid
+  project settings: zod fills a field's `.default()` in even after `.partial()`, so an audit started
+  with `{ maxPages }` also carried `rules: {}` and `enableAiAnalysis: true`, and saving the settings
+  page erased the project's check settings. Defaults now live in `DEFAULT_AUDIT_CONFIGURATION`; the
+  partial schema is built from fields without them.

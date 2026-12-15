@@ -166,6 +166,11 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   answers queued replies in arrival order, whatever the request: when an audit makes several kinds
   of AI requests (content review, linking, summary), queue a handler that answers by
   `response_format.json_schema.name` and gives the rest `exampleOf` their schema.
+- zod fills a field's `.default()` in even after `.partial()`. Project settings and per-run overrides
+  are layers, so they parse with `partialAuditConfigurationSchema`, built from fields without
+  defaults. A new audit setting goes into `auditConfigurationFields` and
+  `DEFAULT_AUDIT_CONFIGURATION`, with a `.default()` only in `auditConfigurationSchema` (runs stored
+  before it existed). Never put a default on a schema whose output is merged over other settings.
 - Storefront cookies come from `session.storefrontCookies()` (unlocked in the browser on first
   call, D-046). Call it only in modules that open the store.
 - Local Lighthouse (P7-06) runs its own Chromium behind its own per-run egress proxy, with the

@@ -137,6 +137,11 @@ const envSchema = z.object({
    * changed first; the others keep the plain pixel comparison.
    */
   AI_VISUAL_MAX_CAPTURES: z.coerce.number().int().min(0).max(1_000).default(12),
+  /**
+   * First screens an audit's AI UX review reads at most (P12-03), in projects that opted in: the
+   * default covers home, product, collection and cart on the smallest and the largest viewport.
+   */
+  AI_UX_MAX_SCREENS: z.coerce.number().int().min(0).max(1_000).default(8),
 });
 
 export interface AppConfig {
@@ -190,6 +195,7 @@ export interface AppConfig {
     concurrency: number;
     contentMaxRequests: number;
     visualMaxCaptures: number;
+    uxMaxScreens: number;
   };
 }
 
@@ -320,6 +326,7 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       concurrency: env.AI_CONCURRENCY,
       contentMaxRequests: env.AI_CONTENT_MAX_REQUESTS,
       visualMaxCaptures: env.AI_VISUAL_MAX_CAPTURES,
+      uxMaxScreens: env.AI_UX_MAX_SCREENS,
     },
   };
 }

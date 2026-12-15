@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { hasRole } from './enums.js';
 import { MODULE_JOBS, MODULE_QUEUES, QUEUES } from './queues.js';
 import {
+  auditConfigurationSchema,
   connectShopifyTokenSchema,
   createProjectSchema,
   createTestRunSchema,
   DEFAULT_AUDIT_CONFIGURATION,
+  partialAuditConfigurationSchema,
   registerSchema,
   resolveAuditConfiguration,
   shopDomainSchema,
@@ -92,6 +94,27 @@ describe('resolveAuditConfiguration', () => {
       { maxDepth: 2, maxPages: undefined },
     );
     expect(config).toEqual({ ...DEFAULT_AUDIT_CONFIGURATION, maxPages: 50, maxDepth: 2 });
+  });
+
+  it('keeps every setting a later layer does not mention', () => {
+    expect(partialAuditConfigurationSchema.parse({})).toEqual({});
+    expect(partialAuditConfigurationSchema.parse({ maxPages: 10 })).toEqual({ maxPages: 10 });
+    const project = {
+      enableAiAnalysis: false,
+      samplesPerPageType: 5,
+      rules: { 'ui.visual.changed': { enabled: false } },
+    };
+    const run = partialAuditConfigurationSchema.parse({ maxPages: 10 });
+    expect(resolveAuditConfiguration(project, run)).toEqual({
+      ...DEFAULT_AUDIT_CONFIGURATION,
+      ...project,
+      maxPages: 10,
+    });
+  });
+
+  it('reads a run stored before a setting existed with that setting’s default', () => {
+    const { enableAiUxReview: _, rules: __, ...stored } = DEFAULT_AUDIT_CONFIGURATION;
+    expect(auditConfigurationSchema.parse(stored)).toEqual(DEFAULT_AUDIT_CONFIGURATION);
   });
 });
 

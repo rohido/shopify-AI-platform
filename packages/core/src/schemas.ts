@@ -118,7 +118,8 @@ export const ruleIdParamSchema = z
 export const ruleOverridesSchema = z.record(ruleIdParamSchema, ruleOverrideSchema);
 export type RuleOverrides = z.infer<typeof ruleOverridesSchema>;
 
-export const auditConfigurationSchema = z.object({
+/** Every audit setting, without defaults: those live in `DEFAULT_AUDIT_CONFIGURATION` only. */
+const auditConfigurationFields = z.object({
   maxPages: z.number().int().min(1).max(5000),
   maxDepth: z.number().int().min(0).max(10),
   viewports: z.array(viewportSchema).min(1).max(6),
@@ -129,15 +130,17 @@ export const auditConfigurationSchema = z.object({
   enableContentRelationshipAudit: z.boolean(),
   enableSecurityAudit: z.boolean(),
   /** AI explanations and content review (Phase 12); they run only when the platform has a provider. */
-  enableAiAnalysis: z.boolean().default(true),
+  enableAiAnalysis: z.boolean(),
+  /** AI review of the first screen of sampled pages (D-071): opt-in, and only with AI analysis on. */
+  enableAiUxReview: z.boolean(),
   /** How far security checks may go (D-057); the server lowers or refuses what the domain doesn't allow. */
-  securityScanLevel: z.enum(SECURITY_SCAN_LEVELS).default('PASSIVE'),
+  securityScanLevel: z.enum(SECURITY_SCAN_LEVELS),
   /** Browser work runs on sampled templates (D-020): pages per page type, and a total cap. */
-  samplesPerPageType: z.number().int().min(1).max(10).default(2),
-  maxSampledPages: z.number().int().min(1).max(50).default(15),
-  rules: ruleOverridesSchema.default({}),
+  samplesPerPageType: z.number().int().min(1).max(10),
+  maxSampledPages: z.number().int().min(1).max(50),
+  rules: ruleOverridesSchema,
 });
-export type AuditConfiguration = z.infer<typeof auditConfigurationSchema>;
+export type AuditConfiguration = z.infer<typeof auditConfigurationFields>;
 
 export const DEFAULT_AUDIT_CONFIGURATION: AuditConfiguration = {
   maxPages: 200,
@@ -150,13 +153,34 @@ export const DEFAULT_AUDIT_CONFIGURATION: AuditConfiguration = {
   enableContentRelationshipAudit: true,
   enableSecurityAudit: true,
   enableAiAnalysis: true,
+  enableAiUxReview: false,
   securityScanLevel: 'PASSIVE',
   samplesPerPageType: 2,
   maxSampledPages: 15,
   rules: {},
 };
 
-export const partialAuditConfigurationSchema = auditConfigurationSchema.partial();
+const { shape: fields } = auditConfigurationFields;
+/** A run's stored configuration; settings added since an older run was stored read as their default. */
+export const auditConfigurationSchema = auditConfigurationFields.extend({
+  enableAiAnalysis: fields.enableAiAnalysis.default(DEFAULT_AUDIT_CONFIGURATION.enableAiAnalysis),
+  enableAiUxReview: fields.enableAiUxReview.default(DEFAULT_AUDIT_CONFIGURATION.enableAiUxReview),
+  securityScanLevel: fields.securityScanLevel.default(
+    DEFAULT_AUDIT_CONFIGURATION.securityScanLevel,
+  ),
+  samplesPerPageType: fields.samplesPerPageType.default(
+    DEFAULT_AUDIT_CONFIGURATION.samplesPerPageType,
+  ),
+  maxSampledPages: fields.maxSampledPages.default(DEFAULT_AUDIT_CONFIGURATION.maxSampledPages),
+  rules: fields.rules.default(DEFAULT_AUDIT_CONFIGURATION.rules),
+});
+
+/**
+ * Project settings and per-run overrides: only what was given. Built from the fields without
+ * defaults, because zod fills a default in even where `partial()` made the field optional, and a
+ * layer that carries defaults would silently undo the settings below it.
+ */
+export const partialAuditConfigurationSchema = auditConfigurationFields.partial();
 export type PartialAuditConfiguration = z.infer<typeof partialAuditConfigurationSchema>;
 
 export const createProjectSchema = z.object({

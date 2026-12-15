@@ -76,6 +76,23 @@ describe('projects', () => {
       .send({ configuration: { maxDepth: 2 } })
       .expect(200);
     expect((second.body as ProjectDto).configuration).toMatchObject({ maxPages: 50, maxDepth: 2 });
+
+    // A save that doesn't mention a setting leaves it alone: the AI switch, samples, check settings.
+    const own = {
+      enableAiAnalysis: false,
+      samplesPerPageType: 4,
+      rules: { 'ui.visual.changed': { enabled: false } },
+    };
+    const save = async (configuration: object) =>
+      (
+        await user.agent
+          .patch(`${API}/projects/${project.id}`)
+          .set(org())
+          .send({ configuration })
+          .expect(200)
+      ).body as ProjectDto;
+    await save(own);
+    expect((await save({ maxPages: 60 })).configuration).toMatchObject({ ...own, maxPages: 60 });
   });
 
   it('keeps a crawler access signature encrypted, dated and bound to the domain (P9-09)', async () => {

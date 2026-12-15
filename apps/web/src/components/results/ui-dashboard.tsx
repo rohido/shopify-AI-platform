@@ -1,6 +1,12 @@
 'use client';
 
-import type { ModuleResultsDto, UiCaptureDto, VisualReview, VisualVerdict } from '@qa/core';
+import type {
+  ModuleResultsDto,
+  UiCaptureDto,
+  UiFacts,
+  VisualReview,
+  VisualVerdict,
+} from '@qa/core';
 import { AlertTriangleIcon, SparklesIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -11,7 +17,7 @@ import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { SeverityBadge } from '@/components/issues/issue-badges';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
   Sheet,
   SheetContent,
@@ -19,6 +25,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
+import { unreviewedReason } from '@/lib/ai';
 import {
   captureImageUrl,
   useAcceptBaseline,
@@ -104,6 +111,55 @@ function VisualReading({
         Read by {review.model}. Regions are outlined in the Diff view.
       </p>
     </section>
+  );
+}
+
+/** What the opt-in AI UX review read (P12-03, D-071); its remarks are ordinary UI findings. */
+function UxReviewNote({
+  runId,
+  review,
+  checks,
+}: {
+  runId: string;
+  review: NonNullable<UiFacts['aiUxReview']>;
+  checks: ModuleResultsDto['executions'];
+}) {
+  const remarks = checks.filter((check) => check.area === 'ai' && check.findings > 0);
+  return (
+    <Card size="sm">
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2">
+          <SparklesIcon className="size-4" />
+          AI design review
+          <Badge variant="outline">advisory</Badge>
+        </CardTitle>
+        <CardDescription>
+          Read {review.screens} first {review.screens === 1 ? 'screen' : 'screens'} (one page per
+          template on each viewport):{' '}
+          {review.withRemarks === 0 ? 'no remarks' : `remarks on ${review.withRemarks}`}. Remarks
+          never change the score.
+          {review.unreviewed.map(
+            (entry) => ` ${entry.count} not read (${unreviewedReason(entry.reason)}).`,
+          )}
+        </CardDescription>
+      </CardHeader>
+      {remarks.length > 0 ? (
+        <CardContent>
+          <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            {remarks.map((check) => (
+              <li key={check.ruleId}>
+                <Link
+                  href={`/issues?testRunId=${runId}&ruleId=${encodeURIComponent(check.ruleId)}&status=all`}
+                  className="underline-offset-4 hover:underline"
+                >
+                  {check.title} ({check.findings})
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </CardContent>
+      ) : null}
+    </Card>
   );
 }
 
@@ -411,6 +467,13 @@ export function UiDashboard({ results }: { results: ModuleResultsDto }) {
           <Stat label="Screenshots" value={facts.captures} />
           <Stat label="Failed to render" value={facts.failedCaptures} />
         </div>
+      ) : null}
+      {facts?.kind === 'UI' && facts.aiUxReview ? (
+        <UxReviewNote
+          runId={results.testRunId}
+          review={facts.aiUxReview}
+          checks={results.executions}
+        />
       ) : null}
       <section className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

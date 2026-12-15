@@ -14,13 +14,21 @@ import {
   type VisualRegion,
   type VisualReview,
 } from '@qa/core';
-import { UI_RULES, type UiAuditInput, type UiCapture, uiFacts } from '@qa/engine';
+import {
+  UI_AI_RULES,
+  UI_RULES,
+  type UiAuditInput,
+  type UiCapture,
+  type UxReviews,
+  uiFacts,
+} from '@qa/engine';
 import { type Job } from 'bullmq';
 import { toJsonValue } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { QueueHandler } from '../../worker/queue-handler.js';
+import { UxReviewService } from '../ai/ux-review.service.js';
 import { VisualReviewService } from '../ai/visual-review.service.js';
 import { type ModuleJobOutcome, ModuleJobRunner } from '../orchestrator/module-job.runner.js';
 import { RuleAuditService } from '../rule-engine/rule-audit.service.js';
@@ -36,6 +44,13 @@ export const captureArtifactKey = (
   captureId: string,
   variant: 'full' | 'thumb' | 'diff',
 ) => `runs/${testRunId}/ui/${captureId}-${variant}.webp`;
+
+interface UiAuditContext {
+  testRunId: string;
+  organizationId: string;
+  projectId: string;
+  configuration: AuditConfiguration;
+}
 
 /** Below this share of changed pixels no diff image is kept (pure noise). */
 const DIFF_FLOOR = 0.0005;
@@ -56,6 +71,7 @@ export class UiAuditHandler implements QueueHandler {
     private readonly browsers: BrowserPool,
     private readonly storefront: StorefrontSessionService,
     private readonly visualReview: VisualReviewService,
+    private readonly uxReview: UxReviewService,
     @Inject(ARTIFACT_STORAGE) private readonly storage: ArtifactStorage,
   ) {}
 
@@ -121,14 +137,15 @@ export class UiAuditHandler implements QueueHandler {
       projectId: session.projectId,
       configuration: session.configuration,
     };
-    const input: UiAuditInput = {
-      captures: await this.withReadings(captures, context),
-      now: new Date().toISOString(),
-    };
+    const [read, uxReviews] = await Promise.all([
+      this.withReadings(captures, context),
+      this.uxReviews(captures, context),
+    ]);
+    const input: UiAuditInput = { captures: read, now: new Date().toISOString(), uxReviews };
     return this.audit.execute({
       context,
       module: 'UI',
-      rules: UI_RULES,
+      rules: uxReviews ? [...UI_RULES, ...UI_AI_RULES] : UI_RULES,
       input,
       // Sampled pages only: issues on pages outside this sample stay open until re-checked.
       complete: false,
@@ -141,15 +158,7 @@ export class UiAuditHandler implements QueueHandler {
    * keeps AI on: it goes along with the visual-change findings as evidence. Readings are extra:
    * without them the findings are the same.
    */
-  private async withReadings(
-    captures: UiCapture[],
-    context: {
-      testRunId: string;
-      organizationId: string;
-      projectId: string;
-      configuration: AuditConfiguration;
-    },
-  ): Promise<UiCapture[]> {
+  private async withReadings(captures: UiCapture[], context: UiAuditContext): Promise<UiCapture[]> {
     if (!context.configuration.enableAiAnalysis || !this.visualReview.enabled) {
       return captures;
     }
@@ -172,6 +181,27 @@ export class UiAuditHandler implements QueueHandler {
       return review && capture.visual
         ? { ...capture, visual: { ...capture.visual, review } }
         : capture;
+    });
+  }
+
+  /**
+   * The AI UX review of first screens (P12-03, D-071), only when the project opted in on top of AI
+   * analysis. Null means its rules don't run, so earlier remarks stay as they are.
+   */
+  private async uxReviews(
+    captures: UiCapture[],
+    { configuration, ...scope }: UiAuditContext,
+  ): Promise<UxReviews | null> {
+    if (
+      !configuration.enableAiAnalysis ||
+      !configuration.enableAiUxReview ||
+      !this.uxReview.enabled
+    ) {
+      return null;
+    }
+    return this.uxReview.review(captures, scope).catch((error: unknown) => {
+      this.logger.warn({ testRunId: scope.testRunId, error }, 'AI UX review failed');
+      return null;
     });
   }
 

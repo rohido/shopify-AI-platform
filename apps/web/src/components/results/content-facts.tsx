@@ -11,6 +11,7 @@ import type {
 } from '@qa/core';
 import { ScoreValue } from '@/components/issues/issue-badges';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { unreviewedReason } from '@/lib/ai';
 import { jobLabel } from '@/lib/modules';
 
 function Metric({ label, value, warn }: { label: string; value: number | string; warn?: boolean }) {
@@ -176,14 +177,6 @@ function Media({ facts }: { facts: MediaFacts }) {
   );
 }
 
-const UNREVIEWED_REASONS: Record<string, string> = {
-  BUDGET: 'AI budget used up',
-  LIMIT: 'over the request limit',
-  PRIVATE_DATA: 'unpublished, kept private',
-  TOO_LARGE: 'too long',
-  FAILED: 'AI provider failed',
-};
-
 /** What the AI content review read (P12-03): its findings are advisory and don't move the score. */
 function AiReview({ facts }: { facts: ContentAiFacts }) {
   return (
@@ -195,7 +188,7 @@ function AiReview({ facts }: { facts: ContentAiFacts }) {
       {facts.unreviewed.map((entry) => (
         <Metric
           key={entry.reason}
-          label={`Not reviewed: ${UNREVIEWED_REASONS[entry.reason] ?? entry.reason.toLowerCase()}`}
+          label={`Not reviewed: ${unreviewedReason(entry.reason)}`}
           value={entry.count}
         />
       ))}
