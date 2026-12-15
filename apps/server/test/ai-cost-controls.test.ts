@@ -140,6 +140,76 @@ describe('AI cost controls (P12-02)', () => {
     ).toMatchObject({ status: 'DONE' });
   });
 
+  it('treats what a storefront shows as private while the store sits behind a password', async () => {
+    const shown = { ...request('Spring drop, out soon'), dataClass: 'STOREFRONT' as const };
+    const ai = gateway();
+    const save = (storefrontPassword: string | null) =>
+      owner.agent
+        .patch(`${API}/projects/${project.id}`)
+        .set({ 'x-organization-id': owner.orgId })
+        .send({ storefrontPassword })
+        .expect(200);
+    await save('opensesame');
+    const sentBefore = mock.requests().length;
+    expect(await ai.run('CONTENT_QUALITY', scope(), shown)).toMatchObject({
+      status: 'SKIPPED',
+      reason: 'PRIVATE_DATA',
+      message: expect.stringContaining('behind a password'),
+    });
+    expect(await ai.maySend('STOREFRONT', scope())).toBe(false);
+    // Without a project nobody can say the store is open; another workspace's project says nothing.
+    const stranger = await registerUser(t.http, 'Stranger');
+    for (const elsewhere of [
+      { organizationId: owner.orgId },
+      { organizationId: stranger.orgId, projectId: project.id },
+    ]) {
+      expect(await ai.maySend('STOREFRONT', elsewhere)).toBe(false);
+    }
+    expect(mock.requests().length).toBe(sentBefore);
+    // What holds nothing of the store's own still goes; so does everything once terms are confirmed.
+    expect(await ai.maySend('PUBLIC', scope())).toBe(true);
+    const confirmed = gateway({ AI_PRIVATE_DATA_ALLOWED: 'true' });
+    expect(await confirmed.maySend('STOREFRONT', scope())).toBe(true);
+    // The store opens: its password is removed from the project.
+    await save(null);
+    mock.queue(completion(ANSWER));
+    expect(await ai.run('CONTENT_QUALITY', scope(), shown)).toMatchObject({ status: 'DONE' });
+  });
+
+  it('pauses while the provider is down, serves the cache meanwhile, then asks again', async () => {
+    const ai = gateway({
+      AI_MAX_RETRIES: '0',
+      AI_OUTAGE_FAILURES: '2',
+      AI_OUTAGE_PAUSE_SECONDS: '1',
+    });
+    const ask = (text: string) => ai.run('CONTENT_QUALITY', scope(), request(text));
+    const down = () => apiError(503, 'ServiceUnavailable', 'Try later');
+    mock.queue(completion(ANSWER), down(), completion({ wrong: true }), down(), down());
+    const sentBefore = mock.requests().length;
+    expect(await ask('known text')).toMatchObject({ status: 'DONE' });
+    expect(await ask('one')).toMatchObject({ status: 'FAILED', kind: 'UNAVAILABLE' });
+    // An answer, even an unusable one, shows the provider is up: the count starts over.
+    expect(await ask('two')).toMatchObject({ status: 'FAILED', kind: 'INVALID_OUTPUT' });
+    expect(await ask('three')).toMatchObject({ kind: 'UNAVAILABLE' });
+    expect(await ask('four')).toMatchObject({ kind: 'UNAVAILABLE' });
+    expect(mock.requests().length - sentBefore).toBe(5);
+
+    const metered = (await calls()).length;
+    expect(await ask('five')).toMatchObject({
+      status: 'FAILED',
+      kind: 'UNAVAILABLE',
+      message: expect.stringContaining('paused'),
+    });
+    expect(await ask('known text')).toMatchObject({ status: 'DONE', cached: true });
+    expect(mock.requests().length - sentBefore).toBe(5);
+    // Nothing was sent, so nothing is metered but the cached answer.
+    expect((await calls()).length).toBe(metered + 1);
+
+    await new Promise((resolve) => setTimeout(resolve, 1_100));
+    mock.queue(completion(ANSWER));
+    expect(await ask('five')).toMatchObject({ status: 'DONE', cached: false });
+  });
+
   it('holds the workspace’s month, even against parallel requests', async () => {
     // Each request holds about 132 micro-dollars (its input, and 1,000 output tokens at $0.13/M):
     // two fit in 300.

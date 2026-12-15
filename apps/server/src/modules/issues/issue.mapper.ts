@@ -6,6 +6,7 @@ import type {
   IssueHistoryDto,
   IssueOccurrenceDto,
 } from '@qa/core';
+import { isAdvisoryRule } from '@qa/engine';
 import type { Prisma } from '../../generated/prisma/client.js';
 
 const userSelect = { id: true, name: true, email: true } as const;
@@ -77,6 +78,7 @@ export function toIssueDto(row: IssueRow): IssueDto {
   const { project, resolvedAt, firstDetectedAt, lastDetectedAt, ...rest } = row;
   return {
     ...rest,
+    advisory: isAdvisoryRule(row.ruleId),
     projectName: project.name,
     firstDetectedAt: firstDetectedAt.toISOString(),
     lastDetectedAt: lastDetectedAt.toISOString(),

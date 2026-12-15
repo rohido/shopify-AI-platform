@@ -104,7 +104,7 @@ export class DescriptionSuggestionService {
     const outcome = await this.gateway.run(
       'DESCRIPTION_SUGGESTIONS',
       { organizationId, projectId, testRunId: null },
-      { ...descriptionSuggestionRequest(subject), dataClass: published ? 'PUBLIC' : 'PRIVATE' },
+      { ...descriptionSuggestionRequest(subject), dataClass: published ? 'STOREFRONT' : 'PRIVATE' },
     );
     switch (outcome.status) {
       case 'DONE':

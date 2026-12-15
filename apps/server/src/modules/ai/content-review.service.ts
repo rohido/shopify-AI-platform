@@ -17,7 +17,7 @@ interface Candidate {
   kind: ContentReview['kind'];
   externalId: string;
   subject: ContentSubject;
-  /** Published on the storefront: public; anything else only the store's admin sees. */
+  /** Published: what the storefront shows; anything else only the store's admin sees. */
   dataClass: AiDataClass;
   updatedAt: string;
 }
@@ -36,7 +36,7 @@ function candidatesOf(input: StoreAuditInput): Candidate[] {
           body: product.description.text,
           category: product.productType ?? product.category,
         },
-        dataClass: product.onlineStoreUrl ? 'PUBLIC' : 'PRIVATE',
+        dataClass: product.onlineStoreUrl ? 'STOREFRONT' : 'PRIVATE',
         updatedAt: product.updatedAt,
       }),
     );
@@ -52,7 +52,7 @@ function candidatesOf(input: StoreAuditInput): Candidate[] {
           body: article.body.text,
           category: article.blogTitle,
         },
-        dataClass: article.isPublished ? 'PUBLIC' : 'PRIVATE',
+        dataClass: article.isPublished ? 'STOREFRONT' : 'PRIVATE',
         updatedAt: article.updatedAt,
       }),
     );
@@ -62,7 +62,8 @@ function candidatesOf(input: StoreAuditInput): Candidate[] {
 /**
  * The AI content review of one audit (P12-03, D-065): every live product description and article
  * goes through the AI gateway — unchanged texts come back from its cache for free, new requests
- * stop at `AI_CONTENT_MAX_REQUESTS` and the budgets — and only issues the text backs up are kept.
+ * stop at `AI_CONTENT_MAX_REQUESTS`, after `AI_CONTENT_MAX_MINUTES` and at the budgets — and only
+ * issues the text backs up are kept.
  */
 @Injectable()
 export class ContentReviewService {
@@ -80,14 +81,17 @@ export class ContentReviewService {
     const unreviewed = new Map<string, number>();
     const skip = (reason: string) => unreviewed.set(reason, (unreviewed.get(reason) ?? 0) + 1);
     let sent = 0;
+    const until = Date.now() + this.config.ai.contentMaxMs;
     await inParallel(candidatesOf(input), this.config.ai.concurrency, async (candidate) => {
       const outcome = await this.gateway.run('CONTENT_QUALITY', scope, {
         ...contentQualityRequest(candidate.subject),
         dataClass: candidate.dataClass,
-        cacheOnly: sent >= this.config.ai.contentMaxRequests,
+        cacheOnly: sent >= this.config.ai.contentMaxRequests || Date.now() > until,
       });
+      if (outcome.status === 'FAILED' || (outcome.status === 'DONE' && !outcome.cached)) {
+        sent += 1;
+      }
       if (outcome.status === 'DONE') {
-        sent += outcome.cached ? 0 : 1;
         reviews.push({
           kind: candidate.kind,
           externalId: candidate.externalId,

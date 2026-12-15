@@ -39,6 +39,9 @@ const score = (value: number | null) =>
   `<span class="score ${scoreClass(value)}">${value === null ? '—' : esc(value)}</span>`;
 const badge = (severity: Severity) =>
   `<span class="badge ${severity.toLowerCase()}">${SEVERITY_LABEL[severity]}</span>`;
+/** AI advice stands apart from what the checks found (P12-04). */
+const advice = (item: { advisory: boolean }) =>
+  item.advisory ? ' <span class="badge advice">AI advice</span>' : '';
 const path = (url: string | null) => {
   if (!url) {
     return '';
@@ -75,6 +78,7 @@ td.wrap{word-break:break-word}
 .badge{display:inline-block;padding:1px 6px;border-radius:4px;font-size:11px;font-weight:600;white-space:nowrap}
 .badge.critical{background:#fee2e2;color:#991b1b}.badge.high{background:#ffedd5;color:#9a3412}
 .badge.medium{background:#fef3c7;color:#92400e}.badge.low{background:#f4f4f5;color:#3f3f46}.badge.info{background:#f4f4f5;color:#71717a}
+.badge.advice{background:#fff;color:#52525b;border:1px solid #d4d4d8}
 ol.recs{padding-left:20px}ol.recs li{margin:6px 0;break-inside:avoid}
 .group{border:1px solid #e4e4e7;border-radius:8px;padding:10px 12px;margin:10px 0;break-inside:avoid-page}
 .group ul{margin:6px 0 0;padding-left:18px}.group li{margin:2px 0;word-break:break-word}
@@ -90,7 +94,7 @@ function findingsTable(findings: ReportFinding[]): string {
 ${findings
   .map(
     (finding) =>
-      `<tr><td>${badge(finding.severity)}</td><td class="wrap"><strong>${esc(finding.title)}</strong>${
+      `<tr><td>${badge(finding.severity)}</td><td class="wrap"><strong>${esc(finding.title)}</strong>${advice(finding)}${
         finding.detail ? `<div class="muted small">${esc(finding.detail)}</div>` : ''
       }${finding.pageUrl ? `<div class="muted small">${esc(path(finding.pageUrl))}</div>` : ''}</td><td>${esc(
         MODULE_LABEL[finding.module],
@@ -227,7 +231,7 @@ ${
     : `<ol class="recs">${model.recommendations
         .map(
           (rec) =>
-            `<li>${badge(rec.severity)} <strong>${esc(rec.title)}</strong> <span class="muted small">· ${esc(
+            `<li>${badge(rec.severity)} <strong>${esc(rec.title)}</strong>${advice(rec)} <span class="muted small">· ${esc(
               MODULE_LABEL[rec.module],
             )} · ${rec.affected} affected</span><div>${esc(rec.recommendation)}</div></li>`,
         )
@@ -243,7 +247,7 @@ ${selected
           : `<table><tbody>${module.topFindings
               .map(
                 (finding) =>
-                  `<tr><td>${badge(finding.severity)}</td><td class="wrap">${esc(finding.title)}</td></tr>`,
+                  `<tr><td>${badge(finding.severity)}</td><td class="wrap">${esc(finding.title)}${advice(finding)}</td></tr>`,
               )
               .join('')}</tbody></table>`
       }</div>`,
@@ -268,7 +272,7 @@ ${
         .map(
           (
             group,
-          ) => `<div class="group"><div>${badge(group.severity)} <strong>${esc(group.title)}</strong> <span class="muted small">· ${
+          ) => `<div class="group"><div>${badge(group.severity)} <strong>${esc(group.title)}</strong>${advice(group)} <span class="muted small">· ${
             group.count
           } affected</span></div>
 <div class="small">${esc(group.description)}</div>
@@ -289,7 +293,7 @@ ${
 ${detail.checks
   .map(
     (check) =>
-      `<tr><td class="wrap">${esc(check.title)}</td><td>${esc(check.area)}</td><td>${esc(check.status.toLowerCase())}</td><td class="num">${check.applicable}</td><td class="num">${check.failed}</td></tr>`,
+      `<tr><td class="wrap">${esc(check.title)}</td><td>${esc(check.area)}</td><td>${check.advisory ? 'AI advice' : esc(check.status.toLowerCase())}</td><td class="num">${check.applicable}</td><td class="num">${check.failed}</td></tr>`,
   )
   .join('\n')}</tbody></table>`;
 }

@@ -33,6 +33,12 @@ export interface RuleMeta {
   confidence?: number;
   /** False for checks that only apply to some stores ("where applicable"): projects opt in. */
   defaultEnabled?: boolean;
+  /**
+   * Judged by AI: advice shown next to the audit's result, never part of it (P12-04, D-072).
+   * Whatever the model answers or a project sets, `defineRule` and the runner give it no score
+   * weight, don't count it as a failing check and keep it from being a DEFECT or CRITICAL.
+   */
+  advisory?: boolean;
 }
 
 /** One problem found by a rule. Fields left undefined fall back to the rule's metadata. */
@@ -83,7 +89,11 @@ export type RuleSpec<Input, Options> = RuleMeta & {
 export function defineRule<Input, Options = undefined>(
   spec: RuleSpec<Input, Options>,
 ): Rule<Input> {
-  const { evaluate, options: schema, ...meta } = spec;
+  const { evaluate, options: schema, ...given } = spec;
+  if (given.advisory && (given.findingType === 'DEFECT' || given.severity === 'CRITICAL')) {
+    throw new Error(`${given.id} is advice: it can't be a DEFECT or CRITICAL`);
+  }
+  const meta = given.advisory ? { ...given, weight: 0 } : given;
   if (!schema) {
     // Options is `undefined` for rules declared without a schema.
     return {

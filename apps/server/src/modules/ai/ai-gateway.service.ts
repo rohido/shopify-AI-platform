@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AiError, type AiErrorKind, responseSchemaOf } from '@qa/ai';
 import type { AiTask } from '@qa/core';
 import { type AiPrice, APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
@@ -10,8 +10,12 @@ import { AiBudgetService, type AiScope } from './ai-budget.service.js';
 import { costMicroUsd } from './ai-costs.js';
 import { redactForAi } from './redaction.js';
 
-/** PUBLIC: what the storefront shows anyone; PRIVATE: what only the store's admin sees. */
-export type AiDataClass = 'PUBLIC' | 'PRIVATE';
+/**
+ * Who may see what a request holds (D-063, D-072). PUBLIC: nothing of the store's own, such as
+ * which checks failed. STOREFRONT: what visitors of the storefront see, so public unless the store
+ * sits behind a password. PRIVATE: what only the store's admin sees.
+ */
+export type AiDataClass = 'PUBLIC' | 'STOREFRONT' | 'PRIVATE';
 
 export interface AiGatewayRequest<T> extends AiTaskRequest<T> {
   dataClass: AiDataClass;
@@ -29,16 +33,30 @@ export type AiOutcome<T> =
 
 const DAY_MS = 86_400_000;
 
+/** Failures of the provider or the account, whatever the request. */
+const OUTAGE: ReadonlySet<AiErrorKind> = new Set([
+  'UNAVAILABLE',
+  'RATE_LIMITED',
+  'AUTH',
+  'ACCOUNT',
+]);
+
 const sha256 = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 
 /**
- * Every AI use case goes through here (P12-02, D-063): admin-only data stays home until the
+ * Every AI use case goes through here (P12-02, D-063): data that isn't public stays home until the
  * provider's terms are confirmed, credentials and personal data are masked, an answer for content
  * already analysed comes from the cache, and the workspace's and audit's budgets hold before
- * anything is sent. Each request leaves a metering row.
+ * anything is sent. Each request leaves a metering row. While the provider is down, requests fail
+ * at once instead of waiting it out one by one (P12-04).
  */
 @Injectable()
 export class AiGatewayService {
+  private readonly logger = new Logger(AiGatewayService.name);
+  /** Provider failures in a row, and until when requests pause; per process. */
+  private outages = 0;
+  private pausedUntil = 0;
+
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly ai: AiService,
@@ -51,11 +69,9 @@ export class AiGatewayService {
       return skipped('DISABLED', 'No AI provider is configured');
     }
     const { dataClass, cacheOnly, ...rest } = request;
-    if (dataClass === 'PRIVATE' && !this.config.ai.privateDataAllowed) {
-      return skipped(
-        'PRIVATE_DATA',
-        'Data only the store’s admin sees isn’t sent to the AI provider until its data-processing terms are confirmed',
-      );
+    const held = await this.heldBack(dataClass, scope);
+    if (held) {
+      return skipped('PRIVATE_DATA', held);
     }
     const prepared: AiTaskRequest<T> = {
       ...rest,
@@ -79,6 +95,13 @@ export class AiGatewayService {
         `About ${estimated} input tokens; requests stay under ${this.config.ai.maxInputTokens}`,
       );
     }
+    if (Date.now() < this.pausedUntil) {
+      return {
+        status: 'FAILED',
+        kind: 'UNAVAILABLE',
+        message: 'The AI provider isn’t answering; requests are paused for a moment',
+      };
+    }
     const price = this.priceOf(model);
     const callId = await this.budgets.reserve(
       scope,
@@ -98,6 +121,7 @@ export class AiGatewayService {
     }
     try {
       const result = await this.ai.complete(task, prepared);
+      this.outages = 0;
       const cost = costMicroUsd(result.usage, price);
       await this.budgets.settle(callId, {
         status: 'SUCCEEDED',
@@ -117,7 +141,52 @@ export class AiGatewayService {
       if (!failure) {
         throw error;
       }
+      this.noteFailure(failure);
       return { status: 'FAILED', kind: failure.kind, message: failure.message };
+    }
+  }
+
+  /** Whether content of this class may be sent now, for callers that can ask with less. */
+  async maySend(dataClass: AiDataClass, scope: AiScope): Promise<boolean> {
+    return (await this.heldBack(dataClass, scope)) === null;
+  }
+
+  /** Why this content can't be sent yet, or null when it may. */
+  private async heldBack(dataClass: AiDataClass, scope: AiScope): Promise<string | null> {
+    if (dataClass === 'PUBLIC' || this.config.ai.privateDataAllowed) {
+      return null;
+    }
+    const until = 'isn’t sent to the AI provider until its data-processing terms are confirmed';
+    if (dataClass === 'PRIVATE') {
+      return `Data only the store’s admin sees ${until}`;
+    }
+    // A saved storefront password says the store sits behind one; the same sign keeps its address
+    // from Google's PageSpeed (P7-04).
+    const project = scope.projectId
+      ? await this.prisma.project.findFirst({
+          where: { id: scope.projectId, organizationId: scope.organizationId },
+          select: { storefrontPasswordEncrypted: true },
+        })
+      : null;
+    return project && project.storefrontPasswordEncrypted === null
+      ? null
+      : `The store sits behind a password, so its content isn’t public and ${until}`;
+  }
+
+  /** Counts failures that asking again at once would only repeat, and pauses after a few. */
+  private noteFailure(failure: AiError): void {
+    if (!OUTAGE.has(failure.kind)) {
+      // The provider answered; only this request didn't work out.
+      this.outages = 0;
+      return;
+    }
+    this.outages += 1;
+    if (this.outages >= this.config.ai.outageFailures) {
+      this.pausedUntil = Date.now() + this.config.ai.outagePauseMs;
+      this.logger.warn(
+        { kind: failure.kind, failures: this.outages, pauseMs: this.config.ai.outagePauseMs },
+        'The AI provider keeps failing: requests pause, audits go on without AI',
+      );
     }
   }
 

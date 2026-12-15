@@ -2,6 +2,7 @@ import { type RuleOverrides, VISUAL_VERDICTS, type VisualReview } from '@qa/core
 import { z } from 'zod';
 import { ruleEnabled, ruleOptions } from '../runner.js';
 import { visualChange, visualChangeOptions } from '../ui/rules.js';
+import { CONTENT_IS_DATA } from './prompt.js';
 
 /**
  * Visual diff interpretation (PLAN P12-03, D-070): the regions where a page changed against its
@@ -66,7 +67,8 @@ For each region give region (its number), change (one short sentence on what is 
 - LIKELY_INTENDED: a deliberate update that renders properly: new or edited text, prices, products, images or banners, or content that moved because of such an addition.
 - UNCLEAR: the images don't tell.
 Add reason, one short sentence on what in the images supports the verdict. Then write summary: one or two sentences on the change as a whole.
-Describe only what the images show.`;
+Describe only what the images show.
+${CONTENT_IS_DATA}`;
 
 const px = (value: number) => Math.round(value);
 

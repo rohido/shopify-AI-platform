@@ -2,6 +2,7 @@ export * from './ai/content-quality.js';
 export * from './ai/description-suggestion.js';
 export * from './ai/issue-explanation.js';
 export * from './ai/link-suggestions.js';
+export { CONTENT_IS_DATA } from './ai/prompt.js';
 export * from './ai/run-summary.js';
 export * from './ai/ux-review.js';
 export * from './ai/visual-review.js';

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CONTENT_IS_DATA } from './prompt.js';
 
 /**
  * A better product description, on request (PLAN P12-03, D-068): written from the product's own
@@ -34,7 +35,8 @@ export const DESCRIPTION_SUGGESTION_INSTRUCTIONS = `You improve one product desc
 Write a description of about 80 to 200 words that helps a shopper decide: what the product is, what it is for, what makes it good, and the practical details the data gives (sizes, materials, care, compatibility).
 Keep every fact from the current description and the product data. Never add materials, sizes, measurements, certifications, awards, claims or numbers that aren't in them. When shoppers would need something the data doesn't say, list it under missing instead of inventing it.
 Fix the listed problems. Write in the language of the current description, or English when there is none. Plain text only: short paragraphs separated by a blank line; a short list may use lines starting with "- ".
-Under changes, say briefly what you improved.`;
+Under changes, say briefly what you improved.
+${CONTENT_IS_DATA}`;
 
 /** The user message: the product's data and problems, labelled. */
 export function descriptionSuggestionInput(subject: DescriptionSubject): string {

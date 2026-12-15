@@ -11,7 +11,13 @@ import {
   type Severity,
   type SeverityCounts,
 } from '@qa/core';
-import { emptySeverityCounts, overallScore, ruleCatalog, SEVERITY_WEIGHT } from '@qa/engine';
+import {
+  emptySeverityCounts,
+  isAdvisoryRule,
+  overallScore,
+  ruleCatalog,
+  SEVERITY_WEIGHT,
+} from '@qa/engine';
 import { AppError } from '../../common/errors/app-error.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { ComparisonService } from '../history/comparison.service.js';
@@ -22,6 +28,8 @@ export interface ReportFinding {
   module: AuditModule;
   severity: Severity;
   findingType: FindingType;
+  /** Suggested by an AI review (P12-04): listed after what the checks found, and labelled. */
+  advisory: boolean;
   detail: string | null;
   pageUrl: string | null;
   recommendation: string;
@@ -32,6 +40,7 @@ export interface ReportRecommendation {
   title: string;
   module: AuditModule;
   severity: Severity;
+  advisory: boolean;
   affected: number;
   recommendation: string;
 }
@@ -51,6 +60,7 @@ export interface ReportIssueGroup {
   title: string;
   severity: Severity;
   findingType: FindingType;
+  advisory: boolean;
   description: string;
   recommendation: string;
   count: number;
@@ -74,7 +84,10 @@ export interface ReportModel {
   modules: ReportModuleSummary[];
   /** Critical and high findings, most severe first (up to 15). */
   critical: ReportFinding[];
-  /** Rules ranked by impact = Σ severity weight × confidence over affected records (up to 10). */
+  /**
+   * Rules ranked by impact = Σ severity weight × confidence over affected records (up to 10); AI
+   * advice only after everything the checks found.
+   */
   recommendations: ReportRecommendation[];
   comparison: {
     previousDate: string;
@@ -86,7 +99,14 @@ export interface ReportModel {
   /** Module scope only. */
   detail: {
     module: AuditModule;
-    checks: { title: string; area: string; status: string; applicable: number; failed: number }[];
+    checks: {
+      title: string;
+      area: string;
+      status: string;
+      advisory: boolean;
+      applicable: number;
+      failed: number;
+    }[];
     groups: ReportIssueGroup[];
     facts: ModuleFacts[];
   } | null;
@@ -94,8 +114,10 @@ export interface ReportModel {
 
 const RANK = new Map(SEVERITIES.map((severity, index) => [severity, index]));
 const CATALOG = new Map(ruleCatalog().map((rule) => [rule.id, rule]));
-const bySeverity = <T extends { severity: Severity }>(a: T, b: T) =>
-  (RANK.get(a.severity) ?? 9) - (RANK.get(b.severity) ?? 9);
+const adviceLast = (a: { ruleId: string }, b: { ruleId: string }) =>
+  Number(isAdvisoryRule(a.ruleId)) - Number(isAdvisoryRule(b.ruleId));
+const bySeverity = <T extends { ruleId: string; severity: Severity }>(a: T, b: T) =>
+  adviceLast(a, b) || (RANK.get(a.severity) ?? 9) - (RANK.get(b.severity) ?? 9);
 
 /**
  * Assembles what a report shows (P6-02) from an audit: scores, findings, ranked recommendations,
@@ -155,6 +177,7 @@ export class ReportModelService {
         module: issue.module,
         severity: issue.severity,
         findingType: issue.findingType,
+        advisory: isAdvisoryRule(issue.ruleId),
         detail: issue.detail,
         pageUrl: issue.pageUrl,
         recommendation: issue.recommendation,
@@ -172,6 +195,7 @@ export class ReportModelService {
         title: CATALOG.get(issue.ruleId)?.title ?? issue.title,
         module: issue.module,
         severity: issue.severity,
+        advisory: isAdvisoryRule(issue.ruleId),
         affected: 0,
         recommendation: issue.recommendation,
         weight: 0,
@@ -227,7 +251,7 @@ export class ReportModelService {
         .sort(bySeverity)
         .slice(0, 15),
       recommendations: [...impact.values()]
-        .sort((a, b) => b.weight - a.weight)
+        .sort((a, b) => adviceLast(a, b) || b.weight - a.weight)
         .slice(0, 10)
         .map(({ weight: _weight, ...rest }) => rest),
       comparison: comparison?.previous
@@ -271,6 +295,7 @@ export class ReportModelService {
         title: meta?.title ?? issue.title,
         severity: issue.severity,
         findingType: issue.findingType,
+        advisory: isAdvisoryRule(issue.ruleId),
         description: issue.description,
         recommendation: issue.recommendation,
         count: 0,
@@ -296,6 +321,7 @@ export class ReportModelService {
               ? 'FAILING'
               : 'PASSING'
             : execution.status,
+        advisory: isAdvisoryRule(execution.ruleId),
         applicable: execution.applicable,
         failed: execution.failed,
       })),

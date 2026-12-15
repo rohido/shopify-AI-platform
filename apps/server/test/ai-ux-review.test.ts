@@ -7,7 +7,13 @@ import {
   startMockAi,
 } from '@qa/ai/testing';
 import { type FixtureShop, startFixtureShop } from '@qa/browser/testing';
-import type { EvidenceItem, ModuleResultsDto, TestRunDetailDto } from '@qa/core';
+import type {
+  EvidenceItem,
+  ModuleResultsDto,
+  TestRunDetailDto,
+  UiCaptureDetailDto,
+  UiCaptureDto,
+} from '@qa/core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { APP_CONFIG } from '../src/common/config/app-config.js';
 import { CRAWLER_NETWORK_OPTIONS } from '../src/common/crawler/crawler-network.module.js';
@@ -165,8 +171,8 @@ describe('AI UX review in UI audits (P12-03)', () => {
     ]);
     expect(sent.every((screen) => screen.images === 1)).toBe(true);
     expect(uxReview(results)).toEqual({ screens: 2, withRemarks: 1, unreviewed: [] });
-    // Advice never moves the score.
-    expect(results.card.summary?.score).toBe(before?.score);
+    // Advice is no part of the result: the score, the checks and the counts stay as they were.
+    expect(results.card.summary).toEqual(before);
     const issues = await aiIssues();
     expect(issues).toMatchObject([
       {
@@ -179,6 +185,21 @@ describe('AI UX review in UI audits (P12-03)', () => {
     ]);
     const evidence = (issues[0]?.occurrences[0]?.evidence ?? []) as EvidenceItem[];
     expect(evidence.map((item) => item.kind)).toEqual(['screenshot', 'table', 'text']);
+    // The screenshots count what the checks found; opened, they list the advice as such.
+    const get = async (path: string) =>
+      (
+        await owner.agent
+          .get(`${API}/test-runs/${results.testRunId}/ui-captures${path}`)
+          .set(org())
+          .expect(200)
+      ).body;
+    const captures = (await get('')) as UiCaptureDto[];
+    const product = captures.find((capture) => capture.pageType === 'PRODUCT');
+    const { findings } = (await get(`/${product?.id}`)) as UiCaptureDetailDto;
+    expect(findings.filter((finding) => finding.advisory)).toMatchObject([
+      { ruleId: 'ui.ai.call_to_action' },
+    ]);
+    expect(product?.findings).toBe(findings.length - 1);
   });
 
   it('answers unchanged screens from the cache, and leaves remarks alone when not asked', async () => {

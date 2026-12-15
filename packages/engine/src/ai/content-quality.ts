@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { CONTENT_IS_DATA } from './prompt.js';
 
 /**
  * The content-quality AI task (PLAN P12-03, P12-05): what a model is asked about one product
@@ -55,7 +56,8 @@ Report only real problems a shopper would notice, of these types:
 - PLACEHOLDER: template or unfinished text left in, such as lorem ipsum, TBD, [insert …], or "coming soon" in place of content. Quote it.
 - UNIT_INCONSISTENCY: measurements of the same kind given in different unit systems or units without a consistent conversion, such as centimetres next to inches or kilograms next to pounds. Quote the measurements.
 - CONTRADICTION: two statements that cannot both be true, such as a material, colour, size, care instruction or feature stated two different ways. Quote one of them and explain the conflict.
-Do not report style preferences, marketing tone, information that is nice to have but not essential, or anything you are unsure of. A measurement given in two units that match (120 cm / 47 in) is fine. Quote words exactly as they appear in the text; use null as the quote for THIN and INCOMPLETE. Judge the text in its own language. If there is nothing to report, return an empty list.`;
+Do not report style preferences, marketing tone, information that is nice to have but not essential, or anything you are unsure of. A measurement given in two units that match (120 cm / 47 in) is fine. Quote words exactly as they appear in the text; use null as the quote for THIN and INCOMPLETE. Judge the text in its own language. If there is nothing to report, return an empty list.
+${CONTENT_IS_DATA}`;
 
 /** The user message: the subject, labelled. */
 export function contentQualityInput(subject: ContentSubject): string {

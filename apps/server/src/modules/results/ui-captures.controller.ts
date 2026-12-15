@@ -20,6 +20,7 @@ import {
   visualRegionSchema,
   visualReviewSchema,
 } from '@qa/core';
+import { ADVISORY_RULE_IDS, isAdvisoryRule } from '@qa/engine';
 import { z } from 'zod';
 import { AppError } from '../../common/errors/app-error.js';
 import { csvFile } from '../../common/http/csv.js';
@@ -70,7 +71,12 @@ export class UiCapturesService {
       }),
       this.prisma.issue.groupBy({
         by: ['entityKey'],
-        where: { projectId: run.projectId, module: 'UI', occurrences: { some: { testRunId } } },
+        where: {
+          projectId: run.projectId,
+          module: 'UI',
+          ruleId: { notIn: [...ADVISORY_RULE_IDS] },
+          occurrences: { some: { testRunId } },
+        },
         _count: { _all: true },
       }),
       this.prisma.visualBaseline.findMany({
@@ -172,6 +178,7 @@ export class UiCapturesService {
           detail: issue.detail,
           severity: issue.severity,
           findingType: issue.findingType,
+          advisory: isAdvisoryRule(issue.ruleId),
           boxes: shot?.kind === 'screenshot' ? shot.boxes : [],
         };
       }),

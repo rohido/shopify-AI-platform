@@ -56,7 +56,7 @@ import { FINDING_TYPE_LABELS, ISSUE_STATUS_META, SEVERITY_META } from '@/lib/iss
 import { MODULE_INFO } from '@/lib/modules';
 import { useActiveOrg } from '@/lib/org-context';
 import { pathOf } from '@/lib/pages';
-import { FindingTypeBadge, IssueStatusBadge, SeverityBadge } from './issue-badges';
+import { AdviceBadge, FindingTypeBadge, IssueStatusBadge, SeverityBadge } from './issue-badges';
 import { IssueDrawer } from './issue-drawer';
 
 const PAGE_SIZE = 25;
@@ -444,7 +444,10 @@ export function IssuesView({
                       {MODULE_INFO[issue.module].label}
                     </TableCell>
                     <TableCell>
-                      <FindingTypeBadge findingType={issue.findingType} />
+                      <div className="flex flex-wrap gap-1">
+                        <FindingTypeBadge findingType={issue.findingType} />
+                        {issue.advisory ? <AdviceBadge /> : null}
+                      </div>
                     </TableCell>
                     <TableCell>
                       <IssueStatusBadge status={issue.status} />

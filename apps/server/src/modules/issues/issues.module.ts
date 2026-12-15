@@ -56,6 +56,7 @@ const ISSUE_CSV_HEADER = [
   'first_detected_at',
   'last_detected_at',
   'recommendation',
+  'ai_advice',
 ];
 
 @Controller('issues')

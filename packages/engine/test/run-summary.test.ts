@@ -20,6 +20,7 @@ const digest: RunDigest = {
       module: 'SEO',
       severity: 'HIGH',
       findingType: 'DEFECT',
+      advisory: false,
       affected: 12,
       newInThisAudit: 3,
     },
@@ -29,8 +30,19 @@ const digest: RunDigest = {
       module: 'SEO',
       severity: 'MEDIUM',
       findingType: 'WARNING',
+      advisory: false,
       affected: 30,
       newInThisAudit: 0,
+    },
+    {
+      ruleId: 'content.ai.product_grammar',
+      title: 'Spelling or grammar mistakes',
+      module: 'CONTENT',
+      severity: 'MEDIUM',
+      findingType: 'WARNING',
+      advisory: true,
+      affected: 80,
+      newInThisAudit: 80,
     },
   ],
   fixedInThisAudit: 5,
@@ -53,6 +65,7 @@ describe('audit summary task (P12-03)', () => {
         'Checks with problems (rule id | module | severity type | affected, new | what it checks):',
         '- seo.title.missing | SEO | HIGH DEFECT | 12 affected, 3 new | Page has no title',
         '- seo.meta.description_missing | SEO | MEDIUM WARNING | 30 affected, 0 new | Page has no meta description',
+        '- content.ai.product_grammar | CONTENT | MEDIUM AI ADVICE | 80 affected, 80 new | Spelling or grammar mistakes',
         'Findings fixed in this audit: 5',
       ].join('\n'),
     );
@@ -89,12 +102,32 @@ describe('audit summary task (P12-03)', () => {
     expect(answer.themes.map((theme) => theme.title)).toEqual(['Template gaps']);
   });
 
-  it('orders checks by severity, then by how many items they affect', () => {
-    const ordered = byImportance([
-      { id: 'a', severity: 'LOW' as const, affected: 50 },
-      { id: 'b', severity: 'HIGH' as const, affected: 2 },
-      { id: 'c', severity: 'HIGH' as const, affected: 9 },
+  it('puts what a check found before what is only AI advice', () => {
+    const named = (title: string, ...ruleIds: string[]) => ({ title, why: 'Because', ruleIds });
+    const answer = verifiedRunSummary(digest, {
+      headline: 'Mostly healthy',
+      summary: 'Titles need work.',
+      priorities: [
+        named('Fix the typos', 'content.ai.product_grammar'),
+        named('Write descriptions', 'seo.meta.description_missing', 'content.ai.product_grammar'),
+        named('Add page titles', 'seo.title.missing'),
+      ],
+      themes: [],
+    });
+    expect(answer.priorities.map((priority) => priority.title)).toEqual([
+      'Write descriptions',
+      'Add page titles',
+      'Fix the typos',
     ]);
-    expect(ordered.map((check) => check.id)).toEqual(['c', 'b', 'a']);
+  });
+
+  it('orders checks by severity, then by how many items they affect, AI advice last', () => {
+    const ordered = byImportance([
+      { id: 'advice', severity: 'HIGH' as const, affected: 90, advisory: true },
+      { id: 'a', severity: 'LOW' as const, affected: 50, advisory: false },
+      { id: 'b', severity: 'HIGH' as const, affected: 2, advisory: false },
+      { id: 'c', severity: 'HIGH' as const, affected: 9, advisory: false },
+    ]);
+    expect(ordered.map((check) => check.id)).toEqual(['c', 'b', 'a', 'advice']);
   });
 });

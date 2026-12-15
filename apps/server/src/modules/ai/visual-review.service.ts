@@ -142,11 +142,10 @@ export class VisualReviewService {
         images.push({ ...crop, mimeType: 'image/jpeg' });
       }
     }
-    // Storefront pages as any visitor sees them: public data.
     const outcome = await this.gateway.run('VISUAL_DIFF', scope, {
       ...visualReviewRequest(subject),
       images,
-      dataClass: 'PUBLIC',
+      dataClass: 'STOREFRONT',
     });
     if (outcome.status !== 'DONE') {
       this.logger.warn(

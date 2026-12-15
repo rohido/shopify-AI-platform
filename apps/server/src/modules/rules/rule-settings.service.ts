@@ -6,7 +6,7 @@ import type {
   RuleOverrides,
   Severity,
 } from '@qa/core';
-import { findRule, type RuleCatalogEntry, ruleCatalog } from '@qa/engine';
+import { allowedSeverity, findRule, type RuleCatalogEntry, ruleCatalog } from '@qa/engine';
 import { AppError } from '../../common/errors/app-error.js';
 import { toJsonObject } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
@@ -31,6 +31,7 @@ function toCatalogDto(entry: RuleCatalogEntry): RuleCatalogDto {
     recommendation: entry.recommendation,
     weight: entry.weight ?? 1,
     confidence: entry.confidence ?? 1,
+    advisory: entry.advisory,
     defaultEnabled: entry.defaultEnabled,
     defaultOptions: asOptions(entry.defaultOptions),
     optionEditors: entry.optionEditors,
@@ -45,8 +46,10 @@ function toProjectRule(rule: RuleCatalogDto, override: RuleOverride | undefined)
     ...rule,
     override: override ?? null,
     enabled: override?.enabled ?? rule.defaultEnabled,
-    effectiveSeverity: informational ? 'INFO' : (override?.severity ?? rule.severity),
-    effectiveWeight: override?.weight ?? rule.weight,
+    effectiveSeverity: informational
+      ? 'INFO'
+      : allowedSeverity(rule, override?.severity ?? rule.severity),
+    effectiveWeight: rule.advisory ? rule.weight : (override?.weight ?? rule.weight),
     effectiveOptions: rule.defaultOptions ? { ...rule.defaultOptions, ...override?.options } : null,
   };
 }
@@ -86,6 +89,12 @@ export class RuleSettingsService {
     }
     if (input.severity !== undefined && rule.severity === 'INFO') {
       throw this.invalid('Informational checks always report as INFO');
+    }
+    if (rule.advisory && input.severity === 'CRITICAL') {
+      throw this.invalid('AI advice can’t be critical');
+    }
+    if (rule.advisory && input.weight !== undefined && input.weight !== 0) {
+      throw this.invalid('AI advice never counts towards the score');
     }
     let options: Record<string, unknown> | undefined;
     if (input.options !== undefined) {

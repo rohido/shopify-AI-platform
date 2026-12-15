@@ -11,6 +11,7 @@ const base: IssueDetailDto = {
   category: 'PRODUCT_DATA',
   severity: 'LOW',
   findingType: 'WARNING',
+  advisory: false,
   title: 'Product description is very short — Secret Draft Jacket',
   detail: '8 words (minimum 30)',
   description: 'Very short descriptions rarely answer shoppers’ questions.',
@@ -42,7 +43,7 @@ const base: IssueDetailDto = {
 
 describe('what an issue explanation may send (D-067)', () => {
   it('sends only the check for a store record: no title, detail or evidence of it', () => {
-    const subject = issueSubjectOf(base, true);
+    const subject = issueSubjectOf(base, { shopify: true, pages: true });
     expect(subject).toMatchObject({
       ruleId: 'content.product.description_short',
       title: 'Product description is very short',
@@ -53,35 +54,34 @@ describe('what an issue explanation may send (D-067)', () => {
     expect(JSON.stringify(subject)).not.toContain('Warm jacket');
   });
 
-  it('sends a public page and its readable evidence', () => {
-    const subject = issueSubjectOf(
+  const pageIssue: IssueDetailDto = {
+    ...base,
+    ruleId: 'sec.headers.frame_protection',
+    module: 'SECURITY',
+    entityType: 'SITE',
+    pageUrl: 'https://shop.example.com/',
+    detail: 'Neither X-Frame-Options nor CSP frame-ancestors is set',
+    occurrences: [
       {
-        ...base,
-        ruleId: 'sec.headers.frame_protection',
-        module: 'SECURITY',
-        entityType: 'SITE',
-        pageUrl: 'https://shop.example.com/',
-        detail: 'Neither X-Frame-Options nor CSP frame-ancestors is set',
-        occurrences: [
+        ...(base.occurrences[0] as IssueDetailDto['occurrences'][number]),
+        evidence: [
+          { kind: 'code', label: 'Response headers', code: 'x-frame-options: (not sent)' },
+          { kind: 'url', label: 'Checked on', url: 'https://shop.example.com/' },
           {
-            ...(base.occurrences[0] as IssueDetailDto['occurrences'][number]),
-            evidence: [
-              { kind: 'code', label: 'Response headers', code: 'x-frame-options: (not sent)' },
-              { kind: 'url', label: 'Checked on', url: 'https://shop.example.com/' },
-              {
-                kind: 'record',
-                label: 'Product',
-                source: 'Shopify Admin API',
-                externalId: 'gid://shopify/Product/9',
-                adminUrl: null,
-                fields: [],
-              },
-            ],
+            kind: 'record',
+            label: 'Product',
+            source: 'Shopify Admin API',
+            externalId: 'gid://shopify/Product/9',
+            adminUrl: null,
+            fields: [],
           },
         ],
       },
-      false,
-    );
+    ],
+  };
+
+  it('sends a public page and its readable evidence', () => {
+    const subject = issueSubjectOf(pageIssue, { shopify: false, pages: true });
     expect(subject.page).toEqual({
       url: 'https://shop.example.com/',
       detail: 'Neither X-Frame-Options nor CSP frame-ancestors is set',
@@ -90,6 +90,12 @@ describe('what an issue explanation may send (D-067)', () => {
         { label: 'Checked on', value: 'https://shop.example.com/' },
       ],
     });
+  });
+
+  it('sends only the check when the store’s pages aren’t open to anyone', () => {
+    const subject = issueSubjectOf(pageIssue, { shopify: false, pages: false });
+    expect(subject.page).toBeNull();
+    expect(JSON.stringify(subject)).not.toContain('shop.example.com');
   });
 
   it('reads lists as their first items', () => {

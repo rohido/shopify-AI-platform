@@ -66,6 +66,7 @@ export class ResultsController {
           check.failed,
           check.findings,
           check.error,
+          check.advisory,
         ];
       }
     }
@@ -82,6 +83,7 @@ export class ResultsController {
         'failing',
         'issues',
         'error',
+        'ai_advice',
       ],
       rows(),
     );

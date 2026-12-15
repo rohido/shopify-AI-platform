@@ -6,6 +6,7 @@ import {
   CircleDashedIcon,
   CircleXIcon,
   InfoIcon,
+  SparklesIcon,
   TriangleAlertIcon,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -28,6 +29,9 @@ function CheckIcon({ check }: { check: RuleExecutionDto }) {
   if (check.failed > 0) {
     return <CircleXIcon className="size-4 shrink-0 text-destructive" aria-label="Failing" />;
   }
+  if (check.advisory && check.findings > 0) {
+    return <SparklesIcon className="size-4 shrink-0 text-sky-600" aria-label="AI advice" />;
+  }
   return check.findings > 0 ? (
     <InfoIcon className="size-4 shrink-0 text-sky-600" aria-label="Informational" />
   ) : (
@@ -42,12 +46,29 @@ function checkNote(check: RuleExecutionDto): string {
   if (check.status === 'NOT_APPLICABLE') {
     return 'Nothing to check on this site';
   }
+  if (check.advisory) {
+    return check.findings > 0
+      ? `Advice on ${check.findings} of ${check.applicable} — not part of the score`
+      : `${check.applicable} read, no advice`;
+  }
   if (check.failed > 0) {
     return `${check.failed} of ${check.applicable} failing`;
   }
   return check.findings > 0
     ? `${check.findings} informational note(s) — no action needed`
     : `${check.applicable} checked, all passing`;
+}
+
+function areaNote(checks: readonly RuleExecutionDto[]): string {
+  const failing = checks.filter((check) => check.failed > 0).length;
+  const advised = checks.filter((check) => check.advisory && check.findings > 0).length;
+  if (failing > 0) {
+    return `${failing} failing`;
+  }
+  if (checks.every((check) => check.advisory)) {
+    return advised > 0 ? `${advised} with advice` : 'No advice';
+  }
+  return 'All passing';
 }
 
 /** Every check of a module grouped by area (titles, canonical, headers…) with pass/fail counts. */
@@ -65,15 +86,13 @@ export function ChecksByArea({
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       {[...areas].map(([area, list]) => {
-        const failing = list.filter((check) => check.failed > 0).length;
         const executed = list.filter((check) => check.status === 'EXECUTED').length;
         return (
           <Card key={area} size="sm">
             <CardHeader>
               <CardTitle>{areaLabel(area)}</CardTitle>
               <CardDescription>
-                {failing > 0 ? `${failing} failing` : 'All passing'} · {executed} of {list.length}{' '}
-                checks ran
+                {areaNote(list)} · {executed} of {list.length} checks ran
               </CardDescription>
             </CardHeader>
             <CardContent>

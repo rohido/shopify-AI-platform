@@ -7,7 +7,7 @@ import type { UiAuditInput } from './types.js';
 
 /**
  * The AI UX review's remarks as findings (P12-03, D-071), one rule per topic. Matters of taste and
- * judgement: they are recommendations, never move a score (weight 0) and never above MEDIUM.
+ * judgement: they are advice (`RuleMeta.advisory`), always recommendations, MEDIUM at most.
  */
 
 interface TopicRule {
@@ -25,7 +25,7 @@ function topicRule({ topic, ...meta }: TopicRule): Rule<UiAuditInput> {
     scope: 'PAGE',
     severity: 'LOW',
     findingType: 'RECOMMENDATION',
-    weight: 0,
+    advisory: true,
     confidence: 0.7,
     ...meta,
     options: z.object({ minConfidence: z.number().min(0).max(1).default(0.6) }),

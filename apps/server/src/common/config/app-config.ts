@@ -132,6 +132,19 @@ const envSchema = z.object({
    * cache and don't count. The rest waits for the next audit.
    */
   AI_CONTENT_MAX_REQUESTS: z.coerce.number().int().min(0).max(100_000).default(500),
+  /** Minutes an audit's content review may keep asking; after that only the cache answers. */
+  AI_CONTENT_MAX_MINUTES: z.coerce
+    .number()
+    .positive()
+    .max(24 * 60)
+    .default(10),
+  /**
+   * An outage never holds an audit up (P12-04): after this many provider failures in a row (no
+   * answer, throttled after retries, key or account refused) requests pause for a while, and
+   * audits go on without AI.
+   */
+  AI_OUTAGE_FAILURES: z.coerce.number().int().min(1).max(100).default(3),
+  AI_OUTAGE_PAUSE_SECONDS: z.coerce.number().int().min(1).max(3600).default(60),
   /**
    * Screenshots that changed against their baseline an audit asks the AI to read (P12-03), most
    * changed first; the others keep the plain pixel comparison.
@@ -194,6 +207,9 @@ export interface AppConfig {
     privateDataAllowed: boolean;
     concurrency: number;
     contentMaxRequests: number;
+    contentMaxMs: number;
+    outageFailures: number;
+    outagePauseMs: number;
     visualMaxCaptures: number;
     uxMaxScreens: number;
   };
@@ -325,6 +341,9 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       privateDataAllowed: env.AI_PRIVATE_DATA_ALLOWED,
       concurrency: env.AI_CONCURRENCY,
       contentMaxRequests: env.AI_CONTENT_MAX_REQUESTS,
+      contentMaxMs: Math.round(env.AI_CONTENT_MAX_MINUTES * 60_000),
+      outageFailures: env.AI_OUTAGE_FAILURES,
+      outagePauseMs: env.AI_OUTAGE_PAUSE_SECONDS * 1000,
       visualMaxCaptures: env.AI_VISUAL_MAX_CAPTURES,
       uxMaxScreens: env.AI_UX_MAX_SCREENS,
     },

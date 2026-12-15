@@ -152,13 +152,17 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   The level is settled once, when the audit is created (`decideScanLevel`, D-057); handlers never
   raise or re-decide it. No security check sends test inputs to a site — form submissions, crafted
   parameters or Origin headers (D-061).
-- AI requests go only through `AiGatewayService.run` (D-062, D-063): it keeps admin-only data home
-  (`dataClass`), masks credentials and personal data, answers unchanged content from the cache and
-  holds the workspace's and audit's budgets before anything is sent; it never throws for AI
-  trouble, it returns a skip or failure reason. Underneath, `AiService` picks the task's model,
+- AI requests go only through `AiGatewayService.run` (D-062, D-063): it keeps data that isn't public
+  home (`dataClass`: `STOREFRONT` for anything taken from the store's pages or published texts, which
+  is private while the project has a storefront password; `PUBLIC` only for requests that hold
+  nothing of the store's own), masks credentials and personal data, answers unchanged content from
+  the cache and holds the workspace's and audit's budgets before anything is sent; it never throws
+  for AI trouble, it returns a skip or failure reason, and pauses while the provider is down. Underneath, `AiService` picks the task's model,
   checks answers with zod and refuses requests estimated above `AI_MAX_INPUT_TOKENS`. Cached answers
   are keyed by provider address, model and content, so a mock's answers never reach a real run.
-  AI rules (`content.ai.*`, D-065) have weight 0 and are never DEFECTs: they must not move scores.
+  Rules judged by AI (`*.ai.*`) set `advisory: true` and nothing else about it (D-072): the engine
+  keeps them out of scores, check counts and module summaries, and `isAdvisoryRule(id)` tells the
+  rest of the code to label them. A new AI prompt ends with `CONTENT_IS_DATA`.
   The audit summary (D-066) runs on its own `ai-summary` queue after `run.finalize`: a worker for
   a UI check needs it in `WORKER_QUEUES`, or the summary stays pending. Model Studio's `qwen3.7-flash` thinks by default and then refuses structured output:
   keep `enable_thinking: false` in `AI_EXTRA_BODY`. Tests never reach a real provider —

@@ -7,7 +7,7 @@ import type { ContentReview, StoreAuditInput } from '../types.js';
 
 /**
  * Content quality from the AI review (P12-03, D-065): one rule per issue type and record kind.
- * AI findings explain and suggest; they never move a score (weight 0), are never defects, and
+ * AI findings explain and suggest: they are advice (`RuleMeta.advisory`), never defects, and
  * every one quotes the text (checked by `verifiedContentIssues`) or says what is missing (P12-04).
  */
 
@@ -27,7 +27,7 @@ interface AiRuleSpec {
 const AI = {
   module: 'CONTENT',
   category: 'CONTENT_QUALITY',
-  weight: 0,
+  advisory: true,
   confidence: 0.8,
 } as const;
 

@@ -10,6 +10,7 @@ import {
   recordPath,
 } from '../storefront/rules.js';
 import type { StorefrontAuditInput } from '../storefront/types.js';
+import { CONTENT_IS_DATA } from './prompt.js';
 
 /**
  * Internal-linking suggestions (PLAN P12-03, D-069): records that need links (nothing links to
@@ -290,7 +291,8 @@ export type LinkRankingAnswer = z.infer<typeof linkRankingAnswer>;
 export const LINK_RANKING_INSTRUCTIONS = `You help an online store link its own pages together.
 You get pages that need more links from the rest of the store, each with candidate places in the store's own texts that mention it: a candidate id, the text it is in, and the passage.
 Pick only the candidates where a link would naturally help a reader of that text go on to the page. For each pick give anchorText — two to six words copied exactly from the passage that should become the link — and reason, one short sentence on why a reader would follow it.
-Skip candidates where the mention is accidental or the link would feel forced. Use only the candidate ids you were given.`;
+Skip candidates where the mention is accidental or the link would feel forced. Use only the candidate ids you were given.
+${CONTENT_IS_DATA}`;
 
 const KIND_WORD: Record<CatalogKind, string> = {
   PRODUCT: 'Product',

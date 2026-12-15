@@ -34,7 +34,7 @@ import { ISSUE_STATUS_META } from '@/lib/issues';
 import { MODULE_INFO } from '@/lib/modules';
 import { useActiveOrg } from '@/lib/org-context';
 import { EvidenceView } from './evidence-view';
-import { FindingTypeBadge, IssueStatusBadge, SeverityBadge } from './issue-badges';
+import { AdviceBadge, FindingTypeBadge, IssueStatusBadge, SeverityBadge } from './issue-badges';
 
 const UNASSIGNED = 'unassigned';
 const STATUS_ITEMS = ISSUE_STATUSES.map((status) => ({
@@ -311,6 +311,7 @@ function Detail({ issue }: { issue: IssueDetailDto }) {
       <div className="flex flex-wrap items-center gap-1.5">
         <SeverityBadge severity={issue.severity} />
         <FindingTypeBadge findingType={issue.findingType} />
+        {issue.advisory ? <AdviceBadge /> : null}
         <IssueStatusBadge status={issue.status} />
         <Badge variant="secondary">{MODULE_INFO[issue.module].label}</Badge>
         {issue.confidence < 1 ? (

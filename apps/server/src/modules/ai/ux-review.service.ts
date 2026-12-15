@@ -49,11 +49,10 @@ export class UxReviewService {
         skip('NO_SCREENSHOT');
         return;
       }
-      // Storefront pages as any visitor sees them: public data.
       const outcome = await this.gateway.run('UX_REVIEW', scope, {
         ...uxReviewRequest(capture),
         images: [{ ...image, mimeType: 'image/jpeg' }],
-        dataClass: 'PUBLIC',
+        dataClass: 'STOREFRONT',
       });
       if (outcome.status === 'DONE') {
         reviews.push({

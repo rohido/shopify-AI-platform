@@ -36,9 +36,15 @@ export function evidenceLines(items: readonly EvidenceItem[]): { label: string; 
   });
 }
 
-/** What the model may know of an issue: the check, plus the page only when it is public. */
-export function issueSubjectOf(issue: IssueDetailDto, shopify: boolean): IssueSubject {
-  const publicPage = issue.pageUrl !== null && !RECORD_SCOPES.has(issue.entityType);
+/**
+ * What the model may know of an issue: the check, plus the page when the issue is about one and
+ * the store's pages may be shared (`pages`: anyone can open them, or private data is allowed).
+ */
+export function issueSubjectOf(
+  issue: IssueDetailDto,
+  store: { shopify: boolean; pages: boolean },
+): IssueSubject {
+  const publicPage = store.pages && issue.pageUrl !== null && !RECORD_SCOPES.has(issue.entityType);
   return {
     ruleId: issue.ruleId,
     module: issue.module,
@@ -47,7 +53,7 @@ export function issueSubjectOf(issue: IssueDetailDto, shopify: boolean): IssueSu
     recommendation: issue.recommendation,
     severity: issue.severity,
     findingType: issue.findingType,
-    shopify,
+    shopify: store.shopify,
     page:
       publicPage && issue.pageUrl
         ? {
@@ -73,18 +79,21 @@ export class IssueExplanationService {
 
   async explain(organizationId: string, issueId: string): Promise<IssueExplanationDto> {
     const issue = await this.issues.get(organizationId, issueId);
-    const project = await this.prisma.project.findFirst({
-      where: { id: issue.projectId, organizationId },
-      select: { platform: true },
+    const scope = { organizationId, projectId: issue.projectId, testRunId: null };
+    const [project, pages] = await Promise.all([
+      this.prisma.project.findFirst({
+        where: { id: issue.projectId, organizationId },
+        select: { platform: true },
+      }),
+      this.gateway.maySend('STOREFRONT', scope),
+    ]);
+    const outcome = await this.gateway.run('ISSUE_EXPLANATION', scope, {
+      ...issueExplanationRequest(
+        issueSubjectOf(issue, { shopify: project?.platform === 'SHOPIFY', pages }),
+      ),
+      // Locked pages are left out above, so what remains is fit for anyone.
+      dataClass: 'PUBLIC',
     });
-    const outcome = await this.gateway.run(
-      'ISSUE_EXPLANATION',
-      { organizationId, projectId: issue.projectId, testRunId: null },
-      {
-        ...issueExplanationRequest(issueSubjectOf(issue, project?.platform === 'SHOPIFY')),
-        dataClass: 'PUBLIC',
-      },
-    );
     switch (outcome.status) {
       case 'DONE':
         return {

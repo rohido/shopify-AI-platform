@@ -1,6 +1,7 @@
 'use client';
 
 import {
+  AUDIT_MODULES,
   type AuditModule,
   type CollectionExpectation,
   collectionExpectationsSchema,
@@ -14,7 +15,7 @@ import { SearchIcon, SlidersHorizontalIcon } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
-import { SeverityBadge } from '@/components/issues/issue-badges';
+import { AdviceBadge, SeverityBadge } from '@/components/issues/issue-badges';
 import { CollectionExpectationsEditor } from '@/components/rules/collection-expectations-editor';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -39,22 +40,20 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { useProjectRules, useResetRule, useUpdateRule } from '@/lib/api/rules';
 import { errorMessage } from '@/lib/forms';
-import { FINDING_TYPE_LABELS, SEVERITY_META } from '@/lib/issues';
+import { areaLabel, FINDING_TYPE_LABELS, SEVERITY_META } from '@/lib/issues';
 import { MODULE_INFO } from '@/lib/modules';
 import { useActiveOrg } from '@/lib/org-context';
 
-const MODULE_FILTERS = [
+const MODULE_FILTERS: { value: 'ALL' | AuditModule; label: string }[] = [
   { value: 'ALL', label: 'All modules' },
-  { value: 'SEO', label: 'SEO' },
-  { value: 'SECURITY', label: 'Security' },
-  { value: 'CONTENT', label: 'Content & store data' },
-] as const;
+  ...AUDIT_MODULES.map((value) => ({ value, label: MODULE_INFO[value].label })),
+];
 const SEVERITY_CHOICES: Severity[] = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
+/** AI advice can't be critical (P12-04). */
+const severityChoices = (rule: ProjectRuleDto) =>
+  rule.advisory ? SEVERITY_CHOICES.filter((value) => value !== 'CRITICAL') : SEVERITY_CHOICES;
 
-const areaOf = (ruleId: string) => {
-  const area = ruleId.split('.')[1] ?? 'general';
-  return `${area[0]?.toUpperCase()}${area.slice(1).replace(/_/g, ' ')}`;
-};
+const areaOf = (ruleId: string) => areaLabel(ruleId.split('.')[1] ?? 'general');
 const humanize = (key: string) =>
   key.replace(/([A-Z])/g, ' $1').replace(/^./, (first) => first.toUpperCase());
 
@@ -264,7 +263,7 @@ function RuleEditor({
               <p className="text-muted-foreground">Informational — always reported as INFO</p>
             ) : (
               <Select
-                items={SEVERITY_CHOICES.map((value) => ({
+                items={severityChoices(rule).map((value) => ({
                   value,
                   label: SEVERITY_META[value].label,
                 }))}
@@ -276,7 +275,7 @@ function RuleEditor({
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {SEVERITY_CHOICES.map((value) => (
+                  {severityChoices(rule).map((value) => (
                     <SelectItem key={value} value={value}>
                       {SEVERITY_META[value].label}
                     </SelectItem>
@@ -286,17 +285,26 @@ function RuleEditor({
             )}
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="rule-weight">Weight in score (0–10)</Label>
-            <Input
-              id="rule-weight"
-              type="number"
-              min={0}
-              max={10}
-              step={0.5}
-              value={weight}
-              disabled={!editable}
-              onChange={(event) => setWeight(event.target.value)}
-            />
+            {rule.advisory ? (
+              <>
+                <Label>Weight in score</Label>
+                <p className="text-muted-foreground">None — AI advice never counts</p>
+              </>
+            ) : (
+              <>
+                <Label htmlFor="rule-weight">Weight in score (0–10)</Label>
+                <Input
+                  id="rule-weight"
+                  type="number"
+                  min={0}
+                  max={10}
+                  step={0.5}
+                  value={weight}
+                  disabled={!editable}
+                  onChange={(event) => setWeight(event.target.value)}
+                />
+              </>
+            )}
           </div>
         </div>
         {rule.defaultOptions ? (
@@ -495,6 +503,7 @@ export function RuleSettings({ projectId }: { projectId: string }) {
                       </span>
                       <SeverityBadge severity={rule.effectiveSeverity} />
                       <Badge variant="outline">{FINDING_TYPE_LABELS[rule.findingType]}</Badge>
+                      {rule.advisory ? <AdviceBadge /> : null}
                       {rule.defaultEnabled ? null : <Badge variant="secondary">Opt-in</Badge>}
                       {rule.override ? <Badge variant="secondary">Customised</Badge> : null}
                     </div>

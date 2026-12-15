@@ -12,6 +12,7 @@ import {
 import {
   byImportance,
   findRule,
+  isAdvisoryRule,
   type RunDigest,
   runSummaryRequest,
   verifiedRunSummary,
@@ -202,6 +203,7 @@ export class RunSummaryHandler implements QueueHandler {
         module: entry.module,
         severity: entry.severity,
         findingType: entry.findingType,
+        advisory: isAdvisoryRule(ruleId),
         affected: entry.affected,
         newInThisAudit: entry.fresh,
       })),

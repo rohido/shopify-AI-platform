@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import type { AuditModule, IssueStatus } from '@qa/core';
 import {
+  ADVISORY_RULE_IDS,
   emptySeverityCounts,
   executionWeight,
+  isAdvisoryRule,
   issueFingerprint,
   type RuleExecution,
   type RuleFinding,
@@ -200,17 +202,27 @@ export class IssueRecorder {
 
   /**
    * The module summary is rebuilt from every job of the module recorded so far (CONTENT has
-   * five), so it is always the aggregate — never the last job's partial view.
+   * several), so it is always the aggregate — never the last job's partial view. AI advice isn't
+   * part of it: the same audit has the same summary with AI or without (P12-04).
    */
   private async saveModuleSummary(tx: Prisma.TransactionClient, ctx: RecordContext): Promise<void> {
     const [executions, bySeverity] = await Promise.all([
       tx.ruleExecution.findMany({
         where: { testRunId: ctx.testRunId, module: ctx.module },
-        select: { status: true, applicable: true, failed: true, scoreWeight: true },
+        select: {
+          ruleId: true,
+          status: true,
+          applicable: true,
+          failed: true,
+          scoreWeight: true,
+        },
       }),
       tx.issueOccurrence.groupBy({
         by: ['severity'],
-        where: { testRunId: ctx.testRunId, issue: { module: ctx.module } },
+        where: {
+          testRunId: ctx.testRunId,
+          issue: { module: ctx.module, ruleId: { notIn: [...ADVISORY_RULE_IDS] } },
+        },
         _count: { _all: true },
       }),
     ]);
@@ -219,7 +231,11 @@ export class IssueRecorder {
       findingsBySeverity[row.severity] = row._count._all;
     }
     const score = scoreExecutions(
-      executions.map((execution) => ({ ...execution, weight: execution.scoreWeight })),
+      executions.map((execution) => ({
+        ...execution,
+        weight: execution.scoreWeight,
+        advisory: isAdvisoryRule(execution.ruleId),
+      })),
       findingsBySeverity,
     );
     const summary = {

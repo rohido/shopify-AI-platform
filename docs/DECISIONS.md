@@ -1576,3 +1576,38 @@ The seventh AI use case (P12-03): what would hold a shopper back on the first sc
   with `{ maxPages }` also carried `rules: {}` and `enableAiAnalysis: true`, and saving the settings
   page erased the project's check settings. Defaults now live in `DEFAULT_AUDIT_CONFIGURATION`; the
   partial schema is built from fields without them.
+
+### D-072 · AI safeguards: advice next to the result, never in it (Phase 12) · 2026-12-15
+
+What P12-04 asks for, held in code rather than by convention.
+
+- **`advisory` rules.** Every rule judged by AI carries `RuleMeta.advisory`, and the engine holds what
+  that means whatever the model answers or a project sets: no score weight, never a failing check,
+  never a DEFECT, never CRITICAL (which would cap a module's score and alert the team). Advisory
+  checks and findings are left out of the module summary (score, check counts, findings by
+  severity). One test runs the same audit with the provider down, with AI advice and without AI, and
+  expects the same result to the last field; another checks that exactly the `*.ai.*` rules are
+  advisory. The rules API refuses a weight or CRITICAL for them.
+- **Shown apart.** Issues, check lists, the screenshot viewer, rule settings, CSV exports and reports
+  mark AI advice. Reports list it after what the checks found, however much it weighs, and the audit
+  summary puts priorities that name only advice last.
+- **Confidence, reasoning, evidence.** Findings from AI store the model's confidence, its reason, the
+  quote or screenshot it is about and the model. Readings of visual changes, linking ideas and the
+  audit summary aren't findings: they store their reason, what they refer to (regions, passages,
+  rule ids) and the model, checked against what was sent.
+- **The store's content is never an instruction.** Every prompt ends with the same line saying so
+  (`CONTENT_IS_DATA`), because descriptions and pages could carry text aimed at a model. Answers stay
+  bound to a schema and are checked against the input.
+- **Locked stores are not public.** D-063's `PUBLIC` class meant "what the storefront shows anyone",
+  which a store behind a password doesn't. Content of the storefront is now class `STOREFRONT`:
+  private, and so held back until `AI_PRIVATE_DATA_ALLOWED`, while the project has a storefront
+  password saved (the sign that already keeps locked stores from Google's PageSpeed). `PUBLIC` is
+  left for requests that hold nothing of the store's own, such as the audit summary. "Explain"
+  still works on a locked store, from the check alone.
+- **An outage doesn't hold audits up.** After `AI_OUTAGE_FAILURES` (3) provider failures in a row
+  (no answer, throttled after retries, key or account refused) requests fail at once for
+  `AI_OUTAGE_PAUSE_SECONDS` (60); the cache still answers. A slow provider is bounded too: an audit's
+  content review stops asking after `AI_CONTENT_MAX_MINUTES` (10). What wasn't read waits for the next
+  audit, and its earlier findings stay.
+- **Without AI everything works.** All tests run without a provider unless they start the mock; the
+  AI jobs, cards and buttons are skipped or absent.

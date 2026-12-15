@@ -109,8 +109,16 @@ export function findRule(id: string): AnyRule | undefined {
   return ALL_RULES.find((rule) => rule.id === id);
 }
 
+/** Rules judged by AI: their findings are advice, left out of scores and check counts (P12-04). */
+export const ADVISORY_RULE_IDS: readonly string[] = ALL_RULES.flatMap((rule) =>
+  rule.advisory ? [rule.id] : [],
+);
+const advisoryIds = new Set(ADVISORY_RULE_IDS);
+export const isAdvisoryRule = (id: string): boolean => advisoryIds.has(id);
+
 export interface RuleCatalogEntry extends RuleMeta {
   defaultEnabled: boolean;
+  advisory: boolean;
   /** Default values of the rule's tunables (null when it has none). */
   defaultOptions: unknown;
   /** How each tunable is edited (null when it has none). */
@@ -122,6 +130,7 @@ export function ruleCatalog(): RuleCatalogEntry[] {
   return ALL_RULES.map(({ evaluate: _evaluate, optionsSchema, ...meta }) => ({
     ...meta,
     defaultEnabled: meta.defaultEnabled ?? true,
+    advisory: meta.advisory ?? false,
     defaultOptions: optionsSchema ? optionsSchema.parse({}) : null,
     optionEditors: optionsSchema ? optionEditorsOf(optionsSchema) : null,
   }));

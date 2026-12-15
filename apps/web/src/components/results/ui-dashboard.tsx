@@ -14,7 +14,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import { ExportButton } from '@/components/common/export-button';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
-import { SeverityBadge } from '@/components/issues/issue-badges';
+import { AdviceBadge, SeverityBadge } from '@/components/issues/issue-badges';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -163,6 +163,16 @@ function UxReviewNote({
   );
 }
 
+const count = (value: number, one: string) => `${value} ${value === 1 ? one : `${one}s`}`;
+
+/** What the checks found on a screenshot, and what the AI suggested besides (P12-04). */
+function findingsHeading(findings: readonly { advisory: boolean }[]): string {
+  const advice = findings.filter((finding) => finding.advisory).length;
+  const found = findings.length - advice;
+  const heading = found === 0 ? 'No UI findings on this page' : count(found, 'finding');
+  return advice === 0 ? heading : `${heading} · ${count(advice, 'AI suggestion')}`;
+}
+
 function CaptureTile({
   testRunId,
   capture,
@@ -178,7 +188,7 @@ function CaptureTile({
       type="button"
       onClick={onOpen}
       className="group space-y-1 rounded-lg p-1 text-left ring-1 ring-foreground/10 transition hover:ring-foreground/30 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-      aria-label={`${pathOf(capture.pageUrl)} at ${capture.viewport}: ${capture.findings} findings${
+      aria-label={`${pathOf(capture.pageUrl)} at ${capture.viewport}: ${count(capture.findings, 'finding')}${
         looksBroken(capture.visual?.review) ? ', the AI reads the change as broken' : ''
       }`}
     >
@@ -385,11 +395,7 @@ function CaptureViewer({
                 }}
               />
             ) : null}
-            <h3 className="text-sm font-medium">
-              {findings.length === 0
-                ? 'No UI findings on this page'
-                : `${findings.length} findings`}
-            </h3>
+            <h3 className="text-sm font-medium">{findingsHeading(findings)}</h3>
             <ul className="space-y-2">
               {findings.map((finding, index) => (
                 <li key={finding.issueId}>
@@ -402,9 +408,10 @@ function CaptureViewer({
                         : 'ring-foreground/10 hover:bg-muted/50'
                     }`}
                   >
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
                       <SeverityBadge severity={finding.severity} />
                       <span className="font-medium">{finding.title.split(' — ')[0]}</span>
+                      {finding.advisory ? <AdviceBadge /> : null}
                     </div>
                     {finding.detail ? (
                       <p className="mt-1 text-xs text-muted-foreground">{finding.detail}</p>

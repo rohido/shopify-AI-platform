@@ -1,4 +1,5 @@
 import type { FindingType, IssueStatus, ModuleState, Severity } from '@qa/core';
+import { SparklesIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import {
   FINDING_TYPE_LABELS,
@@ -23,6 +24,16 @@ export function IssueStatusBadge({ status }: { status: IssueStatus }) {
 
 export function FindingTypeBadge({ findingType }: { findingType: FindingType }) {
   return <Badge variant="outline">{FINDING_TYPE_LABELS[findingType]}</Badge>;
+}
+
+/** Marks what an AI review suggested, as opposed to what a check found (P12-04). */
+export function AdviceBadge() {
+  return (
+    <Badge variant="outline" title="Suggested by an AI review: never counts towards a score">
+      <SparklesIcon data-icon="inline-start" />
+      AI advice
+    </Badge>
+  );
 }
 
 export function ModuleStateBadge({ state }: { state: ModuleState }) {

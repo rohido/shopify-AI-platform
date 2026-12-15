@@ -300,6 +300,8 @@ export interface IssueDto {
   category: IssueCategory;
   severity: Severity;
   findingType: FindingType;
+  /** Suggested by an AI review: advice, left out of scores and check counts (P12-04). */
+  advisory: boolean;
   title: string;
   /** Latest finding-specific detail (e.g. "72 characters (long)"). */
   detail: string | null;
@@ -401,6 +403,8 @@ export interface RuleExecutionDto {
   scope: RuleScope;
   severity: Severity;
   findingType: FindingType;
+  /** Judged by AI: its findings are advice, never failing checks (P12-04). */
+  advisory: boolean;
   status: RuleExecutionStatus;
   applicable: number;
   failed: number;
@@ -589,6 +593,8 @@ export interface RuleCatalogDto {
   recommendation: string;
   weight: number;
   confidence: number;
+  /** Judged by AI (P12-04): no weight in the score, and never CRITICAL. */
+  advisory: boolean;
   /** False for opt-in checks ("where applicable"). */
   defaultEnabled: boolean;
   /** Default tunables, or null when the rule has none. */
@@ -635,7 +641,7 @@ export interface UiCaptureDto {
   imageHeight: number | null;
   fullHeight: number | null;
   durationMs: number;
-  /** UI issues of this page × viewport detected in the run. */
+  /** UI issues of this page × viewport detected in the run, AI advice left out. */
   findings: number;
   consoleErrors: number;
   failedRequests: number;
@@ -666,6 +672,8 @@ export interface UiCaptureDetailDto {
     detail: string | null;
     severity: Severity;
     findingType: FindingType;
+    /** Suggested by an AI review (P12-04). */
+    advisory: boolean;
     boxes: { x: number; y: number; width: number; height: number; label: string }[];
   }[];
 }

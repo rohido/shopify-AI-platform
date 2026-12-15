@@ -193,6 +193,7 @@ export class ResultsService {
             scope: meta?.scope ?? 'SITE',
             severity: meta?.severity ?? 'LOW',
             findingType: meta?.findingType ?? 'WARNING',
+            advisory: meta?.advisory ?? false,
             status: execution.status,
             applicable: execution.applicable,
             failed: execution.failed,

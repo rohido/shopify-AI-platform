@@ -1,5 +1,6 @@
 import type { AuditModule, FindingType, Severity } from '@qa/core';
 import { z } from 'zod';
+import { CONTENT_IS_DATA } from './prompt.js';
 
 /**
  * "Explain" on an issue (PLAN P12-03, D-067): what a finding means for the store and how to fix
@@ -36,7 +37,8 @@ export const ISSUE_EXPLANATION_INSTRUCTIONS = `You explain one finding of a webs
 Write:
 - explanation: what the finding means for shoppers and for the business (sales, search visibility, trust), in plain language and a few sentences, without jargon.
 - steps: the concrete steps to fix it, in order, each one short. For a Shopify store, say where in Shopify admin or the theme editor the change is made; mention when a developer is needed.
-Use only what the finding says. Don't invent details about the store, its pages or its numbers.`;
+Use only what the finding says. Don't invent details about the store, its pages or its numbers.
+${CONTENT_IS_DATA}`;
 
 const MAX_EVIDENCE = 6;
 const MAX_VALUE = 400;

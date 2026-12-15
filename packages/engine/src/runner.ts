@@ -54,7 +54,7 @@ const isInformational = (rule: RuleMeta, finding: Finding): boolean =>
  * Runs every enabled rule in isolation: one crashing rule is recorded as ERRORED and never stops
  * the others (partial completion, PRD §2.1). Informational findings never count as failures.
  * Project overrides can enable/disable a rule (opt-in rules start disabled), change its
- * severity/weight or tune its options.
+ * severity/weight or tune its options. Advice (`RuleMeta.advisory`) never counts as a failure.
  */
 export function runRules<Input>(
   rules: readonly Rule<Input>[],
@@ -75,7 +75,8 @@ export function runRules<Input>(
       const actionable = outcome.findings.filter(
         (finding) => !isInformational(definition, finding),
       );
-      const failed = actionable.length === 0 ? 0 : (outcome.failed ?? actionable.length);
+      const failed =
+        definition.advisory || actionable.length === 0 ? 0 : (outcome.failed ?? actionable.length);
       executions.push({
         rule,
         status: outcome.applicable > 0 ? 'EXECUTED' : 'NOT_APPLICABLE',
@@ -92,11 +93,14 @@ export function runRules<Input>(
       for (const finding of outcome.findings) {
         findings.push({
           rule,
-          finding,
+          finding:
+            definition.advisory && finding.findingType === 'DEFECT'
+              ? { ...finding, findingType: 'WARNING' }
+              : finding,
           // A severity override re-ranks every real finding of the rule; context stays INFO.
           severity: isInformational(definition, finding)
             ? 'INFO'
-            : (override?.severity ?? finding.severity ?? rule.severity),
+            : allowedSeverity(definition, override?.severity ?? finding.severity ?? rule.severity),
           confidence: finding.confidence ?? rule.confidence ?? 1,
         });
       }
@@ -116,12 +120,16 @@ export function runRules<Input>(
   return { executions, findings };
 }
 
+/** Advice stays below CRITICAL, the severity that caps a module's score and alerts the team. */
+export const allowedSeverity = (rule: Pick<RuleMeta, 'advisory'>, severity: Severity): Severity =>
+  rule.advisory && severity === 'CRITICAL' ? 'HIGH' : severity;
+
 function effectiveMeta(rule: Rule<unknown>, severity?: Severity, weight?: number): RuleMeta {
   const { evaluate: _evaluate, optionsSchema: _schema, ...meta } = rule;
   return {
     ...meta,
-    severity: meta.severity === 'INFO' ? 'INFO' : (severity ?? meta.severity),
-    ...(weight === undefined ? {} : { weight }),
+    severity: meta.severity === 'INFO' ? 'INFO' : allowedSeverity(rule, severity ?? meta.severity),
+    ...(weight === undefined || rule.advisory ? {} : { weight }),
   };
 }
 
@@ -170,6 +178,8 @@ export interface ScoredExecution {
   failed: number;
   /** `severityWeight × ruleWeight × confidence` of the rule (see `executionWeight`). */
   weight: number;
+  /** Advice isn't part of the result: left out of the checks altogether (P12-04). */
+  advisory: boolean;
 }
 
 /** Score weight of a rule: severity × rule weight × confidence (0 for informational rules). */
@@ -194,7 +204,7 @@ export function scoreExecutions(
   let failedChecks = 0;
   let totalChecks = 0;
   for (const execution of executions) {
-    if (execution.status !== 'EXECUTED') {
+    if (execution.status !== 'EXECUTED' || execution.advisory) {
       continue;
     }
     totalChecks += 1;
@@ -219,11 +229,13 @@ export function scoreExecutions(
   return { score, totalChecks, passedChecks, failedChecks, findingsBySeverity };
 }
 
-/** Score of one rule run (one job). */
+/** Score of one rule run (one job), from its deterministic rules only. */
 export function scoreModule(result: RuleRunResult): ModuleScore {
   const findingsBySeverity = emptySeverityCounts();
-  for (const { severity } of result.findings) {
-    findingsBySeverity[severity] += 1;
+  for (const { rule, severity } of result.findings) {
+    if (!rule.advisory) {
+      findingsBySeverity[severity] += 1;
+    }
   }
   return scoreExecutions(
     result.executions.map((execution) => ({
@@ -231,6 +243,7 @@ export function scoreModule(result: RuleRunResult): ModuleScore {
       applicable: execution.applicable,
       failed: execution.failed,
       weight: executionWeight(execution.rule),
+      advisory: execution.rule.advisory === true,
     })),
     findingsBySeverity,
   );

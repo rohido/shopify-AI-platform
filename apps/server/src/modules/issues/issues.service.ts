@@ -13,6 +13,7 @@ import {
   type Paginated,
   type UpdateIssueInput,
 } from '@qa/core';
+import { isAdvisoryRule } from '@qa/engine';
 import { AppError } from '../../common/errors/app-error.js';
 import { pages } from '../../common/http/csv.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
@@ -120,6 +121,7 @@ export class IssuesService {
         issue.firstDetectedAt,
         issue.lastDetectedAt,
         issue.recommendation,
+        isAdvisoryRule(issue.ruleId),
       ];
     }
   }

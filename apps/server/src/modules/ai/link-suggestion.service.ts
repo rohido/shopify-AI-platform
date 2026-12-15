@@ -71,10 +71,10 @@ export class LinkSuggestionService {
       await this.dropOpen(scope, []);
       return 0;
     }
-    // Published texts and live records only: public data.
+    // Published texts and live records only.
     const outcome = await this.gateway.run('LINK_SUGGESTIONS', scope, {
       ...linkRankingRequest(candidates),
-      dataClass: 'PUBLIC',
+      dataClass: 'STOREFRONT',
     });
     if (outcome.status !== 'DONE') {
       // The last audit's ideas stay until one gets an answer.

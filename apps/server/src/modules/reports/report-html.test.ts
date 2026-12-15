@@ -34,6 +34,7 @@ function model(overrides: Partial<ReportModel> = {}): ReportModel {
             module: 'SEO',
             severity: 'CRITICAL',
             findingType: 'DEFECT',
+            advisory: false,
             detail: null,
             pageUrl: `https://demo-store.com/products/${evil}`,
             recommendation: 'Add a title.',
@@ -87,8 +88,17 @@ describe('report HTML', () => {
               title: 'Missing title',
               area: 'title',
               status: 'FAILING',
+              advisory: false,
               applicable: 200,
               failed: 3,
+            },
+            {
+              title: 'Spelling or grammar mistakes',
+              area: 'ai',
+              status: 'PASSING',
+              advisory: true,
+              applicable: 40,
+              failed: 0,
             },
           ],
           groups: [
@@ -97,6 +107,7 @@ describe('report HTML', () => {
               title: 'Missing title',
               severity: 'HIGH',
               findingType: 'DEFECT',
+              advisory: false,
               description: 'Pages need titles.',
               recommendation: 'Add a title.',
               count: 30,
@@ -110,5 +121,26 @@ describe('report HTML', () => {
     expect(html).toContain('SEO report');
     expect(html).toContain('… and 29 more');
     expect(html).toContain('<td class="num">200</td>');
+    // An AI check neither passes nor fails.
+    expect(html).toMatch(/Spelling or grammar mistakes<\/td><td>ai<\/td><td>AI advice<\/td>/);
+  });
+
+  it('labels AI advice wherever it is listed next to what the checks found', () => {
+    const finding = {
+      ruleId: 'content.ai.product_placeholder',
+      title: 'Unfinished text in a product description',
+      module: 'CONTENT' as const,
+      severity: 'HIGH' as const,
+      findingType: 'WARNING' as const,
+      advisory: true,
+      detail: null,
+      pageUrl: null,
+      recommendation: 'Replace it.',
+    };
+    const html = renderReportHtml(
+      model({ critical: [finding], recommendations: [{ ...finding, affected: 2 }] }),
+    );
+    expect(html.match(/class="badge advice">AI advice</g)).toHaveLength(2);
+    expect(renderReportHtml(model())).not.toContain('AI advice');
   });
 });
