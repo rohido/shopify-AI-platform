@@ -9,6 +9,7 @@ import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { InviteMemberDialog } from '@/components/members/invite-member-dialog';
 import { PendingInvitations } from '@/components/members/pending-invitations';
 import { ROLE_ITEMS } from '@/components/members/roles';
+import { PlanUsageCard } from '@/components/plans/plan-usage-card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -123,7 +124,10 @@ export default function SettingsPage() {
 
   return (
     <>
-      <PageHeader title="Settings" description="Organization details and team access." />
+      <PageHeader
+        title="Settings"
+        description="Organization details, team access, plan and usage."
+      />
 
       <Card>
         <CardHeader>
@@ -181,6 +185,8 @@ export default function SettingsPage() {
       </Card>
 
       {can('ADMIN') ? <PendingInvitations /> : null}
+
+      <PlanUsageCard />
 
       <AiUsageCard editable={can('ADMIN')} />
     </>

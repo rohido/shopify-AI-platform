@@ -10,6 +10,7 @@ import { AppError } from '../../common/errors/app-error.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { QueueService } from '../../common/queue/queue.service.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
+import { PlansService } from '../plans/plans.service.js';
 
 export const SCHEDULE_JOB = 'schedule.fire';
 export const schedulerId = (projectId: string) => `schedule__${projectId}`;
@@ -36,6 +37,7 @@ export class AutomationService {
     private readonly prisma: PrismaService,
     private readonly queues: QueueService,
     private readonly auditLog: AuditLogService,
+    private readonly plans: PlansService,
   ) {}
 
   async schedule(organizationId: string, projectId: string): Promise<AuditScheduleDto | null> {
@@ -71,6 +73,7 @@ export class AutomationService {
     if (project.status !== 'ACTIVE') {
       throw AppError.conflict('CONFLICT', 'Archived projects cannot be scheduled');
     }
+    this.plans.assertModules(await this.plans.planOf(organizationId), input.modules);
     const data = {
       frequency: input.frequency,
       dayOfWeek: input.frequency === 'WEEKLY' ? input.dayOfWeek : null,

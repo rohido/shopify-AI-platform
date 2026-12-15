@@ -15,9 +15,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { APP_CONFIG } from '../src/common/config/app-config.js';
 import { CRAWLER_NETWORK_OPTIONS } from '../src/common/crawler/crawler-network.module.js';
 import { AiService } from '../src/modules/ai/ai.service.js';
-import { AiBudgetService } from '../src/modules/ai/ai-budget.service.js';
 import { AiGatewayService } from '../src/modules/ai/ai-gateway.service.js';
 import { LinkSuggestionService } from '../src/modules/ai/link-suggestion.service.js';
+import { budgetsOf } from './helpers/ai.js';
 import { startShopifyMock } from './helpers/fixture-network.js';
 import {
   createTestApp,
@@ -198,12 +198,7 @@ describe('internal-linking suggestions (P12-03)', () => {
     links = new LinkSuggestionService(
       config,
       t.prisma,
-      new AiGatewayService(
-        config,
-        new AiService(config, network),
-        new AiBudgetService(config, t.prisma),
-        t.prisma,
-      ),
+      new AiGatewayService(config, new AiService(config, network), budgetsOf(config, t), t.prisma),
     );
   });
   afterAll(async () => {

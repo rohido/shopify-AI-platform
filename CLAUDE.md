@@ -170,6 +170,11 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   answers queued replies in arrival order, whatever the request: when an audit makes several kinds
   of AI requests (content review, linking, summary), queue a handler that answers by
   `response_format.json_schema.name` and gives the rest `exampleOf` their schema.
+- What a workspace's plan covers (D-073) is checked where something is added or started, through
+  `PlansService`/`UsageService`; for an audit it is settled once in `TestRunsService.create`
+  (`withinPlan`), and jobs never look at plans. A new limit goes into `planSchema` and every built-in
+  plan. Whatever ends an audit does it in one transaction with `UsageService.recordAudit`, behind a
+  status guard, or the audit is metered twice or not at all.
 - zod fills a field's `.default()` in even after `.partial()`. Project settings and per-run overrides
   are layers, so they parse with `partialAuditConfigurationSchema`, built from fields without
   defaults. A new audit setting goes into `auditConfigurationFields` and

@@ -4,6 +4,7 @@ import { decideScanLevel, type ScanLevelRequest } from './security-scan-level.js
 const base: ScanLevelRequest = {
   requested: undefined,
   inherited: 'PASSIVE',
+  covered: 'AUTHORIZED_ACTIVE',
   verified: true,
   canAuthorize: true,
   consent: false,
@@ -66,5 +67,13 @@ describe('security scan level of an audit (D-057)', () => {
         trigger: 'SCHEDULE',
       }),
     ).toEqual({ level: 'PASSIVE' });
+  });
+
+  it('lowers an inherited level to what the plan covers', () => {
+    const inherited = { ...base, requested: undefined, inherited: 'STANDARD' as const };
+    expect(decideScanLevel({ ...inherited, verified: true })).toEqual({ level: 'STANDARD' });
+    expect(decideScanLevel({ ...inherited, verified: true, covered: 'PASSIVE' })).toEqual({
+      level: 'PASSIVE',
+    });
   });
 });

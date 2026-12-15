@@ -3,7 +3,8 @@ import type { AiUsage } from '@qa/ai';
 import type { AiTask } from '@qa/core';
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
-import { monthStartOf } from './ai-costs.js';
+import { monthStartOf } from '../../common/time/month.js';
+import { PlansService } from '../plans/plans.service.js';
 
 /** Who an AI request is for: the workspace pays, the audit (when there is one) has its own cap. */
 export interface AiScope {
@@ -12,11 +13,9 @@ export interface AiScope {
   testRunId?: string | null;
 }
 
-const MICRO_USD_PER_CENT = 10_000;
-
 /**
  * AI budgets (P12-02, D-063): a workspace's calendar month (its own budget or the platform
- * default) and each audit's cap. A request holds its estimated cost while the provider answers, so
+ * default, within what its plan allows, D-073) and each audit's cap. A request holds its estimated cost while the provider answers, so
  * parallel jobs can't spend the same remainder; the provider's count replaces it afterwards.
  */
 @Injectable()
@@ -24,7 +23,13 @@ export class AiBudgetService {
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly prisma: PrismaService,
+    private readonly plans: PlansService,
   ) {}
+
+  /** Whether the workspace's plan includes AI at all. */
+  async includesAi(organizationId: string): Promise<boolean> {
+    return (await this.plans.planOf(organizationId)).aiBudgetUsd !== 0;
+  }
 
   /**
    * Holds `estimateMicroUsd` for one request: the id of its call row, or null when the workspace's
@@ -39,16 +44,15 @@ export class AiBudgetService {
   ): Promise<string | null> {
     return this.prisma.$transaction(async (tx) => {
       // The workspace row stays locked until commit: one reservation at a time per workspace.
-      const [org] = await tx.$queryRaw<{ ai_monthly_budget_cents: number | null }[]>`
-        SELECT ai_monthly_budget_cents FROM organizations
+      const [org] = await tx.$queryRaw<
+        { plan: string | null; aiMonthlyBudgetCents: number | null }[]
+      >`
+        SELECT plan, ai_monthly_budget_cents AS "aiMonthlyBudgetCents" FROM organizations
         WHERE id = ${scope.organizationId}::uuid FOR UPDATE`;
       if (!org) {
         return null;
       }
-      const monthBudget =
-        org.ai_monthly_budget_cents === null
-          ? this.config.ai.orgMonthlyBudgetMicroUsd
-          : org.ai_monthly_budget_cents * MICRO_USD_PER_CENT;
+      const monthBudget = this.plans.aiBudgetMicroUsd(org);
       const month = await tx.aiCall.aggregate({
         _sum: { costMicroUsd: true },
         where: { organizationId: scope.organizationId, createdAt: { gte: monthStartOf(now) } },

@@ -14,7 +14,9 @@ import { AppError } from '../../common/errors/app-error.js';
 import type { OrgContext, RequestMeta } from '../../common/http/request-context.js';
 import { toJsonObject } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
+import { PlansService } from '../plans/plans.service.js';
 import { ResultsService } from '../results/results.service.js';
 import {
   parseStoredConfiguration,
@@ -33,6 +35,7 @@ export class ProjectsService {
     private readonly auditLog: AuditLogService,
     private readonly secrets: SecretBoxService,
     private readonly results: ResultsService,
+    private readonly plans: PlansService,
   ) {}
 
   async list(organizationId: string): Promise<ProjectDto[]> {
@@ -64,17 +67,20 @@ export class ProjectsService {
     refuseActiveScanDefault(input.configuration);
     const { domain } = normalizeWebsiteUrl(input.websiteUrl);
     await this.assertUnique(org.organizationId, domain, input.environment);
-    const row = await this.prisma.project.create({
-      data: {
-        organizationId: org.organizationId,
-        name: input.name,
-        websiteUrl: input.websiteUrl,
-        normalizedDomain: domain,
-        platform: input.platform,
-        environment: input.environment,
-        configuration: toJsonObject(input.configuration),
-      },
-      select: projectSelect,
+    const row = await this.prisma.$transaction(async (tx) => {
+      await this.plans.assertRoomForStore(tx, org.organizationId);
+      return tx.project.create({
+        data: {
+          organizationId: org.organizationId,
+          name: input.name,
+          websiteUrl: input.websiteUrl,
+          normalizedDomain: domain,
+          platform: input.platform,
+          environment: input.environment,
+          configuration: toJsonObject(input.configuration),
+        },
+        select: projectSelect,
+      });
     });
     await this.auditLog.record({
       action: 'project.created',
@@ -96,7 +102,7 @@ export class ProjectsService {
     refuseActiveScanDefault(input.configuration);
     const current = await this.prisma.project.findFirst({
       where: { id: projectId, organizationId: org.organizationId, deletedAt: null },
-      select: { normalizedDomain: true, environment: true, configuration: true },
+      select: { normalizedDomain: true, environment: true, configuration: true, status: true },
     });
     if (!current) {
       throw AppError.notFound('Project');
@@ -110,43 +116,46 @@ export class ProjectsService {
       await this.assertUnique(org.organizationId, domain, environment, projectId);
     }
     const crawlerAccess = this.crawlerAccessOf(input.crawlerSignature);
-    const row = await this.prisma.project.update({
-      where: { id: projectId },
-      data: {
-        ...(input.name !== undefined ? { name: input.name } : {}),
-        ...(input.websiteUrl !== undefined
-          ? { websiteUrl: input.websiteUrl, normalizedDomain: domain }
-          : {}),
-        // Ownership proof and crawler access are per domain: a new domain needs its own.
-        ...(domainChanged
-          ? {
-              verificationStatus: 'UNVERIFIED',
-              verificationMethod: null,
-              verifiedAt: null,
-              ...NO_CRAWLER_ACCESS,
-            }
-          : {}),
-        ...crawlerAccess,
-        ...(input.storefrontPassword !== undefined
-          ? {
-              storefrontPasswordEncrypted:
-                input.storefrontPassword === null
-                  ? null
-                  : this.secrets.encrypt(input.storefrontPassword),
-            }
-          : {}),
-        ...(input.environment !== undefined ? { environment: input.environment } : {}),
-        ...(input.status !== undefined ? { status: input.status } : {}),
-        ...(input.configuration !== undefined
-          ? {
-              configuration: toJsonObject({
-                ...parseStoredConfiguration(current.configuration),
-                ...input.configuration,
-              }),
-            }
-          : {}),
-      },
-      select: projectSelect,
+    const data: Prisma.ProjectUpdateInput = {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.websiteUrl !== undefined
+        ? { websiteUrl: input.websiteUrl, normalizedDomain: domain }
+        : {}),
+      // Ownership proof and crawler access are per domain: a new domain needs its own.
+      ...(domainChanged
+        ? {
+            verificationStatus: 'UNVERIFIED',
+            verificationMethod: null,
+            verifiedAt: null,
+            ...NO_CRAWLER_ACCESS,
+          }
+        : {}),
+      ...crawlerAccess,
+      ...(input.storefrontPassword !== undefined
+        ? {
+            storefrontPasswordEncrypted:
+              input.storefrontPassword === null
+                ? null
+                : this.secrets.encrypt(input.storefrontPassword),
+          }
+        : {}),
+      ...(input.environment !== undefined ? { environment: input.environment } : {}),
+      ...(input.status !== undefined ? { status: input.status } : {}),
+      ...(input.configuration !== undefined
+        ? {
+            configuration: toJsonObject({
+              ...parseStoredConfiguration(current.configuration),
+              ...input.configuration,
+            }),
+          }
+        : {}),
+    };
+    const row = await this.prisma.$transaction(async (tx) => {
+      if (input.status === 'ACTIVE' && current.status === 'ARCHIVED') {
+        // Back from the archive: it takes up a store of the plan again.
+        await this.plans.assertRoomForStore(tx, org.organizationId);
+      }
+      return tx.project.update({ where: { id: projectId }, data, select: projectSelect });
     });
     await this.auditLog.record({
       action: 'project.updated',

@@ -1,12 +1,13 @@
 import { Module } from '@nestjs/common';
 import { OrganizationsModule } from '../organizations/organizations.module.js';
+import { PlansModule } from '../plans/plans.module.js';
 import { ResultsModule } from '../results/results.module.js';
 import { ProjectsController } from './projects.controller.js';
 import { ProjectsService } from './projects.service.js';
 import { defaultTxtResolver, TXT_RESOLVER, VerificationService } from './verification.service.js';
 
 @Module({
-  imports: [OrganizationsModule, ResultsModule],
+  imports: [OrganizationsModule, PlansModule, ResultsModule],
   controllers: [ProjectsController],
   providers: [
     ProjectsService,

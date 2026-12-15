@@ -1,34 +1,26 @@
 import type { AuditModule } from '@qa/core';
 
-/** UI copy for the five audit modules (PRD §2) and the plan phase that delivers each engine. */
-export const MODULE_INFO: Record<
-  AuditModule,
-  { label: string; description: string; phase: string }
-> = {
+/** UI copy for the five audit modules (PRD §2). */
+export const MODULE_INFO: Record<AuditModule, { label: string; description: string }> = {
   SEO: {
     label: 'SEO',
     description: 'Titles, meta, headings, canonicals, sitemaps, redirects, broken links',
-    phase: 'Phase 2',
   },
   SECURITY: {
     label: 'Security',
     description: 'HTTPS, security headers, cookies, exposed secrets, third-party scripts',
-    phase: 'Phase 2',
   },
   CONTENT: {
     label: 'Content & store data',
     description: 'Products, inventory, tax, collections, blogs, media and internal links',
-    phase: 'Phase 4',
   },
   UI: {
     label: 'UI',
     description: 'Responsive layout, image rendering, visual changes, Figma comparison',
-    phase: 'Phase 5',
   },
   UX: {
     label: 'UX',
     description: 'Navigation, search, variants, add-to-cart and cart journeys',
-    phase: 'Phase 5',
   },
 };
 

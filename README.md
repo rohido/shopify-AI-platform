@@ -168,6 +168,23 @@ pnpm --filter @qa/server ai:eval -- --models qwen3.7-flash,qwen3.8-flash --out a
 It prints precision, recall, false alarms on clean texts and the projected cost of an audit for each
 model, against the quality bar in DECISIONS D-064.
 
+## Plans and usage
+
+What a workspace may use depends on its plan (DECISIONS D-073). `INTERNAL`, the default, has no
+limits; `FREE`, `STARTER`, `PRO` and `AGENCY` are built in. Settings shows a workspace's plan and this
+month's use.
+
+- `DEFAULT_PLAN` sets the plan of workspaces without one of their own: a public launch uses `FREE`.
+- `PLANS` changes a built-in plan in part or adds a new one, as JSON (`null` means no limit):
+  `PLANS={"FREE":{"pagesPerAudit":100}}`.
+- `plan:set` puts a workspace on a plan, by the slug Settings shows; without arguments it lists the
+  plans:
+
+```bash
+pnpm --filter @qa/server build
+pnpm --filter @qa/server plan:set my-workspace-k3x9 PRO      # or DEFAULT to go back
+```
+
 ## Email
 
 The API and worker send email through `MAIL_DRIVER`: `file` (default) writes every message to

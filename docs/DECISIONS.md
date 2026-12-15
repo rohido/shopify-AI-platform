@@ -1611,3 +1611,35 @@ What P12-04 asks for, held in code rather than by convention.
   audit, and its earlier findings stay.
 - **Without AI everything works.** All tests run without a provider unless they start the mock; the
   AI jobs, cards and buttons are skipped or absent.
+
+### D-073 · Plans and usage metering: limits from configuration, settled when something starts (Phase 13) · 2026-12-15
+
+What P13-01 asks for, on the tiers of D-003. Prices and the way they are charged come with P13-02.
+
+- **Plans are configuration.** `planSchema` (core) says what a plan covers: stores, people, audits per
+  store a month, pages per audit, modules, deepest scan level, Figma, AI spend a month; null means no
+  limit. The tiers of D-003 are built in (`DEFAULT_PLANS`); `PLANS` (JSON) changes them in part or
+  adds more, checked at startup. "Weekly" and "daily" audits became five and thirty-one a month per
+  store. What D-003 leaves open (people on single-store plans: one; AI: $5 on Pro, $25 on Agency) is
+  a first guess to confirm with the prices.
+- **Internal workspaces have no limits.** `DEFAULT_PLAN` is `INTERNAL` until a public launch sets
+  `FREE`; a workspace on another plan names it in `organizations.plan`, set by the operator's
+  `plan:set` command (audit-logged) and by the billing provider later. A plan that is no longer
+  configured falls back to the default.
+- **Where limits apply.** When something is added or started, on the server: a store (also one coming
+  back from the archive), a person or invitation, an audit, a schedule's modules, the Figma account,
+  an AI budget. Refusals are 403 `PLAN_LIMIT` and say what the plan covers. Nothing a workspace has
+  is taken away: after a move to a smaller plan it keeps its stores, and archives down to the number
+  it may audit.
+- **An audit's plan is settled once, when it is created**, like its scan level: modules outside the
+  plan are refused, pages are cut to the plan's number, AI and Figma are switched off without it.
+  Jobs never look at plans. The AI gateway does, for what isn't part of an audit ("Explain",
+  description suggestions), and the monthly AI budget is the workspace's own within the plan's.
+- **A month's audits** are counted per store and for the workspace as a whole (stores × audits per
+  store, audits still running included), so deleting a store and adding it again, or pointing a
+  project at another website, doesn't start over. Months are calendar months in UTC, as for AI.
+- **Metering.** Every audit leaves one `audit_usages` row (pages, seconds a browser was busy),
+  written in the transaction that ends it, so it is counted exactly once however it ends. It counts
+  against the plan when a module brought a result: not when the store was down or it was cancelled
+  at once, but also when it was cancelled after results came in. AI is metered in `ai_calls`
+  (D-063). Every member sees plan and use in Settings.

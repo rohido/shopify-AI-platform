@@ -52,11 +52,17 @@ export class ScheduleHandler implements QueueHandler {
         data: { lastRunAt: new Date(), lastRunId: run.id, lastError: null },
       });
     } catch (error) {
-      if (error instanceof AppError && error.errorCode === 'RUN_ALREADY_ACTIVE') {
-        // Not a failure worth retrying: the next slot will run.
+      // Neither is a failure worth retrying: the next slot runs, or the plan has room again.
+      const skipped =
+        error instanceof AppError && error.errorCode === 'RUN_ALREADY_ACTIVE'
+          ? 'an audit was already running'
+          : error instanceof AppError && error.errorCode === 'PLAN_LIMIT'
+            ? error.message
+            : null;
+      if (skipped !== null) {
         await this.prisma.auditSchedule.update({
           where: { projectId },
-          data: { lastRunAt: new Date(), lastError: 'Skipped: an audit was already running' },
+          data: { lastRunAt: new Date(), lastError: `Skipped: ${skipped}`.slice(0, 300) },
         });
         return;
       }

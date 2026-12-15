@@ -9,6 +9,7 @@ export * from './evidence.js';
 export * from './fingerprint.js';
 export * from './job-results.js';
 export * from './performance.js';
+export * from './plans.js';
 export * from './queues.js';
 export * from './schemas.js';
 export * from './security-scan.js';

@@ -39,6 +39,7 @@ import type {
 } from './enums.js';
 import type { EvidenceItem } from './evidence.js';
 import type { ModuleFacts } from './job-results.js';
+import type { Plan } from './plans.js';
 import type { AuditConfiguration, RuleOverride } from './schemas.js';
 import type { CatalogKind, ShopInfo, StoreDataCounts } from './store-models.js';
 import type { ContentBlock, StructuredData } from './structured-data.js';
@@ -852,8 +853,10 @@ export interface InvitationPreviewDto {
 
 /** GET /organizations/:id/ai/usage — this month's AI spend against the budget (P12-02). */
 export interface AiUsageDto {
-  /** An AI provider is configured on the platform; without one no AI runs. */
+  /** AI runs: the platform has a provider and the workspace's plan includes it. */
   enabled: boolean;
+  /** The workspace's plan includes AI (D-073). */
+  includedInPlan: boolean;
   /** Start of the month counted (UTC). */
   monthStart: string;
   /** In US dollars. */
@@ -861,6 +864,8 @@ export interface AiUsageDto {
   budgetUsd: number;
   /** The workspace's own monthly budget; null when the platform default applies. */
   customBudgetUsd: number | null;
+  /** The most the plan allows a month; null: no cap of the plan's own. */
+  planBudgetUsd: number | null;
   /** Requests sent to the provider, failed ones included. */
   calls: number;
   /** Answers served from the cache, without a request. */
@@ -872,6 +877,31 @@ export interface AiUsageDto {
   byTask: { task: AiTask; model: string; calls: number; cachedCalls: number; spentUsd: number }[];
   /** Data only the store's admin sees may be sent (the provider's terms are confirmed, D-026). */
   privateDataAllowed: boolean;
+}
+
+/** GET /organizations/:id/plan — what the workspace's plan covers and this month's use (D-073). */
+export interface PlanUsageDto {
+  plan: Plan & { id: string };
+  /** The month counted, UTC: from its first day to the first day of the next one. */
+  monthStart: string;
+  monthEnd: string;
+  /** Stores the plan counts: projects that aren't archived. */
+  stores: number;
+  members: number;
+  pendingInvitations: number;
+  /** Use of audits started this month. */
+  month: UsageTotals;
+  aiTokens: number;
+  /** Every store counted, most audits first. */
+  byStore: ({ projectId: string; name: string; domain: string } & UsageTotals)[];
+}
+
+export interface UsageTotals {
+  /** Audits that brought results; failed ones don't count against the plan. */
+  audits: number;
+  pages: number;
+  /** Time the UI, UX and local performance checks kept a browser busy. */
+  browserMinutes: number;
 }
 
 /** The workspace's Figma account (D-056); the token itself is never sent back. */

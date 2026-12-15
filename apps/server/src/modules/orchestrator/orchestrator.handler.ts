@@ -18,7 +18,9 @@ import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { toJsonObject } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { DEFAULT_JOB_OPTIONS, QueueService } from '../../common/queue/queue.service.js';
+import type { Prisma } from '../../generated/prisma/client.js';
 import type { QueueHandler } from '../../worker/queue-handler.js';
+import { UsageService } from '../plans/usage.service.js';
 import { RunProgressService } from '../run-progress/run-progress.service.js';
 
 /** Modules that audit synced store data rather than crawled pages. */
@@ -42,6 +44,7 @@ export class OrchestratorHandler implements QueueHandler {
     private readonly prisma: PrismaService,
     private readonly queues: QueueService,
     private readonly progress: RunProgressService,
+    private readonly usage: UsageService,
   ) {}
 
   async handle(job: Job): Promise<void> {
@@ -183,10 +186,7 @@ export class OrchestratorHandler implements QueueHandler {
         },
       });
       if (runnable.length === 0) {
-        await this.prisma.testRun.updateMany({
-          where: { id: testRunId, status: { notIn: [...TERMINAL_RUN_STATUSES] } },
-          data: { status: 'FAILED', completedAt: now, errorMessage: message },
-        });
+        await this.end(testRunId, { status: 'FAILED', completedAt: now, errorMessage: message });
         await this.progress.publish(testRunId);
         return;
       }
@@ -259,25 +259,21 @@ export class OrchestratorHandler implements QueueHandler {
       overall: overallScore(summaries.map((summary) => summary.score)),
       modules: Object.fromEntries(summaries.map((summary) => [summary.module, summary.score])),
     };
-    // Guarded update: a cancellation that landed meanwhile wins.
-    const finished = await this.prisma.testRun.updateMany({
-      where: { id: testRunId, status: { notIn: [...TERMINAL_RUN_STATUSES] } },
-      data: {
-        status,
-        completedAt: now,
-        summary: toJsonObject({
-          jobs: { total: jobs.length, ...counts },
-          scores,
-          ...(typeof snapshotAt === 'string' ? { storeSnapshotAt: snapshotAt } : {}),
-        }),
-        ...(status === 'FAILED' ? { errorMessage: 'All audit jobs failed' } : {}),
-      },
+    const ended = await this.end(testRunId, {
+      status,
+      completedAt: now,
+      summary: toJsonObject({
+        jobs: { total: jobs.length, ...counts },
+        scores,
+        ...(typeof snapshotAt === 'string' ? { storeSnapshotAt: snapshotAt } : {}),
+      }),
+      ...(status === 'FAILED' ? { errorMessage: 'All audit jobs failed' } : {}),
     });
-    if (finished.count > 0 && status !== 'FAILED') {
+    if (ended && status !== 'FAILED') {
       await this.requestAiSummary(testRunId, run.configuration);
     }
     await this.progress.publish(testRunId);
-    if (finished.count > 0) {
+    if (ended) {
       // Audit emails (P6-05); the job id makes a retried finalize send them once.
       await this.queues.get(QUEUES.notifications).add(
         'audit.finished',
@@ -290,6 +286,24 @@ export class OrchestratorHandler implements QueueHandler {
         },
       );
     }
+  }
+
+  /**
+   * Ends the audit and meters what it used (P13-01) in one transaction, so it is counted exactly
+   * once. False when it had ended already: a cancellation that landed meanwhile wins.
+   */
+  private end(testRunId: string, data: Prisma.TestRunUpdateManyMutationInput): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.testRun.updateMany({
+        where: { id: testRunId, status: { notIn: [...TERMINAL_RUN_STATUSES] } },
+        data,
+      });
+      if (count === 0) {
+        return false;
+      }
+      await this.usage.recordAudit(tx, testRunId);
+      return true;
+    });
   }
 
   /**

@@ -3,11 +3,12 @@ import { AI_TASKS, type AiUsageDto, type UpdateAiBudgetInput } from '@qa/core';
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { AppError } from '../../common/errors/app-error.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { monthStartOf } from '../../common/time/month.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
-import { microUsdToUsd, monthStartOf } from './ai-costs.js';
+import { PlansService, planLimit } from '../plans/plans.service.js';
+import { microUsdToUsd } from './ai-costs.js';
 
 const CENTS_PER_USD = 100;
-const MICRO_USD_PER_CENT = 10_000;
 
 /** A workspace's AI spend this month and its budget (P12-02). */
 @Injectable()
@@ -16,6 +17,7 @@ export class AiUsageService {
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
+    private readonly plans: PlansService,
   ) {}
 
   async usage(organizationId: string, now = new Date()): Promise<AiUsageDto> {
@@ -23,7 +25,7 @@ export class AiUsageService {
     const [org, groups] = await Promise.all([
       this.prisma.organization.findUnique({
         where: { id: organizationId },
-        select: { aiMonthlyBudgetCents: true },
+        select: { aiMonthlyBudgetCents: true, plan: true },
       }),
       this.prisma.aiCall.groupBy({
         by: ['task', 'status'],
@@ -45,14 +47,15 @@ export class AiUsageService {
     const count = (group: (typeof groups)[number]) => group._count._all;
     const spent = (group: (typeof groups)[number]) => group._sum.costMicroUsd ?? 0;
     const custom = org.aiMonthlyBudgetCents;
+    const planBudgetUsd = this.plans.byId(org.plan).aiBudgetUsd;
     return {
-      enabled: this.config.ai.apiKey !== null,
+      enabled: this.config.ai.apiKey !== null && planBudgetUsd !== 0,
+      includedInPlan: planBudgetUsd !== 0,
       monthStart: monthStart.toISOString(),
       spentUsd: microUsdToUsd(sum(spent)),
-      budgetUsd: microUsdToUsd(
-        custom === null ? this.config.ai.orgMonthlyBudgetMicroUsd : custom * MICRO_USD_PER_CENT,
-      ),
+      budgetUsd: microUsdToUsd(this.plans.aiBudgetMicroUsd(org)),
       customBudgetUsd: custom === null ? null : custom / CENTS_PER_USD,
+      planBudgetUsd,
       calls: sum((group) => (group.status === 'CACHED' ? 0 : count(group))),
       cachedCalls: sum((group) => (group.status === 'CACHED' ? count(group) : 0)),
       failedCalls: sum((group) => (group.status === 'FAILED' ? count(group) : 0)),
@@ -85,6 +88,18 @@ export class AiUsageService {
     actorUserId: string,
     input: UpdateAiBudgetInput,
   ): Promise<AiUsageDto> {
+    const plan = await this.plans.planOf(organizationId);
+    if (
+      input.monthlyBudgetUsd !== null &&
+      plan.aiBudgetUsd !== null &&
+      input.monthlyBudgetUsd > plan.aiBudgetUsd
+    ) {
+      throw planLimit(
+        plan.aiBudgetUsd === 0
+          ? `Your ${plan.name} plan doesn’t include AI.`
+          : `Your ${plan.name} plan covers up to $${plan.aiBudgetUsd} of AI a month.`,
+      );
+    }
     const cents =
       input.monthlyBudgetUsd === null ? null : Math.round(input.monthlyBudgetUsd * CENTS_PER_USD);
     await this.prisma.organization.update({

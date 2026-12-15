@@ -47,9 +47,7 @@ function ModuleCard({ card, runId }: { card: ModuleCardDto; runId: string }) {
         ) : (
           <p>
             {card.message ??
-              (card.state === 'NOT_RUN'
-                ? 'Not selected for this audit'
-                : MODULE_INFO[card.module].phase)}
+              (card.state === 'NOT_RUN' ? 'Not selected for this audit' : 'No results yet')}
           </p>
         )}
       </CardContent>

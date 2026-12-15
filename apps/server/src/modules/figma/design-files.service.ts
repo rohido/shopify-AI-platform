@@ -14,6 +14,7 @@ import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { QueueService } from '../../common/queue/queue.service.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
+import { PlansService } from '../plans/plans.service.js';
 import { fileSelect, toFileDto } from './figma.mapper.js';
 import { FigmaApiService, figmaProblem, figmaRequestError } from './figma-api.service.js';
 import { FigmaConnectionService } from './figma-connection.service.js';
@@ -33,6 +34,7 @@ export class DesignFilesService {
     private readonly api: FigmaApiService,
     private readonly queues: QueueService,
     private readonly auditLog: AuditLogService,
+    private readonly plans: PlansService,
     @Inject(ARTIFACT_STORAGE) private readonly storage: ArtifactStorage,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
@@ -62,6 +64,7 @@ export class DesignFilesService {
     input: AddFigmaFileInput,
   ): Promise<FigmaFileDto> {
     await this.findProject(organizationId, projectId);
+    await this.plans.assertFigma(organizationId);
     const link = parseFigmaFileLink(input.link);
     if (!link) {
       const message = 'Paste the link of a Figma design file (figma.com/design/…)';

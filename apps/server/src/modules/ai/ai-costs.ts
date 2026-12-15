@@ -14,9 +14,4 @@ export function costMicroUsd(usage: AiUsage, price: AiPrice): number {
   );
 }
 
-/** The first moment of the current calendar month (UTC): budgets are monthly. */
-export function monthStartOf(now: Date): Date {
-  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-}
-
 export const microUsdToUsd = (micro: number) => micro / 1_000_000;

@@ -5,6 +5,8 @@ export interface ScanLevelRequest {
   requested: SecurityScanLevel | undefined;
   /** The level from the project's defaults, when the audit didn't name one. */
   inherited: SecurityScanLevel;
+  /** The deepest level the workspace's plan covers (D-073); a requested one was checked already. */
+  covered: SecurityScanLevel;
   /** The project's domain is verified (D-002). */
   verified: boolean;
   /** The one starting the audit may authorize active tests (workspace admin or owner). */
@@ -19,14 +21,16 @@ export type ScanLevelDecision = { level: SecurityScanLevel } | { refused: string
 /**
  * The level an audit runs its security checks at (D-057). A level the audit asks for is checked
  * and refused with the reason when it isn't allowed; an inherited one is lowered to the highest
- * level the domain allows without consent, so defaults and schedules never reach active tests.
+ * level the plan covers and the domain allows without consent, so defaults and schedules never
+ * reach active tests.
  */
 export function decideScanLevel(request: ScanLevelRequest): ScanLevelDecision {
   if (request.requested !== undefined) {
     const refused = refusalOf(request.requested, request);
     return refused ? { refused } : { level: request.requested };
   }
-  const ceiling: SecurityScanLevel = request.verified ? 'STANDARD' : 'PASSIVE';
+  const open: SecurityScanLevel = request.verified ? 'STANDARD' : 'PASSIVE';
+  const ceiling = scanLevelAllows(request.covered, open) ? open : request.covered;
   return { level: scanLevelAllows(ceiling, request.inherited) ? request.inherited : ceiling };
 }
 

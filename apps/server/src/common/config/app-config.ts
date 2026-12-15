@@ -1,4 +1,15 @@
-import { AI_TASKS, type AiTask, ALL_QUEUES, isAiTask, isQueueName, type QueueName } from '@qa/core';
+import {
+  AI_TASKS,
+  type AiTask,
+  ALL_QUEUES,
+  DEFAULT_PLANS,
+  isAiTask,
+  isQueueName,
+  type Plan,
+  planIdSchema,
+  planSchema,
+  type QueueName,
+} from '@qa/core';
 import { z } from 'zod';
 
 const envSchema = z.object({
@@ -155,6 +166,13 @@ const envSchema = z.object({
    * default covers home, product, collection and cart on the smallest and the largest viewport.
    */
   AI_UX_MAX_SCREENS: z.coerce.number().int().min(0).max(1_000).default(8),
+  /**
+   * Plans (D-073): a JSON object of plan id → limits, laid over the built-in plans of D-003. A
+   * built-in plan may be changed in part (`{"FREE":{"pagesPerAudit":100}}`); a new one is complete.
+   */
+  PLANS: z.string().default('{}'),
+  /** Plan of workspaces without one of their own: INTERNAL has no limits; a public launch uses FREE. */
+  DEFAULT_PLAN: z.string().default('INTERNAL'),
 });
 
 export interface AppConfig {
@@ -213,6 +231,9 @@ export interface AppConfig {
     visualMaxCaptures: number;
     uxMaxScreens: number;
   };
+  /** Plans by id, and the one workspaces are on by default (D-073). */
+  plans: Readonly<Record<string, Plan>>;
+  defaultPlan: string;
 }
 
 export interface AiPrice {
@@ -347,6 +368,7 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       visualMaxCaptures: env.AI_VISUAL_MAX_CAPTURES,
       uxMaxScreens: env.AI_UX_MAX_SCREENS,
     },
+    ...parsePlans(env.PLANS, env.DEFAULT_PLAN),
   };
 }
 
@@ -417,6 +439,37 @@ function parseExtraBody(raw: string): Record<string, unknown> {
     throw new Error('AI_EXTRA_BODY must be a JSON object');
   }
   return parsed as Record<string, unknown>;
+}
+
+function parsePlans(raw: string, defaultPlan: string): Pick<AppConfig, 'plans' | 'defaultPlan'> {
+  let given: unknown;
+  try {
+    given = JSON.parse(raw);
+  } catch {
+    given = null;
+  }
+  if (typeof given !== 'object' || given === null || Array.isArray(given)) {
+    throw new Error('PLANS must be a JSON object of plan id → limits');
+  }
+  const plans: Record<string, Plan> = { ...DEFAULT_PLANS };
+  for (const [id, limits] of Object.entries(given)) {
+    const name = planIdSchema.safeParse(id);
+    if (!name.success) {
+      throw new Error(`PLANS: "${id}" is no plan id (${name.error.issues[0]?.message})`);
+    }
+    const plan = planSchema.safeParse({ ...plans[id], ...limits });
+    if (!plan.success) {
+      const problems = plan.error.issues.map(
+        (issue) => `${issue.path.join('.') || 'plan'}: ${issue.message}`,
+      );
+      throw new Error(`PLANS.${id} is invalid: ${problems.join('; ')}`);
+    }
+    plans[id] = plan.data;
+  }
+  if (!plans[defaultPlan]) {
+    throw new Error(`DEFAULT_PLAN "${defaultPlan}" isn't one of ${Object.keys(plans).join(', ')}`);
+  }
+  return { plans, defaultPlan };
 }
 
 function parseShopifyApp(clientId?: string, clientSecret?: string): AppConfig['shopifyApp'] {

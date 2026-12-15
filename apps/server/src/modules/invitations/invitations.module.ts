@@ -27,6 +27,7 @@ import {
 } from '../../common/http/request-context.js';
 import { OrgGuard } from '../organizations/org.guard.js';
 import { OrganizationsModule } from '../organizations/organizations.module.js';
+import { PlansModule } from '../plans/plans.module.js';
 import { InvitationsService } from './invitations.service.js';
 
 @Controller('organizations/:organizationId/invitations')
@@ -86,7 +87,7 @@ export class InvitationAcceptController {
 }
 
 @Module({
-  imports: [OrganizationsModule],
+  imports: [OrganizationsModule, PlansModule],
   controllers: [InvitationsController, InvitationAcceptController],
   providers: [InvitationsService],
 })

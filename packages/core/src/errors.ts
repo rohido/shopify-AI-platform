@@ -25,6 +25,8 @@ export const ERROR_CODES = [
   'FIGMA_NOT_CONNECTED',
   /** No AI answer: no provider, AI off, budget used up, or the provider failed (Phase 12). */
   'AI_UNAVAILABLE',
+  /** The workspace's plan doesn't cover it, or this month's share is used up (D-073). */
+  'PLAN_LIMIT',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

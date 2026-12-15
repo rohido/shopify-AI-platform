@@ -70,6 +70,11 @@ function BudgetForm({ usage }: { usage: AiUsageDto }) {
           min={0}
           step={0.01}
           placeholder={`Default: ${formatUsd(usage.budgetUsd)}`}
+          description={
+            usage.planBudgetUsd === null
+              ? undefined
+              : `Your plan covers up to ${formatUsd(usage.planBudgetUsd)} a month`
+          }
           value={value}
           error={error}
           onChange={(event) => setValue(event.target.value)}
@@ -123,7 +128,9 @@ export function AiUsageCard({ editable }: { editable: boolean }) {
               <Alert>
                 <InfoIcon />
                 <AlertDescription>
-                  No AI provider is configured on this platform, so audits run without AI.
+                  {usage.data.includedInPlan
+                    ? 'No AI provider is configured on this platform, so audits run without AI.'
+                    : 'AI isn’t part of this workspace’s plan, so audits run without it.'}
                 </AlertDescription>
               </Alert>
             )}
@@ -188,7 +195,7 @@ export function AiUsageCard({ editable }: { editable: boolean }) {
             ) : (
               <p className="text-sm text-muted-foreground">No AI requests this month.</p>
             )}
-            {editable ? <BudgetForm usage={usage.data} /> : null}
+            {editable && usage.data.includedInPlan ? <BudgetForm usage={usage.data} /> : null}
           </>
         )}
       </CardContent>

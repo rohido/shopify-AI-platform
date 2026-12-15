@@ -3,8 +3,8 @@ import type { AiUsageDto, ProjectDto } from '@qa/core';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { AiService } from '../src/modules/ai/ai.service.js';
-import { AiBudgetService } from '../src/modules/ai/ai-budget.service.js';
 import { AiGatewayService } from '../src/modules/ai/ai-gateway.service.js';
+import { budgetsOf } from './helpers/ai.js';
 import { createTestApp, resetState, type TestApp, testConfig } from './helpers/test-app.js';
 import { API, createProject, registerUser, type TestUser } from './helpers/users.js';
 
@@ -31,7 +31,7 @@ describe('AI cost controls (P12-02)', () => {
       connectOverrides: { [AI_HOST]: { host: mock.address, port: mock.port } },
     });
     services.push(ai);
-    return new AiGatewayService(config, ai, new AiBudgetService(config, t.prisma), t.prisma);
+    return new AiGatewayService(config, ai, budgetsOf(config, t), t.prisma);
   };
   const request = (input: string) => ({
     dataClass: 'PUBLIC' as const,
@@ -293,7 +293,7 @@ describe('AI cost controls (P12-02)', () => {
     const off = new AiGatewayService(
       testConfig(),
       new AiService(testConfig(), {}),
-      new AiBudgetService(testConfig(), t.prisma),
+      budgetsOf(testConfig(), t),
       t.prisma,
     );
     expect(await off.run('CONTENT_QUALITY', scope(), request('Tee'))).toMatchObject({

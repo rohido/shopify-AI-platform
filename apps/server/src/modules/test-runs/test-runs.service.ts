@@ -11,6 +11,7 @@ import {
   type RunTrigger,
   resolveAuditConfiguration,
   type SecurityScanLevel,
+  scanLevelAllows,
   TERMINAL_RUN_STATUSES,
   type TestRunDetailDto,
   type TestRunDto,
@@ -24,6 +25,8 @@ import { toJsonObject } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
 import { OutboxService } from '../outbox/outbox.service.js';
+import { PlansService, planLimit } from '../plans/plans.service.js';
+import { UsageService, withinPlan } from '../plans/usage.service.js';
 import { parseStoredConfiguration } from '../projects/project.mapper.js';
 import { RunProgressService } from '../run-progress/run-progress.service.js';
 import { decideScanLevel } from './security-scan-level.js';
@@ -58,12 +61,15 @@ export class TestRunsService {
     private readonly outbox: OutboxService,
     private readonly progress: RunProgressService,
     private readonly auditLog: AuditLogService,
+    private readonly plans: PlansService,
+    private readonly usage: UsageService,
   ) {}
 
   /**
    * Creates a run and its outbox event atomically. The project row is locked so two concurrent
-   * requests can't both start a run (one active run per project keeps cost and noise down). The
-   * security scan level is settled here (D-057); consent to active tests is recorded with the run.
+   * requests can't both start a run (one active run per project keeps cost and noise down). What
+   * the workspace's plan covers (D-073) and the security scan level (D-057) are settled here, once
+   * for the whole audit; consent to active tests is recorded with the run.
    */
   async create(
     org: OrgContext,
@@ -97,13 +103,26 @@ export class TestRunsService {
           'An audit is already running for this project',
         );
       }
-      const configuration = resolveAuditConfiguration(
-        parseStoredConfiguration(project.configuration),
-        input.configuration,
+      const plan = await this.plans.planOf(org.organizationId, tx);
+      this.plans.assertModules(plan, input.modules);
+      const requested = input.configuration.securityScanLevel;
+      if (requested && !scanLevelAllows(plan.securityScanLevel, requested)) {
+        throw planLimit(
+          `Your ${plan.name} plan doesn’t include this security scan level. Choose a lower one, or move to a bigger plan.`,
+        );
+      }
+      await this.usage.assertCanAudit(tx, org.organizationId, plan, projectId);
+      const configuration = withinPlan(
+        resolveAuditConfiguration(
+          parseStoredConfiguration(project.configuration),
+          input.configuration,
+        ),
+        plan,
       );
       const scan = decideScanLevel({
-        requested: input.configuration.securityScanLevel,
+        requested,
         inherited: options.inheritScanLevel ?? configuration.securityScanLevel,
+        covered: plan.securityScanLevel,
         verified: project.verification === 'VERIFIED',
         canAuthorize: actorUserId !== null && hasRole(org.role, 'ADMIN'),
         consent: input.activeScanConsent,
@@ -261,16 +280,21 @@ export class TestRunsService {
       throw AppError.conflict('RUN_NOT_CANCELLABLE', 'This audit has already finished');
     }
     const now = new Date();
-    await this.prisma.$transaction([
-      this.prisma.testRun.update({
-        where: { id: testRunId },
+    await this.prisma.$transaction(async (tx) => {
+      // Guarded: an audit that finished meanwhile stays finished, and is metered once.
+      const { count } = await tx.testRun.updateMany({
+        where: { id: testRunId, status: { notIn: [...TERMINAL_RUN_STATUSES] } },
         data: { status: 'CANCELLED', cancelledAt: now, completedAt: now },
-      }),
-      this.prisma.testJob.updateMany({
+      });
+      if (count === 0) {
+        throw AppError.conflict('RUN_NOT_CANCELLABLE', 'This audit has already finished');
+      }
+      await tx.testJob.updateMany({
         where: { testRunId, status: { in: ['PENDING', 'RUNNING'] } },
         data: { status: 'CANCELLED', completedAt: now },
-      }),
-    ]);
+      });
+      await this.usage.recordAudit(tx, testRunId, now);
+    });
     await this.progress.publish(testRunId);
     await this.auditLog.record({
       action: 'test_run.cancelled',

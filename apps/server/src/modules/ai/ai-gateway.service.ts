@@ -68,6 +68,9 @@ export class AiGatewayService {
     if (!this.ai.enabled) {
       return skipped('DISABLED', 'No AI provider is configured');
     }
+    if (!(await this.budgets.includesAi(scope.organizationId))) {
+      return skipped('DISABLED', 'The workspace’s plan doesn’t include AI');
+    }
     const { dataClass, cacheOnly, ...rest } = request;
     const held = await this.heldBack(dataClass, scope);
     if (held) {

@@ -14,6 +14,7 @@ import type { OrgContext, RequestMeta } from '../../common/http/request-context.
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
+import { PlansService } from '../plans/plans.service.js';
 
 function slugify(name: string): string {
   const base = name
@@ -52,6 +53,7 @@ export class OrganizationsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
+    private readonly plans: PlansService,
   ) {}
 
   async listForUser(userId: string): Promise<OrganizationDto[]> {
@@ -135,9 +137,12 @@ export class OrganizationsService {
     if (existing) {
       throw AppError.conflict('ALREADY_MEMBER', 'This person is already a member');
     }
-    const row = await this.prisma.organizationMember.create({
-      data: { organizationId: org.organizationId, userId: user.id, role: input.role },
-      select: memberSelect,
+    const row = await this.prisma.$transaction(async (tx) => {
+      await this.plans.assertRoomForMember(tx, org.organizationId, { invitations: true });
+      return tx.organizationMember.create({
+        data: { organizationId: org.organizationId, userId: user.id, role: input.role },
+        select: memberSelect,
+      });
     });
     await this.auditLog.record({
       action: 'organization.member_added',

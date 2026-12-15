@@ -1,4 +1,4 @@
-import { AI_TASKS, ALL_QUEUES } from '@qa/core';
+import { AI_TASKS, ALL_QUEUES, DEFAULT_PLANS } from '@qa/core';
 import { describe, expect, it } from 'vitest';
 import { loadAppConfig } from './app-config.js';
 
@@ -101,6 +101,35 @@ describe('loadAppConfig', () => {
     expect(() =>
       loadAppConfig({ ...base, NODE_ENV: 'production', AI_BASE_URL: 'http://ai.example.com/v1' }),
     ).toThrow(/AI_BASE_URL must use HTTPS/);
+  });
+
+  it('lays configured plans over the built-in ones, and runs workspaces without limits by default', () => {
+    expect(loadAppConfig(base)).toMatchObject({ plans: DEFAULT_PLANS, defaultPlan: 'INTERNAL' });
+    const extra = { ...DEFAULT_PLANS.AGENCY, name: 'Agency 50', stores: 50 };
+    const config = loadAppConfig({
+      ...base,
+      DEFAULT_PLAN: 'FREE',
+      PLANS: JSON.stringify({ FREE: { pagesPerAudit: 100 }, AGENCY_50: extra }),
+    });
+    expect(config.defaultPlan).toBe('FREE');
+    expect(config.plans).toEqual({
+      ...DEFAULT_PLANS,
+      FREE: { ...DEFAULT_PLANS.FREE, pagesPerAudit: 100 },
+      AGENCY_50: extra,
+    });
+  });
+
+  it('refuses plans it can’t read, with the reason', () => {
+    const plans =
+      (PLANS: string, DEFAULT_PLAN = 'INTERNAL') =>
+      () =>
+        loadAppConfig({ ...base, PLANS, DEFAULT_PLAN });
+    expect(plans('free: 1')).toThrow(/PLANS must be a JSON object/);
+    expect(plans('[]')).toThrow(/PLANS must be a JSON object/);
+    expect(plans('{"FREE":{"storess":2}}')).toThrow(/PLANS.FREE is invalid: .*storess/);
+    expect(plans('{"NEW":{"name":"New"}}')).toThrow(/PLANS.NEW is invalid: .*stores/);
+    expect(plans('{"pro plan":{}}')).toThrow(/"pro plan" is no plan id/);
+    expect(plans('{}', 'GOLD')).toThrow(/DEFAULT_PLAN "GOLD" isn't one of INTERNAL, FREE/);
   });
 
   it('prices every model in use and turns budgets into micro-dollars', () => {

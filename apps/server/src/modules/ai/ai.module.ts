@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { CrawlerNetworkModule } from '../../common/crawler/crawler-network.module.js';
 import { IssuesModule } from '../issues/issues.module.js';
 import { OrganizationsModule } from '../organizations/organizations.module.js';
+import { PlansModule } from '../plans/plans.module.js';
 import { AiController } from './ai.controller.js';
 import { AiService } from './ai.service.js';
 import { AiBudgetService } from './ai-budget.service.js';
@@ -21,7 +22,7 @@ import { VisualReviewService } from './visual-review.service.js';
 
 /** The AI provider behind its cost controls (D-026, D-062, D-063), for the API and the worker. */
 @Module({
-  imports: [CrawlerNetworkModule],
+  imports: [CrawlerNetworkModule, PlansModule],
   providers: [AiService, AiBudgetService, AiGatewayService],
   exports: [AiGatewayService],
 })
@@ -29,7 +30,7 @@ export class AiCoreModule {}
 
 /** API side: AI usage and budget (P12-02), "Explain" on issues, description suggestions (P12-03). */
 @Module({
-  imports: [OrganizationsModule, IssuesModule, AiCoreModule],
+  imports: [OrganizationsModule, IssuesModule, PlansModule, AiCoreModule],
   controllers: [
     AiController,
     IssueExplanationController,

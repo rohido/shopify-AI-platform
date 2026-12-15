@@ -7,6 +7,7 @@ import { MailService } from '../../common/mail/mail.module.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
 import { invitationEmail } from '../notifications/email-templates.js';
+import { PlansService } from '../plans/plans.service.js';
 import { hashToken } from '../reports/reports.service.js';
 
 const INVITATION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -23,6 +24,7 @@ export class InvitationsService {
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
     private readonly auditLog: AuditLogService,
+    private readonly plans: PlansService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
@@ -53,6 +55,7 @@ export class InvitationsService {
         where: { organizationId, email: input.email, acceptedAt: null, revokedAt: null },
         data: { revokedAt: new Date() },
       });
+      await this.plans.assertRoomForMember(tx, organizationId, { invitations: true });
       return tx.invitation.create({
         data: {
           organizationId,
@@ -189,6 +192,7 @@ export class InvitationsService {
         select: { id: true },
       });
       if (!existing) {
+        await this.plans.assertRoomForMember(tx, invitation.organizationId, { invitations: false });
         await tx.organizationMember.create({
           data: { organizationId: invitation.organizationId, userId, role: invitation.role },
         });

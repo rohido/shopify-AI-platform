@@ -28,6 +28,7 @@ import {
 } from '../../common/http/request-context.js';
 import { OrgGuard } from '../organizations/org.guard.js';
 import { OrganizationsModule } from '../organizations/organizations.module.js';
+import { PlansModule } from '../plans/plans.module.js';
 import { AutomationService } from './automation.service.js';
 
 /** A project's audit schedule and email notifications (P6-05). */
@@ -87,7 +88,7 @@ export class AutomationController {
 }
 
 @Module({
-  imports: [OrganizationsModule],
+  imports: [OrganizationsModule, PlansModule],
   controllers: [AutomationController],
   providers: [AutomationService],
 })

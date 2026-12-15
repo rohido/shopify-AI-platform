@@ -23,6 +23,7 @@ import { InvitationsModule } from './modules/invitations/invitations.module.js';
 import { IssuesModule } from './modules/issues/issues.module.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
 import { PagesModule } from './modules/pages/pages.controller.js';
+import { PlansApiModule } from './modules/plans/plans-api.module.js';
 import { ProjectsModule } from './modules/projects/projects.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { ResultsModule } from './modules/results/results.module.js';
@@ -49,6 +50,7 @@ export class AppModule {
         HealthModule,
         AuthModule,
         OrganizationsModule,
+        PlansApiModule,
         ProjectsModule,
         TestRunsModule,
         PagesModule,

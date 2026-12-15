@@ -5,6 +5,7 @@ import { SecretBoxService } from '../../common/crypto/secret-box.js';
 import { AppError } from '../../common/errors/app-error.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
+import { PlansService } from '../plans/plans.service.js';
 import { connectionSelect, toConnectionDto } from './figma.mapper.js';
 import { FigmaApiService, figmaRequestError } from './figma-api.service.js';
 
@@ -19,6 +20,7 @@ export class FigmaConnectionService {
     private readonly secrets: SecretBoxService,
     private readonly api: FigmaApiService,
     private readonly auditLog: AuditLogService,
+    private readonly plans: PlansService,
   ) {}
 
   async get(organizationId: string): Promise<FigmaConnectionDto | null> {
@@ -34,6 +36,7 @@ export class FigmaConnectionService {
     userId: string,
     input: ConnectFigmaInput,
   ): Promise<FigmaConnectionDto> {
+    await this.plans.assertFigma(organizationId);
     let user: FigmaUser;
     try {
       user = await this.api.with(input.token, (figma) => figma.me());

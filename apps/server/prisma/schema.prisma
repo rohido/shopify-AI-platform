@@ -203,9 +203,12 @@ model Organization {
   figmaConnection FigmaConnection?
   aiCalls         AiCall[]
   aiResults       AiResult[]
+  auditUsage      AuditUsage[]
 
   /// The workspace's monthly AI budget in cents; null: the platform default (AI_ORG_MONTHLY_BUDGET_USD).
-  aiMonthlyBudgetCents Int? @map("ai_monthly_budget_cents")
+  aiMonthlyBudgetCents Int?    @map("ai_monthly_budget_cents")
+  /// Id of its plan in the PLANS configuration (D-073); null: the deployment's DEFAULT_PLAN.
+  plan                 String?
 
   @@map("organizations")
 }
@@ -305,6 +308,7 @@ model Project {
   figmaFiles      FigmaFile[]
   thirdParties    ThirdPartyHost[]
   aiCalls         AiCall[]
+  auditUsage      AuditUsage[]
   linkSuggestions LinkSuggestion[]
 
   @@index([organizationId, deletedAt])
@@ -346,6 +350,7 @@ model TestRun {
   shareLinks      ShareLink[]
   aiCalls         AiCall[]
   linkSuggestions LinkSuggestion[]
+  usage           AuditUsage?
 
   @@index([organizationId, createdAt(sort: Desc)])
   @@index([projectId, createdAt(sort: Desc)])
@@ -1464,4 +1469,27 @@ model LinkSuggestion {
   @@unique([projectId, sourceExternalId, targetExternalId])
   @@index([projectId, status])
   @@map("link_suggestions")
+}
+
+/// What one audit used (P13-01, D-073), written once, in the transaction that ends it. Rows outlive
+/// the audit: the work was done. AI use is metered on its own in `ai_calls`.
+model AuditUsage {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  organizationId String   @map("organization_id") @db.Uuid
+  projectId      String?  @map("project_id") @db.Uuid
+  testRunId      String?  @unique @map("test_run_id") @db.Uuid
+  /// False when no module brought a result: such audits don't count against the plan.
+  counted        Boolean
+  pages          Int
+  browserSeconds Int      @map("browser_seconds")
+  /// When the audit was started: it belongs to that month.
+  startedAt      DateTime @map("started_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  project      Project?     @relation(fields: [projectId], references: [id], onDelete: SetNull)
+  testRun      TestRun?     @relation(fields: [testRunId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, startedAt])
+  @@index([projectId, startedAt])
+  @@map("audit_usages")
 }
