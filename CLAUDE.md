@@ -208,6 +208,9 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   or speed. Any new cart POST in a journey goes through `beforeCartWrite` and belongs in the one
   cart visit (`cart.ts`), which runs last. To see what happened, trace the requests of one run
   before guessing.
+- A verdict on the theme needs an answer from the store: the cart visit passes every FAILED outcome by
+  `watchCartWrites` (`cart.ts`), which turns it into ERRORED (“couldn't be judged”) once a change to
+  the cart went unanswered. A new journey that changes something does the same.
 - `session.log.blockedRequests` keeps only the latest 200 refusals (one Shopify page refuses ~15
   analytics calls). To see what a step caused, take `log.refusals` before it and read
   `refusedSince(log, mark)` after; never keep indices into the array.
@@ -273,6 +276,14 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   `nativeButton={false}` when a `Button` renders a non-button element.
 - `EventSource` can't send headers, so SSE endpoints also accept `?organizationId=`.
 - Turborepo runs in strict env mode: declare new env vars in `turbo.json` or tasks won't see them.
+- `.pnpmfile.cjs` strips dependencies of dependencies that production would carry for nothing (D-077):
+  Prisma's CLI as a peer of its client, Sentry inside Lighthouse. Dockerfiles copy it before
+  `pnpm install`, because the lockfile records its checksum. After adding a dependency, look at what
+  it brings: `docker build --target api` and `du` in `/app/node_modules/.pnpm`.
+- A new workspace package needs nothing in the Dockerfiles (manifests are copied by pattern), but one
+  that production needs must be a dependency, not a dev dependency: `deploy --prod` drops the rest.
+- Don't run `pnpm deploy` in the working copy (Docker does it in its own): pnpm remembers “production”
+  and the next `pnpm exec` wants to throw the dev dependencies away. `pnpm install` sets it right.
 - pnpm 11 blocks dependency install scripts; allow-list them under `allowBuilds` in
   `pnpm-workspace.yaml`.
 - `pnpm --filter <pkg> add …` can leave other packages' links broken (engine's `vitest` went

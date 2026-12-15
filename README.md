@@ -125,15 +125,16 @@ Module engines arrive phase by phase (see the plan); until then their jobs finis
 ## Docker
 
 ```bash
-docker build -f infra/docker/server.Dockerfile -t qa-server .           # API: default command
-docker run qa-server node dist/worker.js                                 # worker from same image
-docker build -f infra/docker/server.Dockerfile --target migrate -t qa-migrate .
+docker build -f infra/docker/server.Dockerfile --target api -t qa-api .          # 120 MB compressed
+docker build -f infra/docker/server.Dockerfile --target worker -t qa-worker .    # with Chromium, 365 MB
+docker build -f infra/docker/server.Dockerfile --target migrate -t qa-migrate .  # run once per release
 docker build -f infra/docker/web.Dockerfile --build-arg API_URL=http://api:4000 -t qa-web .
 ```
 
-Both images run as the non-root `node` user. Configuration is environment-only (see
-`apps/server/.env.example`); the API refuses to start with an invalid configuration. The web image
-needs `--build-arg API_URL=…` (no default; the build fails without it).
+The images run as the non-root `node` user and stop cleanly on SIGTERM. Configuration is
+environment-only (see `apps/server/.env.example`); the API and workers refuse to start with an
+invalid one. `NODE_ENV=development` doesn't work in an image (its pretty logs are a dev dependency).
+The web image needs `--build-arg API_URL=…` (no default; the build fails without it).
 
 ## Performance checks
 

@@ -1,38 +1,84 @@
-# syntax=docker/dockerfile:1.7
-# One image for the API and every worker pool (PRD §9.4) — only the command differs:
-#   docker build -f infra/docker/server.Dockerfile -t qa-server .
-#   docker run qa-server                      → API      (node dist/main.js)
-#   docker run qa-server node dist/worker.js  → workers  (WORKER_QUEUES selects queues)
-#   docker build --target migrate -t qa-migrate .  → one-off `prisma migrate deploy`
+# syntax=docker/dockerfile:1
+# The server as three images from one build (DECISIONS D-077):
+#   --target api      the API                          (node dist/main.js)
+#   --target worker   queue workers, with Chromium     (node dist/worker.js; WORKER_QUEUES selects queues)
+#   --target migrate  `prisma migrate deploy`, run once before a new version starts
+# Workers need the browser for more than the UI queues: a store behind a password is unlocked in it.
 
 ARG NODE_VERSION=26
+ARG PNPM_VERSION=11.22.0
 
-FROM node:${NODE_VERSION}-alpine AS base
-RUN npm install -g pnpm@11.22.0 && npm cache clean --force
+FROM node:${NODE_VERSION}-trixie-slim AS node
+
+# ---------- build ----------
+
+FROM node AS build
+ARG PNPM_VERSION
+RUN npm install -g pnpm@${PNPM_VERSION} && npm cache clean --force
 WORKDIR /repo
-
-FROM base AS build
 # Prisma's config requires a URL even for `generate`; no connection is made at build time.
 ENV DATABASE_URL=postgresql://build:build@localhost:5432/build
-COPY pnpm-lock.yaml pnpm-workspace.yaml package.json tsconfig.base.json ./
-COPY packages/core/package.json packages/core/
-COPY apps/server/package.json apps/server/
+# Manifests first: dependencies are installed again only when one of them changes.
+COPY pnpm-lock.yaml pnpm-workspace.yaml .pnpmfile.cjs package.json tsconfig.base.json ./
+COPY --parents packages/*/package.json apps/server/package.json ./
 RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
     pnpm install --frozen-lockfile --filter "@qa/server..."
-COPY packages/core packages/core
+COPY packages packages
 COPY apps/server apps/server
-RUN pnpm --filter @qa/core build && pnpm --filter @qa/server build
-# Self-contained production bundle: package files + pruned prod node_modules (incl. @qa/core).
-RUN pnpm --filter @qa/server deploy --prod --legacy /out
+RUN pnpm --filter "@qa/server..." build
+# A folder that runs on its own: compiled code and production dependencies.
+RUN --mount=type=cache,id=pnpm-store,target=/root/.local/share/pnpm/store \
+    pnpm --filter @qa/server deploy --prod --legacy /out
+# What nothing loads at run time: types, source maps and manuals of dependencies, and Prisma's query
+# compilers for other databases (70 MB). Licences stay.
+RUN find /out/node_modules -type f \
+      \( -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' -o -name '*.map' -o -name '*.md' \) \
+      ! -iname 'licen[cs]e*' -delete \
+    && find /out/node_modules/.pnpm/@prisma+client@*/ -type f -name 'query_compiler_*' \
+      ! -name 'query_compiler_fast_bg.postgresql.*mjs' -delete
 
-FROM build AS migrate
-WORKDIR /repo/apps/server
-CMD ["pnpm", "exec", "prisma", "migrate", "deploy"]
+# ---------- migrate ----------
 
-FROM node:${NODE_VERSION}-alpine AS runtime
+FROM node AS migrate
+ENV NODE_ENV=production
+WORKDIR /migrate
+COPY --from=build /repo/apps/server/package.json /tmp/server.json
+# Only Prisma's CLI, in the version the server was built with.
+RUN npm install --no-audit --no-fund \
+      "prisma@$(node -p "require('/tmp/server.json').devDependencies.prisma")" \
+    && npm cache clean --force
+COPY apps/server/prisma.config.ts ./
+COPY apps/server/prisma prisma
+USER node
+CMD ["node_modules/.bin/prisma", "migrate", "deploy"]
+
+# ---------- worker ----------
+
+FROM node AS chromium
+ENV PLAYWRIGHT_BROWSERS_PATH=/opt/browsers
+COPY packages/browser/package.json /tmp/browser.json
+# Chromium's headless shell, the ffmpeg that records journeys, the libraries and fonts they need, and
+# an init that reaps the browser's processes. Rebuilt only when Playwright's version changes.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends tini \
+    && npx --yes "playwright-core@$(node -p "require('/tmp/browser.json').dependencies['playwright-core']")" \
+      install --with-deps chromium-headless-shell ffmpeg \
+    && rm -rf /var/lib/apt/lists/* /root/.npm /tmp/*
+
+FROM chromium AS worker
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=build --chown=node:node /out ./
+USER node
+ENTRYPOINT ["tini", "--"]
+CMD ["node", "--enable-source-maps", "dist/worker.js"]
+
+# ---------- api (the default) ----------
+
+FROM node AS api
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build --chown=node:node /out ./
 USER node
 EXPOSE 4000
-CMD ["node", "dist/main.js"]
+CMD ["node", "--enable-source-maps", "dist/main.js"]

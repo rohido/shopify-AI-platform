@@ -1710,3 +1710,24 @@ of uninstalling, and a privacy policy can only promise what the code does.
   even when another fails; then the job fails, so it is retried and noticed.
 - **Use stays counted.** AI calls and audit usage of an erased project keep their amounts without the
   project, because they were paid for; they go with the workspace.
+
+### D-077 · Container images: one build, three images (Phase 13) · 2026-12-15 · _replaces Phase 0's single server image_
+
+The Dockerfile from Phase 0 no longer built (it copied one package of seven) and had no browser.
+
+- **`api`, `worker`, `migrate`** are targets of `infra/docker/server.Dockerfile`. The worker image adds
+  Chromium's headless shell, ffmpeg, fonts and an init that reaps the browser's processes; workers
+  need it for more than the UI queues, since a store behind a password is unlocked in it. `migrate`
+  holds only Prisma's CLI and the migrations, and runs once before a new version starts.
+- **Size** (compressed, what is pulled): API 120 MB, worker 365 MB (of which Chromium and its
+  libraries 245 MB, in a layer that changes only with Playwright), migrate 158 MB, web 78 MB. The
+  server's own folder went from 801 MB to 168 MB:
+  - `.pnpmfile.cjs` removes Prisma's CLI and TypeScript as optional peers of its client (250 MB:
+    studio, engines, a whole Postgres) and Sentry from Lighthouse (70 MB, only for reporting
+    Lighthouse's own errors to Google);
+  - only `dist` of the server is deployed; types, source maps and manuals of dependencies go, and so
+    do Prisma's query compilers for other databases. Licences stay.
+- **Debian, not Alpine**, for the server: Playwright's Chromium needs glibc, and one base keeps the
+  native modules (argon2, sharp) the same in both images. The web image stays on Alpine.
+- **Non-root, signals handled:** images run as `node`; the API and workers finish what they are doing
+  on SIGTERM.

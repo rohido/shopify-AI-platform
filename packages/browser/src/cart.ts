@@ -1,7 +1,14 @@
 import type { Locator, Page } from 'playwright-core';
 import { StoreBlockedError } from './blocked.js';
 import { CART_PAGE_STEPS, cartPageSteps, removeStep } from './cart-page.js';
-import { type AddedItem, CART_LINES, cartSettles, quantityOf, readCart } from './cart-state.js';
+import {
+  type AddedItem,
+  CART_LINES,
+  cartSettles,
+  quantityOf,
+  readCart,
+  watchCartWrites,
+} from './cart-state.js';
 import { type PageSession, refusedSince, SUBMISSION_MS } from './session.js';
 import {
   beforeCartWrite,
@@ -11,6 +18,7 @@ import {
   inSessionSteps,
   type Outcome,
   open,
+  type RecordStep,
   skipped,
   unfinished,
 } from './ux-session.js';
@@ -301,8 +309,14 @@ export function cartJourneys(ctx: Ctx): Promise<UxTestResult[]> {
       ...(ctx.plan.variantProducts ?? []).map((plan) => plan.url),
     ]),
   ].slice(0, MAX_CART_CANDIDATES);
-  return inSessionSteps(ctx, ctx.plan.desktop, CART_STEPS, async (session, record, judged) => {
+  return inSessionSteps(ctx, ctx.plan.desktop, CART_STEPS, async (session, keep, judged) => {
     const { page } = session;
+    const writes = watchCartWrites(page);
+    // Nothing is held against the store once a change to the cart got no answer.
+    const record: RecordStep = (step, outcome) => {
+      const unanswered = outcome.status === 'FAILED' ? writes.unanswered() : null;
+      return keep(step, unanswered ? unfinished(new Error(unanswered), outcome.pageUrl) : outcome);
+    };
     // One part failing unexpectedly doesn't cost the others their verdict.
     const part = async (steps: readonly UxTestId[], work: () => Promise<void>) => {
       if (steps.every(judged)) {

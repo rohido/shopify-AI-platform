@@ -252,6 +252,8 @@ export interface FixtureFaults {
   variantImage: boolean;
   /** `/cart/add.js` answers only after `SLOW_CART_MS`, like a busy real store. */
   slowCart: boolean;
+  /** `/cart/change.js` breaks the connection instead of answering, or never answers. */
+  cartChange: false | 'drop' | 'hold';
   /** The cart page's +/− buttons do nothing. */
   cartQuantity: boolean;
   /** The cart page's total isn't updated after a change. */
@@ -307,6 +309,7 @@ const NO_FAULTS: FixtureFaults = {
   variantUrl: false,
   variantImage: false,
   slowCart: false,
+  cartChange: false,
   cartQuantity: false,
   cartTotal: false,
   cartRemove: false,
@@ -1011,6 +1014,12 @@ export async function startFixtureShop(options: FixtureShopOptions = {}): Promis
         items.push({ variantId: id, quantity });
       }
       return send(200, JSON.stringify({ id, variant_id: id, quantity }), 'application/json');
+    }
+    if (path === ROUTES.cartChange && faults.cartChange) {
+      if (faults.cartChange === 'drop') {
+        req.socket.destroy();
+      }
+      return;
     }
     if (path === ROUTES.cartChange && req.method === 'POST') {
       const raw = await readBody();

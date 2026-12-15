@@ -1,4 +1,4 @@
-import type { Page } from 'playwright-core';
+import type { Page, Request } from 'playwright-core';
 import { StoreBlockedError } from './blocked.js';
 import { currencyDecimals } from './money.js';
 import { PAGE_FETCH_MS, waitForQuietNetwork } from './stabilize.js';
@@ -128,4 +128,46 @@ export async function cartSettles(page: Page, done: (cart: CartState) => boolean
   }
   // The theme re-renders the cart once the change is in.
   await waitForQuietNetwork(page, 400, 5_000);
+}
+
+/** Where pages send changes to the cart: the Ajax endpoints, and the cart form itself. */
+const CART_WRITE = /\/cart(?:\/(?:add|change|update|clear)(?:\.js)?)?\/?$/;
+/** A page drops its own requests when it moves on, and the guard refuses some on purpose. */
+const DROPPED_ON_PURPOSE = /ERR_ABORTED|ERR_BLOCKED_BY_CLIENT/;
+
+const isCartWrite = (request: Request): boolean =>
+  request.method() === 'POST' && CART_WRITE.test(new URL(request.url()).pathname);
+
+/**
+ * Follows the cart changes a page sends. A change the store never answered (or answered with a
+ * server error) says nothing about the theme that sent it: once that happened, what the cart shows
+ * afterwards can't be held against the store. Returns why, or null while every change was answered.
+ */
+export function watchCartWrites(page: Page): { unanswered: () => string | null } {
+  const waiting = new Set<Request>();
+  let lost: string | null = null;
+  page.on('request', (request) => {
+    if (isCartWrite(request)) {
+      waiting.add(request);
+    }
+  });
+  page.on('response', (response) => {
+    if (waiting.delete(response.request()) && response.status() >= 500) {
+      lost ??= `The store answered a change to the cart with HTTP ${response.status()}`;
+    }
+  });
+  page.on('requestfailed', (request) => {
+    const reason = request.failure()?.errorText ?? 'unknown reason';
+    if (waiting.delete(request) && !DROPPED_ON_PURPOSE.test(reason)) {
+      lost ??= `A change to the cart didn’t reach the store (${reason})`;
+    }
+  });
+  return {
+    unanswered: () => {
+      if (waiting.size > 0) {
+        lost ??= 'The store didn’t answer a change to the cart in time';
+      }
+      return lost;
+    },
+  };
 }

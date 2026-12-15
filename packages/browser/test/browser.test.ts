@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Browser } from 'playwright-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { readCart } from '../src/cart-state.js';
+import { readCart, watchCartWrites } from '../src/cart-state.js';
 import {
   AssetCache,
   type CaptureResult,
@@ -988,6 +988,55 @@ describe('UX Basic tests', () => {
         discountMessage: false,
         cartDrawer: false,
       });
+    }
+  });
+
+  it('holds nothing against a store that didn’t answer a change to the cart', async () => {
+    shop.setFaults({ cartChange: 'drop' });
+    try {
+      const results = await cartOnly();
+      const by = (id: string) => results.find((result) => result.testId === id);
+      for (const id of ['cart.quantity', 'cart.remove']) {
+        expect(by(id), id).toMatchObject({
+          status: 'ERRORED',
+          blocked: false,
+          failureReason: expect.stringMatching(
+            /^(The store answered a change to the cart with HTTP 502|A change to the cart didn’t reach)/,
+          ),
+        });
+      }
+      // Judged without a change, so they keep their verdict.
+      expect(by('cart.add_to_cart')?.status).toBe('PASSED');
+      expect(by('cart.page_line')?.status).toBe('PASSED');
+      expect(results.filter((result) => result.status === 'FAILED')).toEqual([]);
+    } finally {
+      shop.setFaults({ cartChange: false });
+    }
+  });
+
+  it('notices a change to the cart that is still waiting for its answer', async () => {
+    shop.setFaults({ cartChange: 'hold' });
+    const session = await openSession(browser, {
+      viewport: DESKTOP,
+      proxyUrl: proxy.url,
+      isAllowedHost: (host) => host === HOST,
+      userAgent: 'QA',
+    });
+    try {
+      const { page } = session;
+      const writes = watchCartWrites(page);
+      await page.goto(`http://${HOST}/about`);
+      const send = (path: string) =>
+        page.evaluate((url) => void fetch(url, { method: 'POST', body: '{}' }), path);
+      await send('/cart/clear.js');
+      await page.waitForTimeout(300);
+      expect(writes.unanswered()).toBeNull();
+      await send('/cart/change.js');
+      await page.waitForTimeout(300);
+      expect(writes.unanswered()).toBe('The store didn’t answer a change to the cart in time');
+    } finally {
+      await session.close();
+      shop.setFaults({ cartChange: false });
     }
   });
 
