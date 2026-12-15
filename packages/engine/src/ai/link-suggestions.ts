@@ -1,5 +1,6 @@
 import type { CatalogKind, RuleOverrides } from '@qa/core';
 import { z } from 'zod';
+import { ruleEnabled, ruleOptions } from '../runner.js';
 import { analyse } from '../storefront/analysis.js';
 import {
   browsable,
@@ -9,7 +10,6 @@ import {
   recordPath,
 } from '../storefront/rules.js';
 import type { StorefrontAuditInput } from '../storefront/types.js';
-import type { Rule } from '../types.js';
 
 /**
  * Internal-linking suggestions (PLAN P12-03, D-069): records that need links (nothing links to
@@ -62,13 +62,10 @@ export interface LinkTargetOptions {
  * click depth applies.
  */
 export function linkTargetOptions(overrides: RuleOverrides = {}): LinkTargetOptions {
-  const enabled = (rule: Rule<StorefrontAuditInput>) =>
-    overrides[rule.id]?.enabled ?? rule.defaultEnabled ?? true;
-  const tuned = deepRecordsOptions.safeParse(overrides[deepRecords.id]?.options ?? {});
   return {
-    orphans: enabled(orphanRecords),
-    maxClicks: enabled(deepRecords)
-      ? (tuned.success ? tuned.data : deepRecordsOptions.parse({})).maxClicks
+    orphans: ruleEnabled(orphanRecords, overrides),
+    maxClicks: ruleEnabled(deepRecords, overrides)
+      ? ruleOptions(deepRecords, deepRecordsOptions, overrides).maxClicks
       : null,
   };
 }

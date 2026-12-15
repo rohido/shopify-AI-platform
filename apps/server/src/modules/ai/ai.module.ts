@@ -16,6 +16,7 @@ import { LinkSuggestionService } from './link-suggestion.service.js';
 import { LinkSuggestionsController } from './link-suggestions.controller.js';
 import { LinkSuggestionsQueryService } from './link-suggestions-query.service.js';
 import { RunSummaryHandler } from './run-summary.handler.js';
+import { VisualReviewService } from './visual-review.service.js';
 
 /** The AI provider behind its cost controls (D-026, D-062, D-063), for the API and the worker. */
 @Module({
@@ -43,10 +44,13 @@ export class AiCoreModule {}
 })
 export class AiModule {}
 
-/** Worker side: the content review in audits and the audit summary (P12-03). */
+/**
+ * Worker side (P12-03): the content review, linking suggestions and visual readings in audits, and
+ * the audit summary.
+ */
 @Module({
   imports: [AiCoreModule],
-  providers: [ContentReviewService, RunSummaryHandler, LinkSuggestionService],
-  exports: [ContentReviewService, RunSummaryHandler, LinkSuggestionService],
+  providers: [ContentReviewService, RunSummaryHandler, LinkSuggestionService, VisualReviewService],
+  exports: [ContentReviewService, RunSummaryHandler, LinkSuggestionService, VisualReviewService],
 })
 export class AiWorkerModule {}

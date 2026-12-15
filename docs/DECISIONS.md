@@ -1524,3 +1524,28 @@ page that needs links.
   failed one leaves them); members accept or dismiss, viewers read. Decided pairs stay out of later
   requests; an accepted idea goes once an audit finds the text linking to the target, or the text is
   gone. The content dashboard's storefront tab shows open ideas, the to-do list and a dismissed count.
+
+### D-070 · Visual diff interpretation: changed regions cropped from both screenshots, advisory reading (Phase 12) · 2026-12-14
+
+The sixth AI use case (P12-03): what changed on a page that looks different from its baseline,
+and whether that looks broken or intended.
+
+- **Regions first, without AI:** every comparison groups its changed pixels into boxes (a 32-px
+  grid; cells with only a few changed pixels are noise; changed cells up to two cells apart join),
+  largest change first, stored on the capture in CSS px. The Diff view outlines them, and the Diff
+  and Baseline views keep their own proportions (the diff covers what both screenshots share).
+- **When the AI reads:** in the UI audit job, after the captures and before the rules, when the
+  audit keeps AI on: the captures the visual-change rule flags under the audit's overrides (a
+  disabled rule or a raised tolerance means fewer or no readings), most changed first, at most
+  `AI_VISUAL_MAX_CAPTURES` (12). The engine's `ruleEnabled`/`ruleOptions` give these settings, as
+  they give the linking targets (D-069).
+- **What it sees:** the three largest regions of a capture, each as a before and an after crop (the
+  region with 24 CSS px of page around it, at most 900 px tall, scaled to fit 768 px, JPEG), in one
+  request (task `VISUAL_DIFF`) with the page's path, viewport, changed share and height change.
+  Storefront pages as any visitor sees them: public data (D-063).
+- **What it says:** per region what changed, a verdict (`LIKELY_DEFECT`, `LIKELY_INTENDED`,
+  `UNCLEAR`) and a reason, plus a summary. Readings of regions it wasn't shown are dropped.
+- **Advisory:** the reading is stored on the capture and goes along with the visual-change finding
+  as a list evidence item; severity, score and status stay as the pixels decided. The capture grid
+  marks captures the AI reads as broken; the viewer lists the readings and outlines a chosen region
+  in the Diff view.

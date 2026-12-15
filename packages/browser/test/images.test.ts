@@ -1,6 +1,12 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { imageSignals, toWebp, WEBP_MAX_SIDE } from '../src/index.js';
+import {
+  compareScreenshots,
+  cropImage,
+  imageSignals,
+  toWebp,
+  WEBP_MAX_SIDE,
+} from '../src/index.js';
 
 /** A deterministic product-shot-like scene: shapes with crisp edges on a light background. */
 function scene(seed: number, fill = '#1f3a5f', size = 800): Promise<Buffer> {
@@ -107,5 +113,76 @@ describe('WebP storage', () => {
         .toBuffer(),
     );
     expect([small.width, small.height]).toEqual([30, 20]);
+  });
+});
+
+/** A white page with dark boxes, as PNG. */
+function page(boxes: { x: number; y: number; width: number; height: number }[], height = 600) {
+  const rects = boxes
+    .map(
+      (box) =>
+        `<rect x="${box.x}" y="${box.y}" width="${box.width}" height="${box.height}" fill="#111"/>`,
+    )
+    .join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="${height}"><rect width="100%" height="100%" fill="#fff"/>${rects}</svg>`;
+  return sharp(Buffer.from(svg)).png().toBuffer();
+}
+
+describe('visual diff regions (P12-03)', () => {
+  const banner = { x: 40, y: 40, width: 100, height: 60 };
+  const price = { x: 200, y: 400, width: 120, height: 30 };
+  const inside = (
+    region: { x: number; y: number; width: number; height: number },
+    box: typeof banner,
+  ) =>
+    region.x <= box.x &&
+    region.y <= box.y &&
+    region.x + region.width >= box.x + box.width &&
+    region.y + region.height >= box.y + box.height;
+
+  it('boxes each separate change, largest first', async () => {
+    const diff = await compareScreenshots(await page([]), await page([banner, price]));
+    expect(diff.heightChange).toBe(0);
+    expect(diff.regions).toHaveLength(2);
+    const [first, second] = diff.regions;
+    expect(first && inside(first, banner)).toBe(true);
+    expect(second && inside(second, price)).toBe(true);
+    expect(first?.changedPixels).toBe(banner.width * banner.height);
+    // Boxes follow the grid, so they stay close to the change.
+    expect(first && first.width * first.height).toBeLessThan(4 * banner.width * banner.height);
+  });
+
+  it('joins nearby changes into one region and leaves stray dots out', async () => {
+    const lines = [0, 1, 2].map((line) => ({ x: 40, y: 200 + line * 24, width: 300, height: 8 }));
+    const dot = { x: 380, y: 20, width: 1, height: 2 };
+    const diff = await compareScreenshots(await page([]), await page([...lines, dot]));
+    expect(diff.regions).toHaveLength(1);
+    expect(
+      diff.regions[0] && inside(diff.regions[0], { x: 40, y: 200, width: 300, height: 56 }),
+    ).toBe(true);
+    expect((await compareScreenshots(await page([]), await page([]))).regions).toEqual([]);
+  });
+
+  it('reports a page that got taller', async () => {
+    const diff = await compareScreenshots(await page([]), await page([], 700));
+    expect(diff.heightChange).toBe(100);
+    expect(diff.regions).toEqual([]);
+  });
+
+  it('crops a box for a vision model, cut to the image, scaled to fit, in CSS px', async () => {
+    const image = await page([banner]);
+    const crop = await cropImage(
+      image,
+      { x: 300, y: 500, width: 400, height: 400 },
+      { maxSide: 64 },
+    );
+    expect([crop.width, crop.height]).toEqual([64, 64]);
+    expect((await sharp(crop.data).metadata()).format).toBe('jpeg');
+    const small = await cropImage(image, { x: 0, y: 0, width: 50, height: 20 }, { maxSide: 768 });
+    expect([small.width, small.height]).toEqual([50, 20]);
+    // The same image taken at 2×: a box in CSS px covers twice the pixels.
+    const sharp2x = await sharp(image).resize({ width: 800 }).png().toBuffer();
+    const css = await cropImage(sharp2x, banner, { maxSide: 768, cssWidth: 400 });
+    expect([css.width, css.height]).toEqual([banner.width * 2, banner.height * 2]);
   });
 });

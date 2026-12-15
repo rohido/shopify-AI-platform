@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   AssetCache,
   type CaptureResult,
@@ -7,13 +7,21 @@ import {
   thumbnail,
   toWebp,
 } from '@qa/browser';
-import { layoutFactsSchema, QUEUES } from '@qa/core';
+import {
+  type AuditConfiguration,
+  layoutFactsSchema,
+  QUEUES,
+  type VisualRegion,
+  type VisualReview,
+} from '@qa/core';
 import { UI_RULES, type UiAuditInput, type UiCapture, uiFacts } from '@qa/engine';
 import { type Job } from 'bullmq';
 import { toJsonValue } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
+import { Prisma } from '../../generated/prisma/client.js';
 import type { QueueHandler } from '../../worker/queue-handler.js';
+import { VisualReviewService } from '../ai/visual-review.service.js';
 import { type ModuleJobOutcome, ModuleJobRunner } from '../orchestrator/module-job.runner.js';
 import { RuleAuditService } from '../rule-engine/rule-audit.service.js';
 import { BrowserPool } from './browser-pool.service.js';
@@ -39,6 +47,7 @@ const DIFF_FLOOR = 0.0005;
 @Injectable()
 export class UiAuditHandler implements QueueHandler {
   readonly queue = QUEUES.uiAudit;
+  private readonly logger = new Logger(UiAuditHandler.name);
 
   constructor(
     private readonly prisma: PrismaService,
@@ -46,6 +55,7 @@ export class UiAuditHandler implements QueueHandler {
     private readonly audit: RuleAuditService,
     private readonly browsers: BrowserPool,
     private readonly storefront: StorefrontSessionService,
+    private readonly visualReview: VisualReviewService,
     @Inject(ARTIFACT_STORAGE) private readonly storage: ArtifactStorage,
   ) {}
 
@@ -56,6 +66,7 @@ export class UiAuditHandler implements QueueHandler {
   private async evaluate(testRunId: string, jobType: string): Promise<ModuleJobOutcome> {
     const started = performance.now();
     const session = await this.storefront.open(testRunId, jobType);
+    const captures: UiCapture[] = [];
     try {
       const browser = await this.browsers.get();
       const cookies = await session.storefrontCookies();
@@ -69,7 +80,6 @@ export class UiAuditHandler implements QueueHandler {
           },
         })),
       );
-      const captures: UiCapture[] = [];
       // The viewports of one page render the same document: fetch it once (2 min copy).
       const documentCache = new AssetCache(64 * 1024 * 1024, 120_000);
       let next = 0;
@@ -99,27 +109,70 @@ export class UiAuditHandler implements QueueHandler {
         }
       };
       await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tasks.length) }, worker));
-      captures.sort(
-        (a, b) => a.pageUrl.localeCompare(b.pageUrl) || b.viewport.width - a.viewport.width,
-      );
-      const input: UiAuditInput = { captures, now: new Date().toISOString() };
-      return this.audit.execute({
-        context: {
-          testRunId,
-          organizationId: session.organizationId,
-          projectId: session.projectId,
-          configuration: session.configuration,
-        },
-        module: 'UI',
-        rules: UI_RULES,
-        input,
-        // Sampled pages only: issues on pages outside this sample stay open until re-checked.
-        complete: false,
-        facts: () => uiFacts(input, performance.now() - started),
-      });
     } finally {
       await session.close();
     }
+    captures.sort(
+      (a, b) => a.pageUrl.localeCompare(b.pageUrl) || b.viewport.width - a.viewport.width,
+    );
+    const context = {
+      testRunId,
+      organizationId: session.organizationId,
+      projectId: session.projectId,
+      configuration: session.configuration,
+    };
+    const input: UiAuditInput = {
+      captures: await this.withReadings(captures, context),
+      now: new Date().toISOString(),
+    };
+    return this.audit.execute({
+      context,
+      module: 'UI',
+      rules: UI_RULES,
+      input,
+      // Sampled pages only: issues on pages outside this sample stay open until re-checked.
+      complete: false,
+      facts: () => uiFacts(input, performance.now() - started),
+    });
+  }
+
+  /**
+   * The AI's reading of pages that changed against their baseline (P12-03, D-070), when the audit
+   * keeps AI on: it goes along with the visual-change findings as evidence. Readings are extra:
+   * without them the findings are the same.
+   */
+  private async withReadings(
+    captures: UiCapture[],
+    context: {
+      testRunId: string;
+      organizationId: string;
+      projectId: string;
+      configuration: AuditConfiguration;
+    },
+  ): Promise<UiCapture[]> {
+    if (!context.configuration.enableAiAnalysis || !this.visualReview.enabled) {
+      return captures;
+    }
+    const readings = await this.visualReview
+      .review(
+        captures,
+        {
+          organizationId: context.organizationId,
+          projectId: context.projectId,
+          testRunId: context.testRunId,
+        },
+        context.configuration.rules,
+      )
+      .catch((error: unknown) => {
+        this.logger.warn({ testRunId: context.testRunId, error }, 'Visual readings failed');
+        return new Map<string, VisualReview>();
+      });
+    return captures.map((capture) => {
+      const review = readings.get(capture.id);
+      return review && capture.visual
+        ? { ...capture, visual: { ...capture.visual, review } }
+        : capture;
+    });
   }
 
   /** Stores the screenshot (WebP + thumbnail) and the capture row; idempotent per page × viewport. */
@@ -249,12 +302,23 @@ export class UiAuditHandler implements QueueHandler {
     if (diffKey) {
       await this.storage.put(diffKey, comparison.diff, 'image/webp');
     }
+    // Compared at device resolution; boxes are kept in CSS px like every other box.
+    const dpr = result.layout?.viewport.dpr ?? 1;
+    const regions: VisualRegion[] = comparison.regions.map((region) => ({
+      x: Math.round(region.x / dpr),
+      y: Math.round(region.y / dpr),
+      width: Math.round(region.width / dpr),
+      height: Math.round(region.height / dpr),
+      changedPixels: region.changedPixels,
+    }));
     await this.prisma.uiCapture.update({
       where: { id: captureId },
       data: {
         baselineCaptureId: baseline.captureId,
         visualChangedRatio: comparison.changedRatio,
         diffKey,
+        visualRegions: diffKey ? toJsonValue(regions) : Prisma.DbNull,
+        visualReview: Prisma.DbNull,
       },
     });
     return {

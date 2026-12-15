@@ -1,7 +1,7 @@
 'use client';
 
-import type { ModuleResultsDto, UiCaptureDto } from '@qa/core';
-import { AlertTriangleIcon } from 'lucide-react';
+import type { ModuleResultsDto, UiCaptureDto, VisualReview, VisualVerdict } from '@qa/core';
+import { AlertTriangleIcon, SparklesIcon } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
@@ -42,6 +42,71 @@ function Stat({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
+const VERDICT: Record<
+  VisualVerdict,
+  { label: string; variant: 'destructive' | 'secondary' | 'outline' }
+> = {
+  LIKELY_DEFECT: { label: 'Looks broken', variant: 'destructive' },
+  LIKELY_INTENDED: { label: 'Looks intended', variant: 'secondary' },
+  UNCLEAR: { label: 'Unclear', variant: 'outline' },
+};
+
+const looksBroken = (review: VisualReview | null | undefined) =>
+  review?.regions.some((region) => region.verdict === 'LIKELY_DEFECT') ?? false;
+
+/**
+ * The AI's reading of a visual change (P12-03, D-070): what changed in each region it saw and
+ * whether that looks broken or intended. Advisory: the pixel comparison decides the finding.
+ */
+function VisualReading({
+  review,
+  selected,
+  onSelect,
+}: {
+  review: VisualReview;
+  selected: number | null;
+  onSelect: (index: number | null) => void;
+}) {
+  return (
+    <section className="space-y-2 rounded-md bg-muted/40 p-2 ring-1 ring-foreground/10">
+      <h3 className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
+        <SparklesIcon className="size-3.5" />
+        AI reading of the change
+        <Badge variant="outline">advisory</Badge>
+      </h3>
+      <p className="text-sm">{review.summary}</p>
+      <ol className="space-y-1.5">
+        {review.regions.map((region, index) => (
+          <li key={`${region.x}-${region.y}`}>
+            <button
+              type="button"
+              aria-pressed={selected === index}
+              onClick={() => onSelect(selected === index ? null : index)}
+              className={`w-full rounded-md p-2 text-left text-sm ring-1 transition ${
+                selected === index
+                  ? 'bg-background ring-foreground/30'
+                  : 'ring-foreground/10 hover:bg-background/60'
+              }`}
+            >
+              <span className="flex flex-wrap items-center gap-1.5">
+                <span className="font-medium tabular-nums">Region {index + 1}</span>
+                <Badge variant={VERDICT[region.verdict].variant}>
+                  {VERDICT[region.verdict].label}
+                </Badge>
+              </span>
+              <span className="mt-1 block">{region.change}</span>
+              <span className="mt-0.5 block text-xs text-muted-foreground">{region.reason}</span>
+            </button>
+          </li>
+        ))}
+      </ol>
+      <p className="text-xs text-muted-foreground">
+        Read by {review.model}. Regions are outlined in the Diff view.
+      </p>
+    </section>
+  );
+}
+
 function CaptureTile({
   testRunId,
   capture,
@@ -57,7 +122,9 @@ function CaptureTile({
       type="button"
       onClick={onOpen}
       className="group space-y-1 rounded-lg p-1 text-left ring-1 ring-foreground/10 transition hover:ring-foreground/30 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
-      aria-label={`${pathOf(capture.pageUrl)} at ${capture.viewport}: ${capture.findings} findings`}
+      aria-label={`${pathOf(capture.pageUrl)} at ${capture.viewport}: ${capture.findings} findings${
+        looksBroken(capture.visual?.review) ? ', the AI reads the change as broken' : ''
+      }`}
     >
       <div className="relative aspect-[3/4] overflow-hidden rounded-md bg-muted">
         {capture.hasScreenshot ? (
@@ -78,6 +145,11 @@ function CaptureTile({
         {capture.findings > 0 ? (
           <span className="absolute top-1 right-1 rounded-full bg-red-600 px-1.5 text-xs font-medium text-white tabular-nums">
             {capture.findings}
+          </span>
+        ) : null}
+        {looksBroken(capture.visual?.review) ? (
+          <span className="absolute right-1 bottom-1 rounded bg-red-600 px-1 text-[10px] font-medium text-white">
+            AI: looks broken
           </span>
         ) : null}
         {capture.visual && capture.visual.changedRatio > 0 ? (
@@ -119,12 +191,32 @@ function CaptureViewer({
   const detail = useUiCapture(testRunId, captureId);
   const accept = useAcceptBaseline(testRunId);
   const [selected, setSelected] = useState<number | null>(null);
+  const [region, setRegion] = useState<number | null>(null);
   const [mode, setMode] = useState<'full' | 'baseline' | 'diff'>('full');
   const findings = detail.data?.findings ?? [];
   const boxes = findings.flatMap((finding, index) =>
     finding.boxes.map((box) => ({ ...box, finding: index })),
   );
   const capture = detail.data?.capture;
+  const review = capture?.visual?.review ?? null;
+  // The baseline keeps its own size; the diff covers what both screenshots share.
+  const baselineSize = capture?.visual?.baselineSize ?? null;
+  const shown =
+    mode === 'full' || !capture?.imageWidth || !capture.imageHeight || !baselineSize
+      ? { width: capture?.imageWidth ?? 0, height: capture?.imageHeight ?? 0 }
+      : mode === 'baseline'
+        ? baselineSize
+        : {
+            width: Math.min(capture.imageWidth, baselineSize.width),
+            height: Math.min(capture.imageHeight, baselineSize.height),
+          };
+  const regionBoxes = (review?.regions ?? []).map((entry, index) => ({
+    x: entry.x,
+    y: entry.y,
+    width: entry.width,
+    height: entry.height,
+    label: `Region ${index + 1}: ${entry.change}`,
+  }));
   return (
     <Sheet open={captureId !== null} onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full overflow-y-auto data-[side=right]:sm:max-w-5xl">
@@ -204,11 +296,15 @@ function CaptureViewer({
                 <AnnotatedScreenshot
                   key={mode}
                   src={captureImageUrl(orgId, testRunId, capture.id, mode)}
-                  width={capture.imageWidth}
-                  height={capture.imageHeight}
-                  boxes={mode === 'full' ? boxes : []}
+                  width={shown.width}
+                  height={shown.height}
+                  boxes={mode === 'full' ? boxes : mode === 'diff' ? regionBoxes : []}
                   highlight={
-                    selected === null ? null : boxes.findIndex((box) => box.finding === selected)
+                    mode === 'diff'
+                      ? region
+                      : selected === null
+                        ? null
+                        : boxes.findIndex((box) => box.finding === selected)
                   }
                   alt={`Screenshot of ${pathOf(capture.pageUrl)} at ${capture.viewport}`}
                   maxHeight={1200}
@@ -221,6 +317,18 @@ function CaptureViewer({
             )}
           </div>
           <div className="space-y-2">
+            {review ? (
+              <VisualReading
+                review={review}
+                selected={region}
+                onSelect={(index) => {
+                  setRegion(index);
+                  if (index !== null && capture?.visual?.hasDiff) {
+                    setMode('diff');
+                  }
+                }}
+              />
+            ) : null}
             <h3 className="text-sm font-medium">
               {findings.length === 0
                 ? 'No UI findings on this page'

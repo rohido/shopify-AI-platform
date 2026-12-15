@@ -1026,6 +1026,10 @@ model UiCapture {
   baselineCaptureId  String?  @map("baseline_capture_id") @db.Uuid
   visualChangedRatio Float?   @map("visual_changed_ratio")
   diffKey            String?  @map("diff_key")
+  /// Where it changed, largest change first (VisualRegion[] in CSS px, @qa/core ai.ts).
+  visualRegions      Json?    @map("visual_regions")
+  /// The AI's reading of the change (VisualReview, P12-03 D-070), when an audit asked for one.
+  visualReview       Json?    @map("visual_review")
   durationMs         Int      @map("duration_ms")
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 

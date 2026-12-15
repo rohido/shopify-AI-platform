@@ -56,3 +56,32 @@ export type AiRunSummary = z.infer<typeof aiRunSummarySchema>;
 /** What the merchant decided about a linking suggestion (P12-03, D-069). */
 export const LINK_SUGGESTION_STATUSES = ['OPEN', 'ACCEPTED', 'DISMISSED'] as const;
 export type LinkSuggestionStatus = (typeof LINK_SUGGESTION_STATUSES)[number];
+
+/** How the AI reads one changed region of a page (P12-03, D-070). */
+export const VISUAL_VERDICTS = ['LIKELY_DEFECT', 'LIKELY_INTENDED', 'UNCLEAR'] as const;
+export type VisualVerdict = (typeof VISUAL_VERDICTS)[number];
+
+const box = { x: z.number(), y: z.number(), width: z.number(), height: z.number() };
+
+/** A changed region of a screenshot compared with its baseline, in CSS px (P12-03). */
+export const visualRegionSchema = z.object({ ...box, changedPixels: z.number() });
+export type VisualRegion = z.infer<typeof visualRegionSchema>;
+
+/**
+ * The AI's reading of a page that looks different from its baseline (P12-03, D-070), stored on
+ * the capture: what changed in each region it saw and whether that looks broken or intended.
+ */
+export const visualReviewSchema = z.object({
+  summary: z.string(),
+  regions: z.array(
+    z.object({
+      ...box,
+      change: z.string(),
+      verdict: z.enum(VISUAL_VERDICTS),
+      reason: z.string(),
+    }),
+  ),
+  model: z.string(),
+  reviewedAt: z.string(),
+});
+export type VisualReview = z.infer<typeof visualReviewSchema>;

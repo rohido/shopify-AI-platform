@@ -1,4 +1,10 @@
-import type { AiRunSummary, AiTask, LinkSuggestionStatus } from './ai.js';
+import type {
+  AiRunSummary,
+  AiTask,
+  LinkSuggestionStatus,
+  VisualRegion,
+  VisualReview,
+} from './ai.js';
 import type {
   AuditModule,
   CollectionType,
@@ -641,6 +647,12 @@ export interface UiCaptureDto {
     baselineTestRunId: string;
     changedRatio: number;
     hasDiff: boolean;
+    /** The baseline screenshot's size (CSS px): the diff covers what both screenshots share. */
+    baselineSize: { width: number; height: number } | null;
+    /** Where it changed, largest change first (CSS px). */
+    regions: VisualRegion[];
+    /** The AI's reading of the change (P12-03), when an audit with AI asked for one. */
+    review: VisualReview | null;
   } | null;
 }
 

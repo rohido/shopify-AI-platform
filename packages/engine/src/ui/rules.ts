@@ -1,4 +1,10 @@
-import { type Box, type EvidenceItem, evidenceList } from '@qa/core';
+import {
+  type Box,
+  type EvidenceItem,
+  evidenceList,
+  type VisualReview,
+  type VisualVerdict,
+} from '@qa/core';
 import { z } from 'zod';
 import { pathOf, plural } from '../rules/helpers.js';
 import type { Finding, Rule, RuleMeta } from '../types.js';
@@ -444,6 +450,30 @@ export const captureFailed = defineRule<UiAuditInput>({
 
 // ---------- visual regression (P5-05) ----------
 
+/** Share of changed pixels (percent) a page may differ from its baseline; projects can tune it. */
+export const visualChangeOptions = z.object({
+  maxChangedPercent: z.number().min(0.01).max(50).default(1),
+});
+
+const VERDICT_WORDS: Record<VisualVerdict, string> = {
+  LIKELY_DEFECT: 'looks broken',
+  LIKELY_INTENDED: 'looks intended',
+  UNCLEAR: 'unclear',
+};
+
+/** The AI's reading of the change (P12-03, D-070): advisory, next to what the pixels say. */
+const readingEvidence = (review: VisualReview): EvidenceItem => ({
+  kind: 'list',
+  label: `AI reading (advisory · ${review.model})`,
+  items: [
+    review.summary,
+    ...review.regions.map(
+      (region, index) =>
+        `Region ${index + 1} — ${VERDICT_WORDS[region.verdict]}: ${region.change} ${region.reason}`,
+    ),
+  ],
+});
+
 export const visualChange = defineRule<UiAuditInput, { maxChangedPercent: number }>({
   ...ui,
   id: 'ui.visual.changed',
@@ -453,7 +483,7 @@ export const visualChange = defineRule<UiAuditInput, { maxChangedPercent: number
   description:
     'The screenshot differs from the accepted baseline beyond the tolerance. Carousels, timers and embeds are masked; anti-aliasing is tolerated. Intended redesigns are accepted as the new baseline.',
   recommendation: 'Review the diff: fix the regression, or accept the new look as the baseline.',
-  options: z.object({ maxChangedPercent: z.number().min(0.01).max(50).default(1) }),
+  options: visualChangeOptions,
   evaluate(input, { maxChangedPercent }) {
     const compared = input.captures.filter(
       (capture) => capture.visual !== null && capture.layout !== null,
@@ -480,6 +510,7 @@ export const visualChange = defineRule<UiAuditInput, { maxChangedPercent: number
             baselineCaptureId: visual.baselineCaptureId,
             changedRatio: visual.changedRatio,
           },
+          ...(visual.review ? [readingEvidence(visual.review)] : []),
         ],
       });
     }

@@ -1,6 +1,23 @@
 import { createHash } from 'node:crypto';
 import type { RuleExecutionStatus, RuleOverrides, Severity, SeverityCounts } from '@qa/core';
+import type { z } from 'zod';
 import type { Finding, Rule, RuleMeta } from './types.js';
+
+/** Whether a rule runs under the project's overrides (opt-in rules start disabled). */
+export const ruleEnabled = (
+  rule: Pick<RuleMeta, 'id' | 'defaultEnabled'>,
+  overrides: RuleOverrides = {},
+): boolean => overrides[rule.id]?.enabled ?? rule.defaultEnabled ?? true;
+
+/** A rule's options under the project's overrides; tuned values the rule refuses fall back to its defaults, as when it runs. */
+export function ruleOptions<T>(
+  rule: Pick<RuleMeta, 'id'>,
+  schema: z.ZodType<T>,
+  overrides: RuleOverrides = {},
+): T {
+  const tuned = schema.safeParse(overrides[rule.id]?.options ?? {});
+  return tuned.success ? tuned.data : schema.parse({});
+}
 
 export interface RuleExecution {
   /** Effective metadata (project overrides applied). */
@@ -48,7 +65,7 @@ export function runRules<Input>(
   const findings: RuleFinding[] = [];
   for (const definition of rules) {
     const override = overrides[definition.id];
-    if (!(override?.enabled ?? definition.defaultEnabled ?? true)) {
+    if (!ruleEnabled(definition, overrides)) {
       continue;
     }
     const rule = effectiveMeta(definition, override?.severity, override?.weight);

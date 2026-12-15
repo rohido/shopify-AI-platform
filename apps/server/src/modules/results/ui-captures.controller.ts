@@ -15,6 +15,10 @@ import {
   idParamSchema,
   type UiCaptureDetailDto,
   type UiCaptureDto,
+  type VisualRegion,
+  type VisualReview,
+  visualRegionSchema,
+  visualReviewSchema,
 } from '@qa/core';
 import { z } from 'zod';
 import { AppError } from '../../common/errors/app-error.js';
@@ -34,6 +38,15 @@ import { OrgGuard } from '../organizations/org.guard.js';
 
 const variantSchema = z.enum(['full', 'thumb', 'diff', 'baseline']);
 type ImageVariant = z.infer<typeof variantSchema>;
+/** Stored JSON read back through its schema; rows written before a field existed read as empty. */
+const regionsOf = (value: unknown): VisualRegion[] => {
+  const parsed = z.array(visualRegionSchema).safeParse(value ?? []);
+  return parsed.success ? parsed.data : [];
+};
+const reviewOf = (value: unknown): VisualReview | null => {
+  const parsed = visualReviewSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+};
 const countOf = (value: unknown, key: string): number => {
   const list = (value as Record<string, unknown> | null)?.[key];
   return Array.isArray(list) ? list.length : 0;
@@ -74,10 +87,16 @@ export class UiCapturesService {
       (
         await this.prisma.uiCapture.findMany({
           where: { id: { in: referenceIds }, projectId: run.projectId },
-          select: { id: true, testRunId: true },
+          select: { id: true, testRunId: true, imageWidth: true, imageHeight: true },
         })
-      ).map((row) => [row.id, row.testRunId]),
+      ).map((row) => [row.id, row]),
     );
+    const sizeOf = (id: string) => {
+      const reference = references.get(id);
+      return reference?.imageWidth && reference.imageHeight
+        ? { width: reference.imageWidth, height: reference.imageHeight }
+        : null;
+    };
     return captures.map((capture) => ({
       id: capture.id,
       pageUrl: capture.pageUrl,
@@ -100,9 +119,12 @@ export class UiCapturesService {
         capture.baselineCaptureId && capture.visualChangedRatio !== null
           ? {
               baselineCaptureId: capture.baselineCaptureId,
-              baselineTestRunId: references.get(capture.baselineCaptureId) ?? testRunId,
+              baselineTestRunId: references.get(capture.baselineCaptureId)?.testRunId ?? testRunId,
               changedRatio: capture.visualChangedRatio,
               hasDiff: capture.diffKey !== null,
+              baselineSize: sizeOf(capture.baselineCaptureId),
+              regions: regionsOf(capture.visualRegions),
+              review: reviewOf(capture.visualReview),
             }
           : null,
     }));

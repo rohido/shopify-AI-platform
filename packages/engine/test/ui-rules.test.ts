@@ -374,4 +374,45 @@ describe('visual regression', () => {
     });
     expect(run(U.visualChange, input(changed), { maxChangedPercent: 5 }).findings).toEqual([]);
   });
+
+  it('carries the AI reading of the change as advisory evidence, leaving the finding as is', () => {
+    const visual = { baselineCaptureId: 'base-1', baselineTestRunId: 'run-0', changedRatio: 0.2 };
+    const review = {
+      summary: 'A sale banner was added above the header.',
+      regions: [
+        {
+          ...box(0, 0, 1440, 120),
+          change: 'A red banner now sits above the header.',
+          verdict: 'LIKELY_INTENDED' as const,
+          reason: 'It renders cleanly and pushes the page down evenly.',
+        },
+        {
+          ...box(900, 640, 300, 80),
+          change: 'The price overlaps the title.',
+          verdict: 'LIKELY_DEFECT' as const,
+          reason: 'Two lines of text are drawn over each other.',
+        },
+      ],
+      model: 'qwen3.7-flash',
+      reviewedAt: '2026-12-14T10:00:00Z',
+    };
+    const plain = run(U.visualChange, input({ ...capture(layout()), visual }));
+    const read = run(
+      U.visualChange,
+      input({ ...capture(layout()), visual: { ...visual, review } }),
+    );
+    expect(read.findings[0]).toMatchObject({
+      severity: plain.findings[0]?.severity,
+      detail: plain.findings[0]?.detail,
+    });
+    expect(read.findings[0]?.evidence[1]).toEqual({
+      kind: 'list',
+      label: 'AI reading (advisory · qwen3.7-flash)',
+      items: [
+        'A sale banner was added above the header.',
+        'Region 1 — looks intended: A red banner now sits above the header. It renders cleanly and pushes the page down evenly.',
+        'Region 2 — looks broken: The price overlaps the title. Two lines of text are drawn over each other.',
+      ],
+    });
+  });
 });

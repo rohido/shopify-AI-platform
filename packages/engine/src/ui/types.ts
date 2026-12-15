@@ -1,4 +1,4 @@
-import type { LayoutFacts, PageType } from '@qa/core';
+import type { LayoutFacts, PageType, VisualReview } from '@qa/core';
 
 /** One sampled page rendered at one viewport (P5-02/P5-03). */
 export interface UiCapture {
@@ -13,7 +13,13 @@ export interface UiCapture {
   /** Stored screenshot size in CSS px, when one was taken. */
   screenshot: { width: number; height: number } | null;
   /** Comparison with the accepted baseline; null when this capture is (or set) the baseline. */
-  visual: { baselineCaptureId: string; baselineTestRunId: string; changedRatio: number } | null;
+  visual: {
+    baselineCaptureId: string;
+    baselineTestRunId: string;
+    changedRatio: number;
+    /** The AI's reading of the change (P12-03), when the audit asked for one. */
+    review?: VisualReview | null;
+  } | null;
 }
 
 /** Input of the UI Basic rules: every capture of one audit. */

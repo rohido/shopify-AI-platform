@@ -46,6 +46,101 @@ export interface VisualDiff {
   changedRatio: number;
   /** Highlighted differences over a faded current image (WebP). */
   diff: Buffer;
+  /** Where pixels changed inside the compared area, largest change first (image px). */
+  regions: DiffRegion[];
+  /** How much taller (positive) or shorter the current image is than the baseline (image px). */
+  heightChange: number;
+}
+
+/** A box of a screenshot where pixels changed. */
+export interface DiffRegion {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  changedPixels: number;
+}
+
+/** Colour the comparison paints changed pixels with (anti-aliasing gets yellow). */
+const DIFF_COLOR: [number, number, number] = [255, 0, 0];
+/** Grid the changed pixels are grouped on (image px). */
+const REGION_CELL = 32;
+/** A cell with fewer changed pixels holds a stray dot, not a change. */
+const REGION_MIN_CELL_PIXELS = 4;
+/** Changed cells up to this many cells apart belong to one region (the lines of a paragraph). */
+const REGION_BRIDGE = 2;
+const MAX_REGIONS = 20;
+
+/**
+ * Groups the changed pixels of a comparison's output into boxes, largest change first: cells of a
+ * coarse grid with enough changed pixels, joined with the changed cells near them.
+ */
+export function changedRegions(output: Buffer, width: number, height: number): DiffRegion[] {
+  const cols = Math.ceil(width / REGION_CELL);
+  const rows = Math.ceil(height / REGION_CELL);
+  const counts = new Uint32Array(cols * rows);
+  for (let y = 0; y < height; y += 1) {
+    const row = Math.floor(y / REGION_CELL) * cols;
+    for (let x = 0; x < width; x += 1) {
+      const at = (y * width + x) * 4;
+      if (
+        output[at] === DIFF_COLOR[0] &&
+        output[at + 1] === DIFF_COLOR[1] &&
+        output[at + 2] === DIFF_COLOR[2]
+      ) {
+        const cell = row + Math.floor(x / REGION_CELL);
+        counts[cell] = (counts[cell] ?? 0) + 1;
+      }
+    }
+  }
+  const changed = (cell: number) => (counts[cell] ?? 0) >= REGION_MIN_CELL_PIXELS;
+  const seen = new Uint8Array(cols * rows);
+  const regions: DiffRegion[] = [];
+  for (let start = 0; start < counts.length; start += 1) {
+    if (seen[start] || !changed(start)) {
+      continue;
+    }
+    seen[start] = 1;
+    const queue = [start];
+    let [left, top, right, bottom, pixels] = [cols, rows, 0, 0, 0];
+    for (let index = 0; index < queue.length; index += 1) {
+      const cell = queue[index] as number;
+      const cx = cell % cols;
+      const cy = Math.floor(cell / cols);
+      left = Math.min(left, cx);
+      top = Math.min(top, cy);
+      right = Math.max(right, cx);
+      bottom = Math.max(bottom, cy);
+      pixels += counts[cell] ?? 0;
+      for (
+        let ny = Math.max(0, cy - REGION_BRIDGE);
+        ny <= Math.min(rows - 1, cy + REGION_BRIDGE);
+        ny += 1
+      ) {
+        for (
+          let nx = Math.max(0, cx - REGION_BRIDGE);
+          nx <= Math.min(cols - 1, cx + REGION_BRIDGE);
+          nx += 1
+        ) {
+          const near = ny * cols + nx;
+          if (!seen[near] && changed(near)) {
+            seen[near] = 1;
+            queue.push(near);
+          }
+        }
+      }
+    }
+    const x = left * REGION_CELL;
+    const y = top * REGION_CELL;
+    regions.push({
+      x,
+      y,
+      width: Math.min(width, (right + 1) * REGION_CELL) - x,
+      height: Math.min(height, (bottom + 1) * REGION_CELL) - y,
+      changedPixels: pixels,
+    });
+  }
+  return regions.sort((a, b) => b.changedPixels - a.changedPixels).slice(0, MAX_REGIONS);
 }
 
 /**
@@ -79,6 +174,7 @@ export async function compareScreenshots(
     threshold,
     includeAA: false,
     alpha: 0.2,
+    diffColor: DIFF_COLOR,
   });
   const tallest =
     Math.max(base.info.height, next.info.height) * Math.max(base.info.width, next.info.width);
@@ -92,7 +188,42 @@ export async function compareScreenshots(
     changedPixels: changedPixels + extra,
     changedRatio: tallest === 0 ? 0 : (changedPixels + extra) / tallest,
     diff,
+    regions: changedPixels === 0 ? [] : changedRegions(output, width, height),
+    heightChange: next.info.height - base.info.height,
   };
+}
+
+/**
+ * A part of a screenshot for a vision model (P12-03): the box (in the units of `cssWidth`, the
+ * image's width in CSS px, so boxes measured in the page fit any device resolution), cut to the
+ * image, scaled down to fit `maxSide`, as JPEG, a format every provider reads.
+ */
+export async function cropImage(
+  image: Buffer,
+  box: { x: number; y: number; width: number; height: number },
+  options: { maxSide: number; cssWidth?: number },
+): Promise<{ data: Buffer; width: number; height: number }> {
+  const { width = 0, height = 0 } = await sharp(image).metadata();
+  const scale = options.cssWidth ? width / options.cssWidth : 1;
+  const left = Math.min(Math.max(0, Math.round(box.x * scale)), Math.max(0, width - 1));
+  const top = Math.min(Math.max(0, Math.round(box.y * scale)), Math.max(0, height - 1));
+  const { data, info } = await sharp(image)
+    .extract({
+      left,
+      top,
+      width: Math.max(1, Math.min(Math.round(box.width * scale), width - left)),
+      height: Math.max(1, Math.min(Math.round(box.height * scale), height - top)),
+    })
+    .resize({
+      width: options.maxSide,
+      height: options.maxSide,
+      fit: 'inside',
+      withoutEnlargement: true,
+    })
+    .flatten({ background: '#ffffff' })
+    .jpeg({ quality: 80 })
+    .toBuffer({ resolveWithObject: true });
+  return { data, width: info.width, height: info.height };
 }
 
 /** Width the sharpness of an image is measured at, so scores of different images compare. */

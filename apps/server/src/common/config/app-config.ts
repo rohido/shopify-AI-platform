@@ -132,6 +132,11 @@ const envSchema = z.object({
    * cache and don't count. The rest waits for the next audit.
    */
   AI_CONTENT_MAX_REQUESTS: z.coerce.number().int().min(0).max(100_000).default(500),
+  /**
+   * Screenshots that changed against their baseline an audit asks the AI to read (P12-03), most
+   * changed first; the others keep the plain pixel comparison.
+   */
+  AI_VISUAL_MAX_CAPTURES: z.coerce.number().int().min(0).max(1_000).default(12),
 });
 
 export interface AppConfig {
@@ -184,6 +189,7 @@ export interface AppConfig {
     privateDataAllowed: boolean;
     concurrency: number;
     contentMaxRequests: number;
+    visualMaxCaptures: number;
   };
 }
 
@@ -313,6 +319,7 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       privateDataAllowed: env.AI_PRIVATE_DATA_ALLOWED,
       concurrency: env.AI_CONCURRENCY,
       contentMaxRequests: env.AI_CONTENT_MAX_REQUESTS,
+      visualMaxCaptures: env.AI_VISUAL_MAX_CAPTURES,
     },
   };
 }
