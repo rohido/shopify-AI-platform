@@ -13,6 +13,7 @@ export * from './job-results.js';
 export * from './operations.js';
 export * from './performance.js';
 export * from './plans.js';
+export * from './privacy.js';
 export * from './queues.js';
 export * from './schemas.js';
 export * from './security-scan.js';

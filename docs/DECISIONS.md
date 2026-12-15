@@ -1815,3 +1815,17 @@ policy can only promise what the app can do.
   has to delete it or name another owner first.
 - **Changing the email address** is left out: it needs a confirmation from both addresses. Until
   someone asks for it, an admin invites the new address.
+
+### D-082 · A privacy policy that reads the settings (Phase 13) · 2026-12-15
+
+- **`/privacy` is a page of the app** and appears, with links from the sign-in pages and “Your account”, once
+  `COMPANY_NAME`, `COMPANY_ADDRESS`, `HOSTING_PROVIDER`, `HOSTING_LOCATION` and `SUPPORT_EMAIL` are set. An
+  internal installation has no need for it.
+- **The companies that handle data are worked out from what is switched on** (`subProcessorsOf`): Alibaba
+  Cloud with an AI key, Stripe with its keys, SES, Google, Sentry or whatever host takes the error
+  reports. None can be forgotten, and none is named that isn't used. The times come from the same settings
+  the nightly clean-up follows (D-076).
+- **Its sentences were checked against the code,** which brought up three gaps: no way to leave or to get back
+  in (D-081), tokens of invitations and share links in request logs (now masked), and that only the texts sent
+  to the AI are freed of personal data, not the pictures.
+- It is a draft for a lawyer to read, not legal advice; the runbook says so.

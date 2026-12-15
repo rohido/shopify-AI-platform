@@ -179,6 +179,27 @@ describe('loadAppConfig', () => {
     expect(plans('{}', 'GOLD')).toThrow(/DEFAULT_PLAN "GOLD" isn't one of INTERNAL, FREE/);
   });
 
+  it('publishes a privacy policy only when it knows everything the policy says', () => {
+    expect(loadAppConfig(base).company).toBeNull();
+    const company = {
+      COMPANY_NAME: 'Example Ltd',
+      COMPANY_ADDRESS: '1 Example Road, Pune, India',
+      HOSTING_PROVIDER: 'Example Hosting',
+      HOSTING_LOCATION: 'India',
+      SUPPORT_EMAIL: 'help@example.com',
+    };
+    expect(loadAppConfig({ ...base, ...company, BACKUP_RETENTION_DAYS: '7' }).company).toEqual({
+      name: 'Example Ltd',
+      address: '1 Example Road, Pune, India',
+      hosting: { name: 'Example Hosting', location: 'India' },
+      backupDays: 7,
+    });
+    for (const name of Object.keys(company).slice(1)) {
+      const { [name as keyof typeof company]: _, ...rest } = company;
+      expect(() => loadAppConfig({ ...base, ...rest }), name).toThrow(/also needs/);
+    }
+  });
+
   it('sells plans when it has Stripe’s keys, the first price of each being the one on offer', () => {
     expect(loadAppConfig(base).billing).toBeNull();
     const keys = { STRIPE_SECRET_KEY: 'sk_test_key', STRIPE_WEBHOOK_SECRET: 'whsec_test' };

@@ -273,6 +273,7 @@ export const SECTIONS: readonly Section[] = [
         discard: 'Remove a failed job',
       },
       ClientErrors: { report: 'Errors of the web app, sent by itself' },
+      Privacy: { get: 'What the privacy policy says about this deployment; 404 without one' },
       ShopifyPublic: {
         callback: 'Where Shopify sends the browser after an app was approved',
         webhook: 'Messages from Shopify, signed by it',

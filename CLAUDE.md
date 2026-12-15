@@ -178,6 +178,9 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   (`withinPlan`), and jobs never look at plans. A new limit goes into `planSchema` and every built-in
   plan. Whatever ends an audit does it in one transaction with `UsageService.recordAudit`, behind a
   status guard, or the audit is metered twice or not at all.
+- A new service that gets to see data goes into `subProcessorsOf` (`modules/privacy`), and a change of
+  what is kept, or for how long, into the text of `apps/web/src/app/privacy/page.tsx` with its date
+  (D-082): the published privacy policy promises both.
 - The payment provider's subscription is the truth (D-079): a webhook message or the return from a
   payment page only names it; `BillingService.refresh` reads it and lays it over the workspace. Never
   act on a message's payload, and keep everything that is Stripe's in `stripe-billing.ts`. Tests and UI

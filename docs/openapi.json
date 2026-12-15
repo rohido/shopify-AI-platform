@@ -6711,6 +6711,29 @@
         }
       }
     },
+    "/privacy": {
+      "get": {
+        "operationId": "Privacy.get",
+        "tags": [
+          "Platform"
+        ],
+        "summary": "What the privacy policy says about this deployment; 404 without one",
+        "description": "Who: Anyone.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PrivacyDto"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/integrations/shopify/callback": {
       "get": {
         "operationId": "ShopifyPublic.callback",
@@ -12704,6 +12727,80 @@
           "currency"
         ]
       },
+      "PrivacyDto": {
+        "type": "object",
+        "properties": {
+          "company": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "address": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "address",
+              "email"
+            ],
+            "description": "Who runs it and answers for the data."
+          },
+          "subProcessors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubProcessorDto"
+            }
+          },
+          "retention": {
+            "type": "object",
+            "properties": {
+              "graceDays": {
+                "type": "number",
+                "description": "Days a deleted project or workspace can come back, and a disconnected store's findings stay."
+              },
+              "evidenceDays": {
+                "type": "number",
+                "description": "Days an audit keeps its screenshots, recordings, reports and page details."
+              },
+              "pageCopyDays": {
+                "type": "number",
+                "description": "Days copies of crawled pages are kept."
+              },
+              "sessionDays": {
+                "type": "number",
+                "description": "Days after the last visit that a sign-in ends by itself."
+              },
+              "backupDays": {
+                "type": "number",
+                "description": "Days until what was erased is gone from backups, too."
+              }
+            },
+            "required": [
+              "graceDays",
+              "evidenceDays",
+              "pageCopyDays",
+              "sessionDays",
+              "backupDays"
+            ]
+          },
+          "sellsPlans": {
+            "type": "boolean",
+            "description": "Plans are sold here, so payments are part of the policy."
+          }
+        },
+        "required": [
+          "company",
+          "subProcessors",
+          "retention",
+          "sellsPlans"
+        ],
+        "description": "What the privacy policy says about this deployment: read from its settings."
+      },
       "ProductStatus": {
         "type": "string",
         "enum": [
@@ -15145,6 +15242,35 @@
           "MICRODATA"
         ],
         "description": "schema.org data found on a page (JSON-LD and microdata), normalized for the SEO checks. Values are kept as written in the markup (strings), so the checks can judge their format."
+      },
+      "SubProcessorDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "data": {
+            "type": "string",
+            "description": "What it gets to see."
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Country or region; null when it isn't known."
+          }
+        },
+        "required": [
+          "name",
+          "purpose",
+          "data",
+          "location"
+        ],
+        "description": "A company that handles data for whoever runs the platform."
       },
       "SubscriptionDto": {
         "type": "object",

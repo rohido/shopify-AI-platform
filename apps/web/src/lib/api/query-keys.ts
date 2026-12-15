@@ -1,6 +1,7 @@
 /** Every org-scoped key starts with ['org', orgId] so switching organizations never mixes data. */
 export const queryKeys = {
   me: ['me'] as const,
+  privacy: ['privacy'] as const,
   /** The platform's own, for operators: no organization's. */
   queues: ['operations', 'queues'] as const,
   failedJobs: (queue: string, page: number) =>

@@ -1,4 +1,5 @@
 import { ShieldCheckIcon } from 'lucide-react';
+import { PrivacyLink } from '@/components/common/privacy-link';
 import { APP_NAME, APP_TAGLINE } from '@/lib/brand';
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
@@ -12,6 +13,7 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
       </div>
       <div className="w-full max-w-sm">{children}</div>
       <p className="text-center text-xs text-muted-foreground">{APP_TAGLINE}</p>
+      <PrivacyLink />
     </div>
   );
 }

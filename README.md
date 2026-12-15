@@ -8,7 +8,8 @@ added through adapters later.
 - **Progress & next steps:** [`docs/PLAN.md`](docs/PLAN.md) (single source of truth)
 - **Why things are the way they are:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
 - **Engineering rules:** [`CLAUDE.md`](CLAUDE.md)
-- **API reference:** [`docs/API.md`](docs/API.md)
+- **Guides:** [using it](docs/USER-GUIDE.md) · [administering it](docs/ADMIN-GUIDE.md) ·
+  [installing and updating it](docs/DEPLOYMENT.md) · [API reference](docs/API.md)
 - **Client spec (PRD):** [`../requirements.md`](../requirements.md)
 
 ## Stack

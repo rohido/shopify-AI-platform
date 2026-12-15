@@ -241,6 +241,7 @@ For whoever runs the platform, and for services that call it.
 | `POST /operations/queues/{queue}/failed/{jobId}/retry` | Give a failed job another try | Operator |
 | `DELETE /operations/queues/{queue}/failed/{jobId}` | Remove a failed job | Operator |
 | `POST /client-errors` | Errors of the web app, sent by itself | Signed in |
+| `GET /privacy` | What the privacy policy says about this deployment; 404 without one | Anyone |
 | `GET /integrations/shopify/callback` | Where Shopify sends the browser after an app was approved | Anyone |
 | `POST /webhooks/shopify` | Messages from Shopify, signed by it | Anyone |
 | `POST /webhooks/stripe` | Messages from Stripe, signed by it | Anyone |

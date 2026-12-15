@@ -231,6 +231,17 @@ const envSchema = z.object({
   ALERT_INTERVAL_MINUTES: z.coerce.number().int().min(1).max(1_440).default(15),
   /** Where people reach whoever runs this deployment; shown in emails and legal texts. */
   SUPPORT_EMAIL: z.email().optional(),
+  /**
+   * Whoever runs this deployment and answers for its data. With a name the app publishes its privacy
+   * policy at /privacy (D-082), which then needs the rest of these, too.
+   */
+  COMPANY_NAME: z.string().min(1).max(200).optional(),
+  COMPANY_ADDRESS: z.string().min(1).max(500).optional(),
+  /** Who hosts servers, database and files, and in which country. */
+  HOSTING_PROVIDER: z.string().min(1).max(200).optional(),
+  HOSTING_LOCATION: z.string().min(1).max(200).optional(),
+  /** How long backups are kept, for the policy: set what the backups really do. */
+  BACKUP_RETENTION_DAYS: z.coerce.number().int().min(1).max(365).default(14),
 });
 
 export interface AppConfig {
@@ -308,6 +319,13 @@ export interface AppConfig {
   } | null;
   retention: { graceMs: number; evidenceMs: number; pageCopiesMs: number; cron: string };
   supportEmail: string | null;
+  /** Null: no privacy policy is published. */
+  company: {
+    name: string;
+    address: string;
+    hosting: { name: string; location: string };
+    backupDays: number;
+  } | null;
   deployment: { name: string; release: string | null };
   sentry: { endpoint: string; publicKey: string } | null;
   alertIntervalMs: number;
@@ -456,6 +474,7 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       cron: env.MAINTENANCE_CRON,
     },
     supportEmail: env.SUPPORT_EMAIL ?? null,
+    company: parseCompany(env),
     deployment: { name: env.DEPLOYMENT_NAME ?? env.NODE_ENV, release: env.RELEASE ?? null },
     sentry: env.SENTRY_DSN ? parseSentryDsn(env.SENTRY_DSN) : null,
     alertIntervalMs: env.ALERT_INTERVAL_MINUTES * 60_000,
@@ -474,6 +493,24 @@ function parseSentryDsn(raw: string): AppConfig['sentry'] {
   return {
     endpoint: `${protocol}//${host}${path}/api/${project}/envelope/`,
     publicKey: username,
+  };
+}
+
+function parseCompany(env: z.infer<typeof envSchema>): AppConfig['company'] {
+  const { COMPANY_NAME, COMPANY_ADDRESS, HOSTING_PROVIDER, HOSTING_LOCATION, SUPPORT_EMAIL } = env;
+  if (!COMPANY_NAME) {
+    return null;
+  }
+  if (!COMPANY_ADDRESS || !HOSTING_PROVIDER || !HOSTING_LOCATION || !SUPPORT_EMAIL) {
+    throw new Error(
+      'COMPANY_NAME publishes the privacy policy, which also needs COMPANY_ADDRESS, HOSTING_PROVIDER, HOSTING_LOCATION and SUPPORT_EMAIL',
+    );
+  }
+  return {
+    name: COMPANY_NAME,
+    address: COMPANY_ADDRESS,
+    hosting: { name: HOSTING_PROVIDER, location: HOSTING_LOCATION },
+    backupDays: env.BACKUP_RETENTION_DAYS,
   };
 }
 

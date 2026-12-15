@@ -28,6 +28,7 @@ import { OperationsModule } from './modules/operations/operations.module.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
 import { PagesModule } from './modules/pages/pages.controller.js';
 import { PlansApiModule } from './modules/plans/plans-api.module.js';
+import { PrivacyModule } from './modules/privacy/privacy.module.js';
 import { ProjectsModule } from './modules/projects/projects.module.js';
 import { ReportsModule } from './modules/reports/reports.module.js';
 import { ResultsModule } from './modules/results/results.module.js';
@@ -54,6 +55,7 @@ export class AppModule {
         MailModule,
         AuditLogsModule,
         HealthModule,
+        PrivacyModule,
         AuthModule,
         OrganizationsModule,
         PlansApiModule,
