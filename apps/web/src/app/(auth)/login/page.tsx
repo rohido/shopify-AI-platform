@@ -2,26 +2,14 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { type LoginInput, loginSchema } from '@qa/core';
-import { AlertTriangleIcon } from 'lucide-react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import type { z } from 'zod';
+import { AuthFormCard } from '@/components/auth/auth-form-card';
+import { AuthLink } from '@/components/auth/auth-link';
 import { useNextPath, useRedirectIfSignedIn } from '@/components/auth/use-redirect-if-signed-in';
 import { TextField } from '@/components/common/text-field';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import { FieldGroup } from '@/components/ui/field';
-import { Spinner } from '@/components/ui/spinner';
 import { useLogin } from '@/lib/api/auth';
 import { applyServerErrors } from '@/lib/forms';
 
@@ -48,52 +36,43 @@ function LoginForm() {
   });
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-xl">Welcome back</CardTitle>
-        <CardDescription>Sign in to continue auditing your stores.</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={(event) => void onSubmit(event)} noValidate>
-          <FieldGroup>
-            {formError ? (
-              <Alert variant="destructive">
-                <AlertTriangleIcon />
-                <AlertDescription>{formError}</AlertDescription>
-              </Alert>
-            ) : null}
-            <TextField
-              label="Email"
-              type="email"
-              autoComplete="email"
-              autoFocus
-              error={errors.email?.message}
-              {...form.register('email')}
-            />
-            <TextField
-              label="Password"
-              type="password"
-              autoComplete="current-password"
-              error={errors.password?.message}
-              {...form.register('password')}
-            />
-            <Button type="submit" disabled={isSubmitting} className="w-full">
-              {isSubmitting ? <Spinner data-icon="inline-start" /> : null}
-              Sign in
-            </Button>
-          </FieldGroup>
-        </form>
-      </CardContent>
-      <CardFooter className="justify-center text-sm text-muted-foreground">
-        New here?&nbsp;
-        <Link
-          href={next === '/dashboard' ? '/register' : `/register?next=${encodeURIComponent(next)}`}
-          className="font-medium text-foreground underline-offset-4 hover:underline"
-        >
-          Create an account
-        </Link>
-      </CardFooter>
-    </Card>
+    <AuthFormCard
+      title="Welcome back"
+      description="Sign in to continue auditing your stores."
+      error={formError}
+      submitLabel="Sign in"
+      isSubmitting={isSubmitting}
+      onSubmit={onSubmit}
+      footer={
+        <>
+          New here?&nbsp;
+          <AuthLink
+            href={
+              next === '/dashboard' ? '/register' : `/register?next=${encodeURIComponent(next)}`
+            }
+          >
+            Create an account
+          </AuthLink>
+        </>
+      }
+    >
+      <TextField
+        label="Email"
+        type="email"
+        autoComplete="email"
+        autoFocus
+        error={errors.email?.message}
+        {...form.register('email')}
+      />
+      <TextField
+        label="Password"
+        type="password"
+        autoComplete="current-password"
+        description={<AuthLink href="/forgot-password">Forgot your password?</AuthLink>}
+        error={errors.password?.message}
+        {...form.register('password')}
+      />
+    </AuthFormCard>
   );
 }
 

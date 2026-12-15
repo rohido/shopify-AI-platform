@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import {
   type LoginInput,
   loginSchema,
@@ -6,8 +6,7 @@ import {
   type RegisterInput,
   registerSchema,
 } from '@qa/core';
-import type { CookieOptions, Response } from 'express';
-import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
+import type { Response } from 'express';
 import { readCookie } from '../../common/http/cookies.js';
 import {
   type AppRequest,
@@ -25,7 +24,6 @@ export class AuthController {
   constructor(
     private readonly auth: AuthService,
     private readonly sessions: SessionService,
-    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   @Public()
@@ -63,7 +61,7 @@ export class AuthController {
     if (auth) {
       await this.auth.logout(auth.sessionId, auth.userId);
     }
-    res.clearCookie(this.sessions.cookieName, this.cookieOptions());
+    res.clearCookie(this.sessions.cookieName, this.sessions.cookieOptions);
   }
 
   @Get('me')
@@ -81,13 +79,9 @@ export class AuthController {
     return this.auth.me(auth.userId);
   }
 
-  private cookieOptions(): CookieOptions {
-    return { httpOnly: true, secure: this.config.isProduction, sameSite: 'lax', path: '/' };
-  }
-
   private setSessionCookie(res: Response, session: IssuedSession): void {
     res.cookie(this.sessions.cookieName, session.token, {
-      ...this.cookieOptions(),
+      ...this.sessions.cookieOptions,
       expires: session.expiresAt,
     });
   }

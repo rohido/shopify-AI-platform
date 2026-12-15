@@ -27,6 +27,13 @@ export const SECTIONS: readonly Section[] = [
         refresh: 'Replace the session’s token by a new one',
         logout: 'Sign out; also clears the cookie of a session that has ended',
       },
+      Account: {
+        update: 'Change your name',
+        changePassword: 'Change your password; other devices are signed out',
+        forgotPassword: 'Send a link to choose a new password, if the address has an account',
+        resetPassword: 'Choose a new password with the token of that link',
+        delete: 'Delete your account at once',
+      },
     },
   },
   {

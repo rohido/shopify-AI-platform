@@ -37,6 +37,11 @@ Accounts and sessions.
 | `GET /auth/me` | The person signed in, their workspaces, and how long things are kept | Signed in |
 | `POST /auth/refresh` | Replace the session’s token by a new one | Signed in |
 | `POST /auth/logout` | Sign out; also clears the cookie of a session that has ended | Anyone |
+| `PATCH /auth/me` | Change your name | Signed in |
+| `POST /auth/password` | Change your password; other devices are signed out | Signed in |
+| `POST /auth/password/forgot` | Send a link to choose a new password, if the address has an account | Anyone |
+| `POST /auth/password/reset` | Choose a new password with the token of that link | Anyone |
+| `DELETE /auth/me` | Delete your account at once | Signed in |
 
 ## Workspaces
 

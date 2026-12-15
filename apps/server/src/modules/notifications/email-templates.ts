@@ -112,6 +112,44 @@ ${button(input.url, 'Accept the invitation')}
   return { subject, html, text };
 }
 
+export function passwordResetEmail(input: {
+  url: string;
+  minutes: number;
+}): Omit<OutgoingMail, 'to'> {
+  const why = 'Someone, hopefully you, asked for a new password for this address.';
+  const note = `The link works once, for ${input.minutes} minutes. If it wasn’t you, ignore this email: your password stays as it is.`;
+  const html = shell(
+    'Choose a new password',
+    `<p style="font-size:14px">${why}</p>${button(input.url, 'Choose a new password')}
+<p style="font-size:12px;color:#71717a">${note}</p>`,
+    'Sent because a new password was asked for on the sign-in page.',
+  );
+  return {
+    subject: 'Choose a new password for QA Intelligence',
+    html,
+    text: [why, input.url, note].join('\n'),
+  };
+}
+
+export function passwordChangedEmail(input: {
+  resetUrl: string;
+  supportEmail: string | null;
+}): Omit<OutgoingMail, 'to'> {
+  const what = 'The password of your account was changed, and other devices were signed out.';
+  const otherwise = `If it wasn’t you, choose a new one at once${input.supportEmail ? ` and tell ${input.supportEmail}` : ''}.`;
+  const html = shell(
+    'Your password was changed',
+    `<p style="font-size:14px">${what}</p>
+<p style="font-size:14px">${esc(otherwise)}</p>${button(input.resetUrl, 'Choose a new password')}`,
+    'Sent to the address of the account, whenever its password changes.',
+  );
+  return {
+    subject: 'Your QA Intelligence password was changed',
+    html,
+    text: [what, otherwise, input.resetUrl].join('\n'),
+  };
+}
+
 export function workspaceDeletedEmail(input: {
   organizationName: string;
   deletedBy: string;

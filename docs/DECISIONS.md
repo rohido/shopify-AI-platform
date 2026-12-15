@@ -1797,3 +1797,21 @@ The Dockerfile from Phase 0 no longer built (it copied one package of seven) and
   and zod schemas, so everything would have been declared a second time.
 - The reference isn't served by the app: the API is the web app's, without keys for others. Should it
   ever be opened, the file is ready to publish.
+
+### D-081 · One's own account: password, name, leaving (Phase 13) · 2026-12-15
+
+The PRD lists signing up, in and out. Real customers also forget passwords and leave, and a privacy
+policy can only promise what the app can do.
+
+- **Forgotten password:** a link by email, valid once and for an hour, one per account. Its token is
+  kept as a hash in Valkey and stands after the `#` of the address, so no server logs it. The answer is
+  the same, and as fast, whether or not the address has an account. A new password signs out
+  everywhere, and the address is told by email whenever the password changes.
+- **Changing the password or deleting the account** asks for the current password, with five guesses
+  per quarter of an hour: a session left open isn't enough.
+- **Deleting an account erases it at once**, with its sessions, memberships, comments, emails, accepted
+  invitations, the IP addresses in audit logs and the address in notification lists. What the person
+  did in a workspace stays in its audit log as “Deleted account”. Someone who alone owns a workspace
+  has to delete it or name another owner first.
+- **Changing the email address** is left out: it needs a confirmation from both addresses. Until
+  someone asks for it, an admin invites the new address.

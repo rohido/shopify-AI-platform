@@ -57,18 +57,49 @@ export const websiteUrlSchema = z
 
 // ---------- auth ----------
 
+const newPasswordSchema = z
+  .string()
+  .min(10, 'Use at least 10 characters')
+  .max(128, 'Use at most 128 characters');
+const ownPasswordSchema = z.string().min(1, 'Required').max(128);
+
 export const registerSchema = z.object({
   name: nameSchema,
   email: emailSchema,
-  password: z.string().min(10, 'Use at least 10 characters').max(128, 'Use at most 128 characters'),
+  password: newPasswordSchema,
 });
 export type RegisterInput = z.infer<typeof registerSchema>;
 
 export const loginSchema = z.object({
   email: emailSchema,
-  password: z.string().min(1, 'Required').max(128),
+  password: ownPasswordSchema,
 });
 export type LoginInput = z.infer<typeof loginSchema>;
+
+// ---------- one's own account ----------
+
+export const updateAccountSchema = z.object({ name: nameSchema });
+export type UpdateAccountInput = z.infer<typeof updateAccountSchema>;
+
+export const changePasswordSchema = z.object({
+  currentPassword: ownPasswordSchema,
+  newPassword: newPasswordSchema,
+});
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+
+export const forgotPasswordSchema = z.object({ email: emailSchema });
+export type ForgotPasswordInput = z.infer<typeof forgotPasswordSchema>;
+
+/** The token comes from the link in the email. */
+export const resetPasswordSchema = z.object({
+  token: z.string().min(1).max(200),
+  password: newPasswordSchema,
+});
+export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
+
+/** Deleting an account asks for its password: a session left open isn't enough. */
+export const deleteAccountSchema = z.object({ password: ownPasswordSchema });
+export type DeleteAccountInput = z.infer<typeof deleteAccountSchema>;
 
 // ---------- organizations ----------
 

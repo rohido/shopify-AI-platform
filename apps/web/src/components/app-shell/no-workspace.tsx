@@ -2,6 +2,7 @@
 
 import { zodResolver } from '@hookform/resolvers/zod';
 import { type CreateOrganizationInput, createOrganizationSchema } from '@qa/core';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -62,9 +63,14 @@ export function NoWorkspace() {
               {...form.register('name')}
             />
             <div className="flex flex-wrap justify-between gap-2">
-              <Button type="button" variant="ghost" onClick={() => void signOut()}>
-                Sign out
-              </Button>
+              <div className="flex gap-1">
+                <Button type="button" variant="ghost" onClick={() => void signOut()}>
+                  Sign out
+                </Button>
+                <Button variant="ghost" render={<Link href="/account" />} nativeButton={false}>
+                  Your account
+                </Button>
+              </div>
               <Button type="submit" disabled={form.formState.isSubmitting}>
                 {form.formState.isSubmitting ? <Spinner data-icon="inline-start" /> : null}
                 Create workspace

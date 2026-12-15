@@ -15,6 +15,9 @@ export const AUDIT_ACTIONS = {
   'auth.login': { area: null, title: 'Signed in' },
   'auth.login_failed': { area: null, title: 'Failed to sign in' },
   'auth.logout': { area: null, title: 'Signed out' },
+  'auth.password_changed': { area: null, title: 'Changed the password' },
+  'auth.password_reset': { area: null, title: 'Set a new password by email' },
+  'auth.account_deleted': { area: null, title: 'Deleted the account' },
   // What operators do to the platform itself, for no workspace.
   'operations.job_retried': { area: null, title: 'Queued a failed job again' },
   'operations.job_discarded': { area: null, title: 'Removed a failed job' },

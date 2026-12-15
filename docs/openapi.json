@@ -165,6 +165,71 @@
             "$ref": "#/components/responses/NotSignedIn"
           }
         }
+      },
+      "patch": {
+        "operationId": "Account.update",
+        "tags": [
+          "Signing in"
+        ],
+        "summary": "Change your name",
+        "description": "Who: Signed in.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAccountInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          }
+        }
+      },
+      "delete": {
+        "operationId": "Account.delete",
+        "tags": [
+          "Signing in"
+        ],
+        "summary": "Delete your account at once",
+        "description": "Who: Signed in.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeleteAccountInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          }
+        }
       }
     },
     "/auth/refresh": {
@@ -204,6 +269,95 @@
         "responses": {
           "204": {
             "description": "No Content"
+          }
+        }
+      }
+    },
+    "/auth/password": {
+      "post": {
+        "operationId": "Account.changePassword",
+        "tags": [
+          "Signing in"
+        ],
+        "summary": "Change your password; other devices are signed out",
+        "description": "Who: Signed in.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePasswordInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          },
+          "401": {
+            "$ref": "#/components/responses/NotSignedIn"
+          }
+        }
+      }
+    },
+    "/auth/password/forgot": {
+      "post": {
+        "operationId": "Account.forgotPassword",
+        "tags": [
+          "Signing in"
+        ],
+        "summary": "Send a link to choose a new password, if the address has an account",
+        "description": "Who: Anyone.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ForgotPasswordInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
+          }
+        }
+      }
+    },
+    "/auth/password/reset": {
+      "post": {
+        "operationId": "Account.resetPassword",
+        "tags": [
+          "Signing in"
+        ],
+        "summary": "Choose a new password with the token of that link",
+        "description": "Who: Anyone.",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPasswordInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "$ref": "#/components/responses/Invalid"
           }
         }
       }
@@ -7499,6 +7653,25 @@
           "PRODUCT"
         ]
       },
+      "ChangePasswordInput": {
+        "type": "object",
+        "properties": {
+          "currentPassword": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          },
+          "newPassword": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "currentPassword",
+          "newPassword"
+        ]
+      },
       "CheckoutInput": {
         "type": "object",
         "properties": {
@@ -8119,6 +8292,19 @@
           "active"
         ],
         "description": "Returned once, when a link is created: the token never comes back."
+      },
+      "DeleteAccountInput": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "password"
+        ]
       },
       "DeleteOrganizationInput": {
         "type": "object",
@@ -8871,6 +9057,17 @@
           "INFO",
           "RECOMMENDATION",
           "WARNING"
+        ]
+      },
+      "ForgotPasswordInput": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
         ]
       },
       "HealthBody": {
@@ -13071,6 +13268,25 @@
           "RUNNING"
         ]
       },
+      "ResetPasswordInput": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "password": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 128
+          }
+        },
+        "required": [
+          "token",
+          "password"
+        ]
+      },
       "RetentionDto": {
         "type": "object",
         "properties": {
@@ -15610,6 +15826,19 @@
           "failedRequests",
           "isBaseline",
           "visual"
+        ]
+      },
+      "UpdateAccountInput": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          }
+        },
+        "required": [
+          "name"
         ]
       },
       "UpdateAiBudgetInput": {

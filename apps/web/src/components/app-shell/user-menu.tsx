@@ -1,7 +1,7 @@
 'use client';
 
 import type { UserDto } from '@qa/core';
-import { ChevronsUpDownIcon, LogOutIcon, SettingsIcon } from 'lucide-react';
+import { ChevronsUpDownIcon, LogOutIcon, UserIcon } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import {
@@ -45,9 +45,9 @@ export function UserMenu({ user }: { user: UserDto }) {
               <DropdownMenuLabel className="truncate">{user.email}</DropdownMenuLabel>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onClick={() => router.push('/settings')}>
-              <SettingsIcon />
-              Workspace settings
+            <DropdownMenuItem onClick={() => router.push('/account')}>
+              <UserIcon />
+              Your account
             </DropdownMenuItem>
             <DropdownMenuItem variant="destructive" onClick={() => void signOut()}>
               <LogOutIcon />

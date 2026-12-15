@@ -1,11 +1,14 @@
 'use client';
 
+import { ArrowLeftIcon } from 'lucide-react';
+import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 import { AppSidebar } from '@/components/app-shell/app-sidebar';
 import { NoWorkspace } from '@/components/app-shell/no-workspace';
 import { ThemeToggle } from '@/components/app-shell/theme-toggle';
 import { ErrorState, FullPageSpinner } from '@/components/common/query-state';
+import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar';
 import { useMe } from '@/lib/api/auth';
@@ -38,7 +41,18 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   }
 
   if (me.data.organizations.length === 0) {
-    return <NoWorkspace />;
+    // Without a workspace there is only one's own account.
+    return pathname === '/account' ? (
+      <main className="mx-auto w-full max-w-3xl space-y-6 p-4 md:p-6">
+        <Button variant="ghost" size="sm" render={<Link href="/dashboard" />} nativeButton={false}>
+          <ArrowLeftIcon data-icon="inline-start" />
+          Back
+        </Button>
+        {children}
+      </main>
+    ) : (
+      <NoWorkspace />
+    );
   }
 
   return (

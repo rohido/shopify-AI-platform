@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
+import type { CookieOptions } from 'express';
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import type { AuthContext, RequestMeta } from '../../common/http/request-context.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
@@ -31,6 +32,10 @@ export class SessionService {
   get cookieName(): string {
     // __Host- prefix pins the cookie to this host over HTTPS (no Domain, Path=/, Secure).
     return this.config.isProduction ? '__Host-qa_session' : 'qa_session';
+  }
+
+  get cookieOptions(): CookieOptions {
+    return { httpOnly: true, secure: this.config.isProduction, sameSite: 'lax', path: '/' };
   }
 
   async create(userId: string, meta: RequestMeta): Promise<IssuedSession> {
@@ -75,6 +80,14 @@ export class SessionService {
       data: { tokenHash: hashToken(token), expiresAt, lastUsedAt: new Date() },
     });
     return { token, expiresAt };
+  }
+
+  /** Signs someone out everywhere, or everywhere else. */
+  async revokeAll(userId: string, keepSessionId?: string): Promise<void> {
+    await this.prisma.session.updateMany({
+      where: { userId, revokedAt: null, ...(keepSessionId ? { id: { not: keepSessionId } } : {}) },
+      data: { revokedAt: new Date() },
+    });
   }
 
   async revoke(sessionId: string): Promise<void> {
