@@ -34,7 +34,17 @@ const envSchema = z.object({
       (value) => Buffer.from(value, 'base64').length === 32,
       'must be 32 bytes, base64-encoded',
     ),
+  /**
+   * Where files go (page copies, screenshots, recordings, reports): `file` = ARTIFACTS_DIR, for
+   * development or one server with a disk of its own; `s3` = a private bucket.
+   */
+  ARTIFACTS_DRIVER: z.enum(['file', 's3']).default('file'),
   ARTIFACTS_DIR: z.string().min(1).default('.data/artifacts'),
+  S3_BUCKET: z.string().min(3).optional(),
+  /** Default: the AWS SDK's own (`AWS_REGION`). */
+  S3_REGION: z.string().min(1).optional(),
+  /** Storage that speaks S3 outside AWS (Cloudflare R2, MinIO…); leave it out for S3. */
+  S3_ENDPOINT: z.url().optional(),
   CRAWLER_USER_AGENT: z
     .string()
     .min(1)
@@ -196,7 +206,9 @@ export interface AppConfig {
   workerQueues: readonly QueueName[];
   workerConcurrency: number;
   encryptionKey: Buffer;
-  artifactsDir: string;
+  artifacts:
+    | { driver: 'file'; dir: string }
+    | { driver: 's3'; bucket: string; region: string | null; endpoint: string | null };
   crawlerUserAgent: string;
   crawlerHostOverrides: Readonly<Record<string, { host: string; port: number }>>;
   publicUrl: string;
@@ -312,7 +324,7 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
     workerQueues: parseWorkerQueues(env.WORKER_QUEUES),
     workerConcurrency: env.WORKER_CONCURRENCY,
     encryptionKey: Buffer.from(env.ENCRYPTION_KEY, 'base64'),
-    artifactsDir: env.ARTIFACTS_DIR,
+    artifacts: parseArtifacts(env),
     crawlerUserAgent: env.CRAWLER_USER_AGENT,
     crawlerHostOverrides: parseHostOverrides(
       env.CRAWLER_HOST_OVERRIDES,
@@ -383,6 +395,23 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
 
 /** The workspace's Figma token travels with every request: never in clear in production. */
 /** An API base without its trailing slash; API keys travel to it, so HTTPS in production. */
+function parseArtifacts(env: z.infer<typeof envSchema>): AppConfig['artifacts'] {
+  if (env.ARTIFACTS_DRIVER === 'file') {
+    return { driver: 'file', dir: env.ARTIFACTS_DIR };
+  }
+  if (!env.S3_BUCKET) {
+    throw new Error('ARTIFACTS_DRIVER=s3 needs S3_BUCKET');
+  }
+  return {
+    driver: 's3',
+    bucket: env.S3_BUCKET,
+    region: env.S3_REGION ?? null,
+    endpoint: env.S3_ENDPOINT
+      ? parseApiUrl('S3_ENDPOINT', env.S3_ENDPOINT, env.NODE_ENV === 'production')
+      : null,
+  };
+}
+
 function parseApiUrl(name: string, raw: string, isProduction: boolean): string {
   if (isProduction && new URL(raw).protocol !== 'https:') {
     throw new Error(`${name} must use HTTPS in production`);

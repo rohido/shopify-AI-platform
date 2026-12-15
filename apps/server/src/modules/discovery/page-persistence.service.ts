@@ -5,6 +5,7 @@ import type { CrawledPage, PageExtract } from '@qa/crawler';
 import { CORS_HEADERS, RATE_LIMIT_HEADERS } from '@qa/engine';
 import { toJsonObject } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { pageCopyKey } from '../../common/storage/artifact-keys.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
 import type { AssetType, Prisma } from '../../generated/prisma/client.js';
 
@@ -135,8 +136,8 @@ export class PagePersistenceService {
 
     let htmlStorageKey: string | null = null;
     if (page.html) {
-      htmlStorageKey = `projects/${projectId}/runs/${testRunId}/pages/${row.id}.html.gz`;
-      await this.storage.put(htmlStorageKey, gzipSync(page.html), 'text/html');
+      htmlStorageKey = pageCopyKey({ projectId, testRunId }, row.id);
+      await this.storage.put(htmlStorageKey, gzipSync(page.html), 'application/gzip');
     }
 
     const metadata: PageSnapshotMetadata = {

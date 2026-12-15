@@ -8,6 +8,7 @@ import { searchTermFrom, UX_RULES, type UxAuditInput, type UxResult, uxFacts } f
 import type { Job } from 'bullmq';
 import { toJsonValue } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { journeyScreenshotKey, journeyVideoKey } from '../../common/storage/artifact-keys.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
 import type { QueueHandler } from '../../worker/queue-handler.js';
 import { type ModuleJobOutcome, ModuleJobRunner } from '../orchestrator/module-job.runner.js';
@@ -19,12 +20,6 @@ import { VariantProductsLoader } from './variant-products.loader.js';
 
 const DESKTOP = { name: 'desktop', width: 1440, height: 900 };
 const MOBILE = { name: 'mobile', width: 390, height: 844 };
-
-export const uxArtifactKey = (testRunId: string, resultId: string) =>
-  `runs/${testRunId}/ux/${resultId}.webp`;
-/** A failed journey's recording, stored once per session under its first failed result. */
-export const uxVideoKey = (testRunId: string, resultId: string) =>
-  `runs/${testRunId}/ux/${resultId}.webm`;
 
 /** Widest configured viewport for desktop journeys, narrowest under 600 px for mobile ones. */
 function journeyViewports(session: StorefrontSession) {
@@ -164,7 +159,7 @@ export class UxAuditHandler implements QueueHandler {
     });
     let hasScreenshot = false;
     if (result.screenshot) {
-      const key = uxArtifactKey(testRunId, row.id);
+      const key = journeyScreenshotKey({ projectId, testRunId }, row.id);
       await this.storage.put(key, (await toWebp(result.screenshot)).image, 'image/webp');
       await this.prisma.uxTestResult.update({
         where: { id: row.id },
@@ -176,7 +171,7 @@ export class UxAuditHandler implements QueueHandler {
     if (result.video) {
       let key = videos.get(result.video);
       if (!key) {
-        key = uxVideoKey(testRunId, row.id);
+        key = journeyVideoKey({ projectId, testRunId }, row.id);
         await this.storage.put(key, result.video, 'video/webm');
         videos.set(result.video, key);
       }

@@ -107,6 +107,7 @@ packages/
   core/         Shared contracts: enums, zod schemas, queue payloads, API response types
   ai/           OpenAI-compatible AI client (Model Studio): structured answers, sized requests
 infra/docker/   Dockerfiles (server image runs API or worker; web is a Next standalone server)
+infra/terraform/ AWS modules (checked with `terraform validate` and `terraform test`)
 docs/           PLAN.md, DECISIONS.md, SHOPIFY-APP-STORE.md (what a listing would take)
 ```
 
@@ -197,6 +198,18 @@ OUTBOUND_ADDRESSES=203.0.113.7,198.51.100.0/24   # IPs or CIDR ranges
 ```
 
 On a developer's machine that is the office or home connection's public address.
+
+## Stored files
+
+Page copies, screenshots, recordings and PDF reports go to `ARTIFACTS_DIR`, or to a private S3 bucket
+when more than one server needs them:
+
+```bash
+ARTIFACTS_DRIVER=s3
+S3_BUCKET=…              # infra/terraform/modules/artifacts creates one, with the policy the server needs
+S3_REGION=…              # default: AWS_REGION
+# S3_ENDPOINT=…          # storage that speaks S3 outside AWS
+```
 
 ## Email
 

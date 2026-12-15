@@ -20,7 +20,8 @@
     "db:studio": "prisma studio"
   },
   "dependencies": {
-    "@aws-sdk/client-sesv2": "3.1179.0",
+    "@aws-sdk/client-s3": "3.1189.0",
+    "@aws-sdk/client-sesv2": "3.1189.0",
     "@nestjs/common": "12.6.2",
     "@nestjs/core": "12.6.2",
     "@nestjs/platform-express": "12.6.2",

@@ -103,6 +103,25 @@ describe('loadAppConfig', () => {
     ).toThrow(/AI_BASE_URL must use HTTPS/);
   });
 
+  it('keeps files in a directory, or in a bucket it was given', () => {
+    expect(loadAppConfig(base).artifacts).toEqual({ driver: 'file', dir: '.data/artifacts' });
+    const s3 = (env: Record<string, string>) =>
+      loadAppConfig({ ...base, ARTIFACTS_DRIVER: 's3', ...env }).artifacts;
+    expect(s3({ S3_BUCKET: 'qa-files' })).toEqual({
+      driver: 's3',
+      bucket: 'qa-files',
+      region: null,
+      endpoint: null,
+    });
+    expect(
+      s3({ S3_BUCKET: 'qa-files', S3_REGION: 'auto', S3_ENDPOINT: 'http://storage.local:9000/' }),
+    ).toMatchObject({ region: 'auto', endpoint: 'http://storage.local:9000' });
+    expect(() => s3({})).toThrow(/needs S3_BUCKET/);
+    expect(() =>
+      s3({ S3_BUCKET: 'qa-files', S3_ENDPOINT: 'http://storage.local', NODE_ENV: 'production' }),
+    ).toThrow(/S3_ENDPOINT must use HTTPS/);
+  });
+
   it('takes the addresses it reaches Shopify from, and refuses a typo', () => {
     expect(loadAppConfig(base).outboundAddresses).toEqual([]);
     const addresses = (value: string) => loadAppConfig({ ...base, OUTBOUND_ADDRESSES: value });

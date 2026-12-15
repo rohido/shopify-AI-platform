@@ -186,6 +186,9 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   defaults. A new audit setting goes into `auditConfigurationFields` and
   `DEFAULT_AUDIT_CONFIGURATION`, with a `.default()` only in `auditConfigurationSchema` (runs stored
   before it existed). Never put a default on a schema whose output is merged over other settings.
+- Keys of stored files come from `common/storage/artifact-keys.ts` only: kind, then project, then audit
+  (D-075). S3 lifecycle rules and erasure go by those prefixes, so a key built elsewhere is never
+  cleaned up.
 - Storefront cookies come from `session.storefrontCookies()` (unlocked in the browser on first
   call, D-046). Call it only in modules that open the store.
 - Local Lighthouse (P7-06) runs its own Chromium behind its own per-run egress proxy, with the

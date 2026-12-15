@@ -1664,3 +1664,20 @@ What P13-01 asks for, on the tiers of D-003. Prices and the way they are charged
   tokens, billing through Shopify.
 - **Webhooks.** A delivery counts as seen only once it was handled; a failed one is taken when Shopify
   repeats it. Before, a `shop/redact` that failed once was never carried out.
+
+### D-075 · Stored files: one layout, two drivers (Phase 13) · 2026-12-15
+
+- **A directory or a bucket.** `ARTIFACTS_DRIVER=file` keeps files under `ARTIFACTS_DIR` (development, or
+  one server with a disk of its own); `s3` uses a private bucket, with credentials from the standard
+  AWS chain. `S3_ENDPOINT` points at storage that speaks S3 outside AWS. Both drivers pass the same
+  contract tests, S3 against a local mock with signed requests and paged listings.
+- **Keys start with the kind, then the project:** `html/<project>/<audit>/…`, `captures/…`, `journeys/…`,
+  `reports/…`, `designs/<project>/<file>/…` (`artifact-keys.ts`). S3 lifecycle rules match prefixes, so
+  the kind comes first; erasing a project is one prefix per kind. Drivers refuse to delete anything
+  wider than one kind of one project.
+- **The application decides what goes, S3 only catches the rest.** Screenshots can't expire by age:
+  visual baselines live among them. The bucket's own rules remove page copies left behind after 30
+  days and uploads that were never finished. No cheaper storage class: files average 35 KB and
+  Standard-IA bills at least 128 KB.
+- **Files reach browsers through the API**, which checks who asks; the bucket takes no public access and
+  no plain HTTP.

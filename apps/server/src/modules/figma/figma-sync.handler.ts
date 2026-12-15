@@ -6,6 +6,7 @@ import type { Job } from 'bullmq';
 import { AppError } from '../../common/errors/app-error.js';
 import { toJsonValue } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { designKey } from '../../common/storage/artifact-keys.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
 import type { QueueHandler } from '../../worker/queue-handler.js';
 import { FigmaApiService, figmaProblem, retryAtOf } from './figma-api.service.js';
@@ -143,14 +144,15 @@ export class FigmaSyncHandler implements QueueHandler {
       }
       const png = await figma.download(link);
       const [full, thumb] = await Promise.all([toWebp(png), thumbnail(png)]);
-      const base = `design/${file.projectId}/${file.id}/${frame.id}`;
-      await this.storage.put(`${base}.webp`, full.image, 'image/webp');
-      await this.storage.put(`${base}-thumb.webp`, thumb, 'image/webp');
+      const imageKey = designKey(file.projectId, file.id, frame.id, 'full');
+      const thumbKey = designKey(file.projectId, file.id, frame.id, 'thumb');
+      await this.storage.put(imageKey, full.image, 'image/webp');
+      await this.storage.put(thumbKey, thumb, 'image/webp');
       await this.prisma.figmaFrame.updateMany({
         where: { id: frame.id },
         data: {
-          imageKey: `${base}.webp`,
-          thumbKey: `${base}-thumb.webp`,
+          imageKey,
+          thumbKey,
           imageWidth: full.width,
           imageHeight: full.height,
           imageVersion: version,

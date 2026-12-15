@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { QUEUES, reportJobPayloadSchema } from '@qa/core';
 import { type Job, UnrecoverableError } from 'bullmq';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { reportKey } from '../../common/storage/artifact-keys.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
 import type { QueueHandler } from '../../worker/queue-handler.js';
 import { BrowserPool } from '../browser-audit/browser-pool.service.js';
@@ -32,7 +33,14 @@ export class ReportHandler implements QueueHandler {
     const { reportId } = reportJobPayloadSchema.parse(job.data);
     const report = await this.prisma.report.findUnique({
       where: { id: reportId },
-      select: { id: true, organizationId: true, testRunId: true, scope: true, status: true },
+      select: {
+        id: true,
+        organizationId: true,
+        projectId: true,
+        testRunId: true,
+        scope: true,
+        status: true,
+      },
     });
     if (!report || report.status === 'COMPLETED') {
       return;
@@ -46,7 +54,7 @@ export class ReportHandler implements QueueHandler {
         await this.models.build(report.organizationId, report.testRunId, report.scope),
       );
       const pdf = await this.print(html);
-      const storageKey = `reports/${report.organizationId}/${report.id}.pdf`;
+      const storageKey = reportKey(report, report.id);
       await this.storage.put(storageKey, pdf, 'application/pdf');
       await this.prisma.report.update({
         where: { id: report.id },

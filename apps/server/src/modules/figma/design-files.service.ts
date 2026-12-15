@@ -12,6 +12,7 @@ import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { AppError } from '../../common/errors/app-error.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { QueueService } from '../../common/queue/queue.service.js';
+import { designFilePrefix } from '../../common/storage/artifact-keys.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
 import { PlansService } from '../plans/plans.service.js';
@@ -173,6 +174,7 @@ export class DesignFilesService {
     fileId: string,
   ): Promise<void> {
     const file = await this.findFile(organizationId, projectId, fileId);
+    await this.storage.deletePrefix(designFilePrefix(projectId, file.id));
     await this.prisma.figmaFile.delete({ where: { id: file.id } });
     await this.auditLog.record({
       action: 'design.file_removed',

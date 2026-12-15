@@ -11,7 +11,7 @@ import { MailModule } from './common/mail/mail.module.js';
 import { PrismaModule } from './common/prisma/prisma.module.js';
 import { QueueModule } from './common/queue/queue.module.js';
 import { RedisModule } from './common/redis/redis.module.js';
-import { StorageModule } from './common/storage/artifact-storage.js';
+import { StorageModule } from './common/storage/storage.module.js';
 import { AiModule } from './modules/ai/ai.module.js';
 import { AuditLogApiModule } from './modules/audit-logs/audit-log-api.module.js';
 import { AuditLogsModule } from './modules/audit-logs/audit-logs.module.js';

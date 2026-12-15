@@ -25,6 +25,7 @@ import {
 import { type Job } from 'bullmq';
 import { toJsonValue } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { captureKey } from '../../common/storage/artifact-keys.js';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import type { QueueHandler } from '../../worker/queue-handler.js';
@@ -38,12 +39,6 @@ import { StorefrontSessionService } from './storefront-session.service.js';
 
 /** Contexts rendered in parallel per job (one Chromium, isolated contexts). */
 const CONCURRENCY = 3;
-
-export const captureArtifactKey = (
-  testRunId: string,
-  captureId: string,
-  variant: 'full' | 'thumb' | 'diff',
-) => `runs/${testRunId}/ui/${captureId}-${variant}.webp`;
 
 interface UiAuditContext {
   testRunId: string;
@@ -250,8 +245,8 @@ export class UiAuditHandler implements QueueHandler {
         thumbnail(result.screenshot),
       ]);
       webp = full.image;
-      const screenshotKey = captureArtifactKey(testRunId, row.id, 'full');
-      const thumbnailKey = captureArtifactKey(testRunId, row.id, 'thumb');
+      const screenshotKey = captureKey({ projectId, testRunId }, row.id, 'full');
+      const thumbnailKey = captureKey({ projectId, testRunId }, row.id, 'thumb');
       await Promise.all([
         this.storage.put(screenshotKey, full.image, 'image/webp'),
         this.storage.put(thumbnailKey, thumb, 'image/webp'),
@@ -327,7 +322,7 @@ export class UiAuditHandler implements QueueHandler {
     const comparison = await compareScreenshots(image, webp);
     const diffKey =
       comparison.changedRatio > DIFF_FLOOR
-        ? captureArtifactKey(testRunId, captureId, 'diff')
+        ? captureKey({ projectId, testRunId }, captureId, 'diff')
         : null;
     if (diffKey) {
       await this.storage.put(diffKey, comparison.diff, 'image/webp');

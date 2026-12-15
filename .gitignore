@@ -15,6 +15,14 @@ apps/server/src/generated/
 !.env.example
 .data/
 
+# terraform: downloaded providers and state (modules are locked by the stacks that use them)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.example.tfvars
+infra/terraform/modules/**/.terraform.lock.hcl
+
 # os / editor
 .DS_Store
 .idea/

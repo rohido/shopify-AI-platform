@@ -6,6 +6,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { APP_CONFIG } from '../src/common/config/app-config.js';
 import { CRAWLER_NETWORK_OPTIONS } from '../src/common/crawler/crawler-network.module.js';
 import { SecretBoxService } from '../src/common/crypto/secret-box.js';
+import { designKey } from '../src/common/storage/artifact-keys.js';
+import { ARTIFACT_STORAGE, type ArtifactStorage } from '../src/common/storage/artifact-storage.js';
 import {
   createTestApp,
   createTestWorker,
@@ -329,15 +331,19 @@ describe('Figma designs (P10-01)', () => {
     expect(notHere.body.details[0]).toMatchObject({ path: 'frameIds' });
   });
 
-  it('removes a file with its frames', async () => {
+  it('removes a file with its frames and their stored renders', async () => {
     const project = await newProject();
     const file = await addFile(project.id);
+    const storage = t.app.get<ArtifactStorage>(ARTIFACT_STORAGE);
+    const render = designKey(project.id, file.id, randomUUID(), 'full');
+    await storage.put(render, Buffer.from('render'), 'image/webp');
     await owner.agent
       .delete(`${files(project.id)}/${file.id}`)
       .set(org())
       .expect(204);
     expect(await t.prisma.figmaFrame.count({ where: { figmaFileId: file.id } })).toBe(0);
     expect((await design(project.id)).files).toEqual([]);
+    expect(await storage.get(render)).toBeNull();
     await owner.agent
       .delete(`${files(project.id)}/${file.id}`)
       .set(org())
