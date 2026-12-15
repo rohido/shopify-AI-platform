@@ -170,6 +170,9 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   answers queued replies in arrival order, whatever the request: when an audit makes several kinds
   of AI requests (content review, linking, summary), queue a handler that answers by
   `response_format.json_schema.name` and gives the rest `exampleOf` their schema.
+- A new or changed endpoint needs its line in `apps/server/test/openapi/endpoints.ts` and a run of
+  `pnpm docs:api` (D-080): `docs/API.md` and `docs/openapi.json` are generated, never edited, and the
+  server test fails until they match the code.
 - What a workspace's plan covers (D-073) is checked where something is added or started, through
   `PlansService`/`UsageService`; for an audit it is settled once in `TestRunsService.create`
   (`withinPlan`), and jobs never look at plans. A new limit goes into `planSchema` and every built-in

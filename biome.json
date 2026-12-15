@@ -14,7 +14,9 @@
       "!**/src/generated",
       "!**/.turbo",
       "!**/coverage",
-      "!pnpm-workspace.yaml"
+      "!pnpm-workspace.yaml",
+      "!docs/API.md",
+      "!docs/openapi.json"
     ]
   },
   "formatter": {

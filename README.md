@@ -8,6 +8,7 @@ added through adapters later.
 - **Progress & next steps:** [`docs/PLAN.md`](docs/PLAN.md) (single source of truth)
 - **Why things are the way they are:** [`docs/DECISIONS.md`](docs/DECISIONS.md)
 - **Engineering rules:** [`CLAUDE.md`](CLAUDE.md)
+- **API reference:** [`docs/API.md`](docs/API.md)
 - **Client spec (PRD):** [`../requirements.md`](../requirements.md)
 
 ## Stack
@@ -92,6 +93,7 @@ it prints; its frames show up to choose from.
 | `pnpm build`      | Production builds of every package/app                                   |
 | `pnpm test`       | Unit tests + API integration tests (against `qa_test`, never the dev DB) |
 | `pnpm format`     | Auto-fix formatting and safe lint issues                                 |
+| `pnpm docs:api`   | Write the API reference (`docs/API.md`, `docs/openapi.json`) from code   |
 | `pnpm db:migrate` | Create/apply Prisma migrations (dev)                                     |
 | `pnpm db:studio`  | Browse the dev database                                                  |
 

@@ -1783,3 +1783,17 @@ The Dockerfile from Phase 0 no longer built (it copied one package of seven) and
   App Store has to bill through Shopify (`docs/SHOPIFY-APP-STORE.md`), and Stripe opens new accounts
   in India by invitation only. A merchant of record takes more per payment but also takes care of
   sales tax worldwide; it would fit the same interface.
+
+### D-080 · The API reference is written by the code (Phase 13) · 2026-12-15
+
+- **Two files, both generated** with `pnpm docs:api`: `docs/openapi.json` (OpenAPI 3.1) and
+  `docs/API.md`, the same endpoints to read. A server test compares them with the code, so they can't
+  fall behind.
+- **Where it comes from:** paths, roles and status codes from Nest's decorators; requests from the zod
+  schemas that check them; answers from the TypeScript types of the handlers, read with TypeScript 7's
+  own API, so no new dependency and no schema that nothing would use at run time. One line of words per
+  endpoint is written by hand (`apps/server/test/openapi/endpoints.ts`).
+- **Instead of `@nestjs/swagger`**, which reads classes and decorators: our contracts are interfaces
+  and zod schemas, so everything would have been declared a second time.
+- The reference isn't served by the app: the API is the web app's, without keys for others. Should it
+  ever be opened, the file is ready to publish.

@@ -19,6 +19,7 @@
     "workspace:restore": "node --env-file-if-exists=.env dist/restore-workspace.js",
     "typecheck": "prisma generate && tsc --noEmit",
     "test": "vitest run",
+    "docs:api": "vitest run test/openapi --update",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
