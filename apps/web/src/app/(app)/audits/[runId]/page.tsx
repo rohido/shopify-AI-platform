@@ -154,9 +154,6 @@ export default function AuditDetailPage() {
   }
   const data = run.data;
   const percent = live?.percent ?? percentFromJobs(data);
-  const placeholderJobs = data.jobs.filter(
-    (job) => job.result?.reason === 'NOT_IMPLEMENTED',
-  ).length;
   const discoveryJobs = data.jobs.filter((job) => job.module === null);
   const jobGroups = [
     ...(discoveryJobs.length > 0 ? [{ label: 'Discovery & store data', jobs: discoveryJobs }] : []),
@@ -297,16 +294,6 @@ export default function AuditDetailPage() {
             >
               Project settings
             </Link>
-          </AlertDescription>
-        </Alert>
-      ) : null}
-
-      {placeholderJobs > 0 ? (
-        <Alert>
-          <InfoIcon />
-          <AlertDescription>
-            {placeholderJobs} job(s) were skipped because their engine ships in a later phase of the
-            delivery plan. The pipeline itself (queueing, fan-out, live progress) ran for real.
           </AlertDescription>
         </Alert>
       ) : null}

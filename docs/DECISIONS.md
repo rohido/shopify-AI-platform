@@ -1731,3 +1731,28 @@ The Dockerfile from Phase 0 no longer built (it copied one package of seven) and
   native modules (argon2, sharp) the same in both images. The web image stays on Alpine.
 - **Non-root, signals handled:** images run as `node`; the API and workers finish what they are doing
   on SIGTERM.
+
+### D-078 · Observability: logs first, a small error reporter, an operators' page (Phase 13) · 2026-12-15
+
+- **Operators are not workspace admins.** Whoever runs the platform gets `users.is_operator`, set on the
+  server with `operator:set <email> on`, never through the app. They see the Operations page: every
+  queue with its load, workers and failed jobs, and can give a failed job another try or remove it
+  (audit-logged). For everyone else the page and its API don't exist (404).
+- **Our own error reports instead of Sentry's SDK.** `@sentry/node` weighs 85 MB installed, half as much
+  as the whole server. `ErrorReporter` sends the same kind of report in one small request, so Sentry,
+  GlitchTip or anything else with that protocol works (`SENTRY_DSN`). Reports carry the error, its
+  causes and stack, the service, version and route or queue; never a request, a person, a store or an
+  id. Credentials, addresses and numbers in messages are masked (`redactPrivate`, shared with AI).
+  The same error is sent once a minute, 30 at most.
+- **What is reported:** answers of the API nobody intended, jobs that failed for good for a reason the
+  store's owner can't fix, crashes, and errors of the web app, which go through our API
+  (`POST /client-errors`), so the browser needs neither an SDK nor the address. Pages that break show
+  a page that says so.
+- **Failed jobs reach a person:** operators get one email per `ALERT_INTERVAL_MINUTES` (15) with what
+  failed. `UnrecoverableError` means the store's side (a wrong password, a private address) and alerts
+  nobody.
+- **Metrics come out of the logs.** One worker writes a line a minute with the load of all queues;
+  `infra/terraform/modules/monitoring` turns it and the error lines into four CloudWatch metrics and
+  alarms by email: no worker for five minutes, a job waiting too long, many failed jobs, many server
+  errors. No agent and no metrics library; about 2 dollars a month. A test keeps the messages and the
+  module together.

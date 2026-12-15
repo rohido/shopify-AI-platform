@@ -1,11 +1,17 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap } from '@nestjs/common';
 import { QUEUES } from '@qa/core';
+import type { Job } from 'bullmq';
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { QueueService } from '../../common/queue/queue.service.js';
 import { before, DAY_MS } from '../../common/time/day.js';
 import type { QueueHandler } from '../../worker/queue-handler.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
+import {
+  FAILURE_DIGEST_JOB,
+  failureDigestSchema,
+  JobFailuresService,
+} from '../operations/job-failures.service.js';
 import { ErasureService } from './erasure.service.js';
 import { EvidenceRetentionService } from './evidence-retention.service.js';
 
@@ -16,9 +22,10 @@ const SCHEDULER_ID = 'maintenance';
 const OUTBOX_RETENTION_MS = 7 * DAY_MS;
 
 /**
- * The nightly clean-up (P13-10, D-076): erases what was deleted once its grace period is over, ages
+ * The platform's housekeeping. The nightly clean-up (P13-10, D-076): erases what was deleted once its grace period is over, ages
  * evidence and drops rows nothing reads any more. Each part runs even when another fails, and the
- * job fails at the end if one did, so it is retried and shows up among failed jobs.
+ * job fails at the end if one did, so it is retried and shows up among failed jobs. The same queue
+ * sends the operators' digest of failed jobs (P13-05).
  */
 @Injectable()
 export class MaintenanceHandler implements QueueHandler, OnApplicationBootstrap {
@@ -32,6 +39,7 @@ export class MaintenanceHandler implements QueueHandler, OnApplicationBootstrap 
     private readonly erasure: ErasureService,
     private readonly evidence: EvidenceRetentionService,
     private readonly auditLog: AuditLogService,
+    private readonly failures: JobFailuresService,
   ) {}
 
   /** Whichever worker consumes the queue keeps its schedule, with the pattern configured now. */
@@ -48,8 +56,15 @@ export class MaintenanceHandler implements QueueHandler, OnApplicationBootstrap 
       );
   }
 
-  async handle(): Promise<void> {
-    const now = new Date();
+  async handle(job: Job): Promise<void> {
+    if (job.name === FAILURE_DIGEST_JOB) {
+      await this.failures.sendDigest(failureDigestSchema.parse(job.data).since);
+      return;
+    }
+    await this.cleanUp(new Date());
+  }
+
+  private async cleanUp(now: Date): Promise<void> {
     const { graceMs, evidenceMs, pageCopiesMs } = this.config.retention;
     const parts: Record<string, () => Promise<number>> = {
       workspaces: () => this.eraseWorkspaces(before(now, graceMs)),

@@ -7,6 +7,7 @@ import {
   MinRole,
   type OrgContext,
 } from '../../common/http/request-context.js';
+import { OperationsWorkerModule } from '../operations/operations.module.js';
 import { OrgGuard } from '../organizations/org.guard.js';
 import { OrganizationsModule } from '../organizations/organizations.module.js';
 import { TestRunsModule } from '../test-runs/test-runs.module.js';
@@ -21,7 +22,7 @@ export class ErasureModule {}
 
 /** Worker side: the nightly clean-up. */
 @Module({
-  imports: [ErasureModule],
+  imports: [ErasureModule, OperationsWorkerModule],
   providers: [EvidenceRetentionService, MaintenanceHandler],
   exports: [MaintenanceHandler],
 })

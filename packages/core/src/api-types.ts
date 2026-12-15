@@ -74,6 +74,8 @@ export interface MeResponse {
   user: UserDto;
   /** Empty when the user deleted or left the last one. */
   organizations: OrganizationDto[];
+  /** Whether they run the platform itself (queues, failed jobs), whatever workspaces they are in. */
+  operator: boolean;
   retention: RetentionDto;
 }
 

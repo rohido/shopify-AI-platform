@@ -18,7 +18,8 @@ export type EmailKind =
   | 'AUDIT_COMPLETED'
   | 'NEW_CRITICAL_ISSUES'
   | 'INVITATION'
-  | 'WORKSPACE_DELETED';
+  | 'WORKSPACE_DELETED'
+  | 'JOBS_FAILED';
 
 export interface MailTransport {
   send(mail: OutgoingMail & { from: string }): Promise<{ messageId: string }>;

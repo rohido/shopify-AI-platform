@@ -1,7 +1,7 @@
 import type { AuditLogArea } from '@qa/core';
 
 interface AuditActionInfo {
-  /** Where a workspace's log files it. Null: a person's own sign-ins, which belong to no workspace. */
+  /** Where a workspace's log files it. Null: sign-ins and the platform's operation, no workspace's. */
   area: AuditLogArea | null;
   title: string;
 }
@@ -15,6 +15,10 @@ export const AUDIT_ACTIONS = {
   'auth.login': { area: null, title: 'Signed in' },
   'auth.login_failed': { area: null, title: 'Failed to sign in' },
   'auth.logout': { area: null, title: 'Signed out' },
+  // What operators do to the platform itself, for no workspace.
+  'operations.job_retried': { area: null, title: 'Queued a failed job again' },
+  'operations.job_discarded': { area: null, title: 'Removed a failed job' },
+  'operations.operator_changed': { area: null, title: 'Changed who operates the platform' },
 
   'organization.created': { area: 'WORKSPACE', title: 'Created the workspace' },
   'organization.updated': { area: 'WORKSPACE', title: 'Renamed the workspace' },

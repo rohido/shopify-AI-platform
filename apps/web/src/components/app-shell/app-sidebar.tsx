@@ -9,6 +9,7 @@ import {
   LayoutDashboardIcon,
   type LucideIcon,
   PlugIcon,
+  ServerCogIcon,
   SettingsIcon,
 } from 'lucide-react';
 import Link from 'next/link';
@@ -77,7 +78,10 @@ function NavGroup({ label, items }: { label: string; items: NavItem[] }) {
   );
 }
 
-export function AppSidebar({ user }: { user: UserDto }) {
+/** Only for the people who run the platform. */
+const OPERATOR_NAV: NavItem[] = [{ title: 'Operations', href: '/operations', icon: ServerCogIcon }];
+
+export function AppSidebar({ user, operator }: { user: UserDto; operator: boolean }) {
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader>
@@ -86,6 +90,7 @@ export function AppSidebar({ user }: { user: UserDto }) {
       <SidebarContent>
         <NavGroup label="Workspace" items={PRIMARY_NAV} />
         <NavGroup label="Configure" items={SECONDARY_NAV} />
+        {operator ? <NavGroup label="Platform" items={OPERATOR_NAV} /> : null}
       </SidebarContent>
       <SidebarFooter>
         <UserMenu user={user} />

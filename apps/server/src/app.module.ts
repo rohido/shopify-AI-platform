@@ -8,6 +8,7 @@ import { createValidationPipe } from './common/errors/validation.js';
 import { OriginGuard } from './common/http/origin.guard.js';
 import { LoggingModule } from './common/logging/logging.module.js';
 import { MailModule } from './common/mail/mail.module.js';
+import { ObservabilityModule } from './common/observability/error-reporter.js';
 import { PrismaModule } from './common/prisma/prisma.module.js';
 import { QueueModule } from './common/queue/queue.module.js';
 import { RedisModule } from './common/redis/redis.module.js';
@@ -22,6 +23,7 @@ import { FigmaModule } from './modules/figma/figma.module.js';
 import { HealthModule } from './modules/health/health.controller.js';
 import { InvitationsModule } from './modules/invitations/invitations.module.js';
 import { IssuesModule } from './modules/issues/issues.module.js';
+import { OperationsModule } from './modules/operations/operations.module.js';
 import { OrganizationsModule } from './modules/organizations/organizations.module.js';
 import { PagesModule } from './modules/pages/pages.controller.js';
 import { PlansApiModule } from './modules/plans/plans-api.module.js';
@@ -42,6 +44,7 @@ export class AppModule {
       imports: [
         ConfigModule.forRoot(config),
         LoggingModule.forRoot(config, 'qa-api'),
+        ObservabilityModule,
         PrismaModule,
         RedisModule,
         QueueModule,
@@ -67,6 +70,7 @@ export class AppModule {
         AutomationModule,
         InvitationsModule,
         WorkspaceDeletionModule,
+        OperationsModule,
       ],
       providers: [
         { provide: APP_FILTER, useClass: ApiExceptionFilter },

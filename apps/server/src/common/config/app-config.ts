@@ -205,6 +205,14 @@ const envSchema = z.object({
     .string()
     .regex(/^\S+( \S+){4}$/, 'must be a cron pattern with five fields')
     .default('30 2 * * *'),
+  /** Which deployment this is (production, staging…), on logs and error reports. */
+  DEPLOYMENT_NAME: z.string().min(1).max(50).optional(),
+  /** The version running, e.g. the commit it was built from, on logs and error reports. */
+  RELEASE: z.string().min(1).max(100).optional(),
+  /** Where unexpected errors go: Sentry, or anything that takes its reports. Off when unset. */
+  SENTRY_DSN: z.url().optional(),
+  /** Operators get one email about failed jobs per interval at most. */
+  ALERT_INTERVAL_MINUTES: z.coerce.number().int().min(1).max(1_440).default(15),
   /** Where people reach whoever runs this deployment; shown in emails and legal texts. */
   SUPPORT_EMAIL: z.email().optional(),
 });
@@ -273,6 +281,9 @@ export interface AppConfig {
   defaultPlan: string;
   retention: { graceMs: number; evidenceMs: number; pageCopiesMs: number; cron: string };
   supportEmail: string | null;
+  deployment: { name: string; release: string | null };
+  sentry: { endpoint: string; publicKey: string } | null;
+  alertIntervalMs: number;
 }
 
 export interface AiPrice {
@@ -416,11 +427,27 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       cron: env.MAINTENANCE_CRON,
     },
     supportEmail: env.SUPPORT_EMAIL ?? null,
+    deployment: { name: env.DEPLOYMENT_NAME ?? env.NODE_ENV, release: env.RELEASE ?? null },
+    sentry: env.SENTRY_DSN ? parseSentryDsn(env.SENTRY_DSN) : null,
+    alertIntervalMs: env.ALERT_INTERVAL_MINUTES * 60_000,
   };
 }
 
 /** The workspace's Figma token travels with every request: never in clear in production. */
 /** An API base without its trailing slash; API keys travel to it, so HTTPS in production. */
+/** `https://<public key>@<host>[/path]/<project id>` → where reports are posted, and with which key. */
+function parseSentryDsn(raw: string): AppConfig['sentry'] {
+  const { protocol, host, username, pathname } = new URL(raw);
+  const [, path = '', project = ''] = /^(.*)\/([^/]+)$/.exec(pathname) ?? [];
+  if (!username || !project) {
+    throw new Error('SENTRY_DSN must look like https://<key>@<host>/<project id>');
+  }
+  return {
+    endpoint: `${protocol}//${host}${path}/api/${project}/envelope/`,
+    publicKey: username,
+  };
+}
+
 function parseArtifacts(env: z.infer<typeof envSchema>): AppConfig['artifacts'] {
   if (env.ARTIFACTS_DRIVER === 'file') {
     return { driver: 'file', dir: env.ARTIFACTS_DIR };

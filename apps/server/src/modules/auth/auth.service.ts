@@ -119,14 +119,16 @@ export class AuthService {
   async me(userId: string): Promise<MeResponse> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, name: true, email: true },
+      select: { id: true, name: true, email: true, isOperator: true },
     });
     if (!user) {
       throw AppError.unauthenticated();
     }
+    const { isOperator, ...person } = user;
     const { graceMs, evidenceMs } = this.config.retention;
     return {
-      user,
+      user: person,
+      operator: isOperator,
       organizations: await this.organizations.listForUser(userId),
       retention: { graceDays: graceMs / DAY_MS, evidenceDays: evidenceMs / DAY_MS },
     };

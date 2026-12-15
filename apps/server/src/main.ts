@@ -5,6 +5,7 @@ import { Logger } from 'nestjs-pino';
 import { AppModule } from './app.module.js';
 import { configureApp } from './bootstrap.js';
 import { loadAppConfig } from './common/config/app-config.js';
+import { exitOnCrash } from './common/observability/crash.js';
 
 const config = loadAppConfig();
 const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(config), {
@@ -13,6 +14,7 @@ const app = await NestFactory.create<NestExpressApplication>(AppModule.forRoot(c
   rawBody: true,
 });
 app.useLogger(app.get(Logger));
+exitOnCrash(app, 'qa-api');
 configureApp(app, config);
 await app.listen(config.apiPort);
 app.get(Logger).log(`API listening on :${config.apiPort}`);

@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import { type QueueName, type StageJobPayload, stageJobPayloadSchema } from '@qa/core';
+import { type StageJobPayload, stageJobPayloadSchema } from '@qa/core';
 import { type Job, UnrecoverableError } from 'bullmq';
-import type { QueueHandler } from '../../worker/queue-handler.js';
 import { type FinishedJobStatus, RunLifecycleService } from './run-lifecycle.service.js';
 
 export interface ModuleJobOutcome {
@@ -49,20 +48,5 @@ export class ModuleJobRunner {
       );
       throw error;
     }
-  }
-}
-
-/** Stands in for module queues whose engine is not built yet, so runs complete end-to-end. */
-export class PlaceholderModuleHandler implements QueueHandler {
-  constructor(
-    readonly queue: QueueName,
-    private readonly runner: ModuleJobRunner,
-  ) {}
-
-  handle(job: Job): Promise<void> {
-    return this.runner.run(job, async () => ({
-      status: 'SKIPPED',
-      result: { reason: 'NOT_IMPLEMENTED', message: 'This check arrives in a later phase' },
-    }));
   }
 }

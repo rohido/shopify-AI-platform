@@ -226,6 +226,18 @@ ages evidence:
 Admins restore a deleted project from the Projects page. A deleted workspace comes back with
 `pnpm --filter @qa/server workspace:restore <slug>` (without a slug it lists them).
 
+## Operating the platform
+
+```bash
+pnpm --filter @qa/server operator:set you@example.com on   # you need an account first
+```
+
+Operators see the **Operations** page (queues, workers, failed jobs) and get an email when jobs fail.
+With `SENTRY_DSN` set, unexpected errors of the API, workers and web app also go to Sentry, or to
+anything that takes its reports (GlitchTip…). Logs are JSON lines on stdout;
+`DEPLOYMENT_NAME` and `RELEASE` mark them. On AWS, `infra/terraform/modules/monitoring` turns them into
+metrics and alarms.
+
 ## Email
 
 The API and worker send email through `MAIL_DRIVER`: `file` (default) writes every message to

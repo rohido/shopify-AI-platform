@@ -29,7 +29,10 @@ import type { Prisma } from '../src/generated/prisma/client.js';
 import { schedulerId } from '../src/modules/automation/automation.service.js';
 import { ScheduleHandler } from '../src/modules/automation/schedule.handler.js';
 import { EvidenceRetentionService } from '../src/modules/retention/evidence-retention.service.js';
-import { MaintenanceHandler } from '../src/modules/retention/maintenance.handler.js';
+import {
+  MAINTENANCE_JOB,
+  MaintenanceHandler,
+} from '../src/modules/retention/maintenance.handler.js';
 import {
   createTestApp,
   createTestWorker,
@@ -49,7 +52,7 @@ describe('retention and erasure (P13-10)', () => {
   let storage: ArtifactStorage;
   let owner: TestUser;
   const org = () => ({ 'x-organization-id': owner.orgId });
-  const maintain = () => worker.get(MaintenanceHandler).handle();
+  const maintain = () => worker.get(MaintenanceHandler).handle({ name: MAINTENANCE_JOB } as Job);
   const stored = async (key: string) => (await storage.get(key)) !== null;
 
   beforeAll(async () => {

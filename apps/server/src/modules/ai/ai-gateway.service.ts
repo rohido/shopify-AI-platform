@@ -5,11 +5,11 @@ import type { AiTask } from '@qa/core';
 import { type AiPrice, APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { toJsonValue } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
+import { redactPrivate } from '../../common/privacy/redaction.js';
 import { DAY_MS } from '../../common/time/day.js';
 import { AiService, type AiTaskRequest } from './ai.service.js';
 import { AiBudgetService, type AiScope } from './ai-budget.service.js';
 import { costMicroUsd } from './ai-costs.js';
-import { redactForAi } from './redaction.js';
 
 /**
  * Who may see what a request holds (D-063, D-072). PUBLIC: nothing of the store's own, such as
@@ -77,7 +77,7 @@ export class AiGatewayService {
     }
     const prepared: AiTaskRequest<T> = {
       ...rest,
-      input: redactForAi(rest.input).text,
+      input: redactPrivate(rest.input).text,
       maxOutputTokens: rest.maxOutputTokens ?? this.config.ai.maxOutputTokens,
     };
     const model = this.ai.modelFor(task);

@@ -4,6 +4,7 @@ import { ConfigModule } from './common/config/config.module.js';
 import { CryptoModule } from './common/crypto/secret-box.js';
 import { LoggingModule } from './common/logging/logging.module.js';
 import { MailModule } from './common/mail/mail.module.js';
+import { ObservabilityModule } from './common/observability/error-reporter.js';
 import { PrismaModule } from './common/prisma/prisma.module.js';
 import { QueueModule } from './common/queue/queue.module.js';
 import { RedisModule } from './common/redis/redis.module.js';
@@ -22,6 +23,7 @@ import { FigmaWorkerModule } from './modules/figma/figma.module.js';
 import { FigmaSyncHandler } from './modules/figma/figma-sync.handler.js';
 import { NotificationHandler } from './modules/notifications/notification.handler.js';
 import { NotificationsWorkerModule } from './modules/notifications/notifications-worker.module.js';
+import { OperationsWorkerModule } from './modules/operations/operations.module.js';
 import { OrchestratorHandler } from './modules/orchestrator/orchestrator.handler.js';
 import { OrchestratorModule } from './modules/orchestrator/orchestrator.module.js';
 import { OutboxDispatcher } from './modules/outbox/outbox-dispatcher.service.js';
@@ -50,6 +52,7 @@ export class WorkerModule {
       imports: [
         ConfigModule.forRoot(config),
         LoggingModule.forRoot(config, 'qa-worker'),
+        ObservabilityModule,
         PrismaModule,
         RedisModule,
         QueueModule,
@@ -69,6 +72,7 @@ export class WorkerModule {
         FigmaWorkerModule,
         AiWorkerModule,
         MaintenanceModule,
+        OperationsWorkerModule,
       ],
       providers: [
         OutboxDispatcher,

@@ -1,3 +1,4 @@
+import { hostname } from 'node:os';
 import { type DynamicModule, Module } from '@nestjs/common';
 import { API_PREFIX } from '@qa/core';
 import { LoggerModule } from 'nestjs-pino';
@@ -28,7 +29,12 @@ export class LoggingModule {
             level: config.logLevel,
             redact: { paths: REDACTED_LOG_PATHS, censor: '[redacted]' },
             autoLogging: { ignore: (req) => req.url?.startsWith(`/${API_PREFIX}/health`) ?? false },
-            customProps: () => ({ service }),
+            base: {
+              service,
+              hostname: hostname(),
+              deployment: config.deployment.name,
+              ...(config.deployment.release ? { release: config.deployment.release } : {}),
+            },
             // Log what's needed to trace a request, not every header (less noise, less exposure).
             serializers: {
               req: (req: { id: unknown; method: string; url: string }) => ({

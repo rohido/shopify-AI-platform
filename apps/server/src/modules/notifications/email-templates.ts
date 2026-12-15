@@ -132,3 +132,32 @@ export function workspaceDeletedEmail(input: {
   );
   return { subject, html, text: [what, then, back].join('\n') };
 }
+
+/** For the platform's operators: what failed since the last such email, queue by queue. */
+export function jobsFailedEmail(input: {
+  failures: { queue: string; count: number; reasons: string[] }[];
+  url: string;
+}): Omit<OutgoingMail, 'to'> {
+  const total = input.failures.reduce((sum, { count }) => sum + count, 0);
+  const jobs = `${total} ${total === 1 ? 'job' : 'jobs'} failed`;
+  const line = (failure: (typeof input.failures)[number]) => `${failure.queue}: ${failure.count}`;
+  const html = shell(
+    jobs,
+    `${input.failures
+      .map(
+        (failure) =>
+          `<p style="font-size:14px;margin:12px 0 4px"><strong>${esc(line(failure))}</strong></p><ul style="font-size:13px;margin:0;padding-left:18px;color:#52525b">${failure.reasons.map((reason) => `<li>${esc(reason || 'No reason given')}</li>`).join('')}</ul>`,
+      )
+      .join('')}${button(input.url, 'Open the queues')}`,
+    'You receive this because you operate this platform.',
+  );
+  const text = [
+    jobs,
+    ...input.failures.flatMap((failure) => [
+      line(failure),
+      ...failure.reasons.map((reason) => `- ${reason || 'No reason given'}`),
+    ]),
+    input.url,
+  ].join('\n');
+  return { subject: jobs, html, text };
+}

@@ -2,10 +2,11 @@
 
 import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from 'next-themes';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { isApiError } from '@/lib/api/client';
+import { reportError } from '@/lib/report-error';
 
 declare module '@tanstack/react-query' {
   interface Register {
@@ -45,8 +46,28 @@ function createQueryClient(): QueryClient {
   });
 }
 
+/** Errors in event handlers and promises reach no error page: they are reported from here. */
+function useErrorReports(): void {
+  useEffect(() => {
+    const onError = (event: ErrorEvent) => reportError(event.error ?? event.message);
+    const onRejection = (event: PromiseRejectionEvent) => {
+      // What the API refused was handled or shown where it was asked.
+      if (!isApiError(event.reason)) {
+        reportError(event.reason);
+      }
+    };
+    window.addEventListener('error', onError);
+    window.addEventListener('unhandledrejection', onRejection);
+    return () => {
+      window.removeEventListener('error', onError);
+      window.removeEventListener('unhandledrejection', onRejection);
+    };
+  }, []);
+}
+
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(createQueryClient);
+  useErrorReports();
   return (
     <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange>
       <QueryClientProvider client={queryClient}>

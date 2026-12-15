@@ -7,7 +7,8 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { ApiErrorBody, ErrorCode } from '@qa/core';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
+import { ErrorReporter } from '../observability/error-reporter.js';
 import { AppError } from './app-error.js';
 
 const STATUS_TO_CODE: Partial<Record<number, ErrorCode>> = {
@@ -33,11 +34,22 @@ function isPrismaUniqueViolation(error: unknown): boolean {
 export class ApiExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(ApiExceptionFilter.name);
 
+  constructor(private readonly errors: ErrorReporter) {}
+
   catch(exception: unknown, host: ArgumentsHost): void {
     const response = host.switchToHttp().getResponse<Response>();
     const body = this.toBody(exception);
     if (body.statusCode >= 500) {
       this.logger.error(exception instanceof Error ? exception.stack : String(exception));
+      // An AppError is an answer we chose (a store that can't be reached…), not a surprise.
+      if (!(exception instanceof AppError)) {
+        const { method, route } = host.switchToHttp().getRequest<Request>();
+        this.errors.capture(exception, {
+          service: 'qa-api',
+          // The route's pattern, never the address asked for: it can hold ids and tokens.
+          tags: { route: `${method} ${String(route?.path ?? 'unknown')}` },
+        });
+      }
     }
     if (response.headersSent) {
       return;

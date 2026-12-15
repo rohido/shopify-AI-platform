@@ -15,6 +15,7 @@
     "start:worker": "node dist/worker.js",
     "ai:eval": "node --env-file-if-exists=.env dist/ai-eval.js",
     "plan:set": "node --env-file-if-exists=.env dist/set-plan.js",
+    "operator:set": "node --env-file-if-exists=.env dist/set-operator.js",
     "workspace:restore": "node --env-file-if-exists=.env dist/restore-workspace.js",
     "typecheck": "prisma generate && tsc --noEmit",
     "test": "vitest run",

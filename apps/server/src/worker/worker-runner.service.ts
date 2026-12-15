@@ -5,14 +5,10 @@ import {
   type OnApplicationBootstrap,
   type OnApplicationShutdown,
 } from '@nestjs/common';
-import { MODULE_QUEUES, type QueueName } from '@qa/core';
 import { Worker } from 'bullmq';
 import { APP_CONFIG, type AppConfig } from '../common/config/app-config.js';
 import { bullConnection } from '../common/queue/queue.service.js';
-import {
-  ModuleJobRunner,
-  PlaceholderModuleHandler,
-} from '../modules/orchestrator/module-job.runner.js';
+import { JobFailuresService } from '../modules/operations/job-failures.service.js';
 import { QUEUE_HANDLERS, type QueueHandler } from './queue-handler.js';
 
 /**
@@ -27,24 +23,21 @@ export class WorkerRunnerService implements OnApplicationBootstrap, OnApplicatio
   constructor(
     @Inject(APP_CONFIG) private readonly config: AppConfig,
     @Inject(QUEUE_HANDLERS) private readonly handlers: QueueHandler[],
-    private readonly moduleJobs: ModuleJobRunner,
+    private readonly failures: JobFailuresService,
   ) {}
 
   onApplicationBootstrap(): void {
     const byQueue = new Map(this.handlers.map((handler) => [handler.queue, handler]));
     for (const queue of this.config.workerQueues) {
-      const handler = byQueue.get(queue) ?? this.placeholderFor(queue);
+      const handler = byQueue.get(queue);
       if (!handler) {
-        this.logger.debug({ queue }, 'No handler implemented yet; queue not consumed');
-        continue;
+        throw new Error(`No handler is registered for the queue ${queue}`);
       }
       const worker = new Worker(queue, (job) => handler.handle(job), {
         connection: bullConnection(this.config),
         concurrency: this.config.workerConcurrency,
       });
-      worker.on('failed', (job, error) =>
-        this.logger.warn({ queue, jobId: job?.id, err: error }, 'Job failed'),
-      );
+      worker.on('failed', (job, error) => void this.failures.noted(queue, job, error));
       worker.on('error', (error) => this.logger.error({ queue, err: error }, 'Worker error'));
       this.workers.push(worker);
     }
@@ -56,11 +49,5 @@ export class WorkerRunnerService implements OnApplicationBootstrap, OnApplicatio
   /** Waits for in-flight jobs, then disconnects (graceful shutdown on SIGTERM). */
   async onApplicationShutdown(): Promise<void> {
     await Promise.all(this.workers.map((worker) => worker.close()));
-  }
-
-  private placeholderFor(queue: QueueName): QueueHandler | undefined {
-    return MODULE_QUEUES.includes(queue)
-      ? new PlaceholderModuleHandler(queue, this.moduleJobs)
-      : undefined;
   }
 }

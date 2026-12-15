@@ -44,7 +44,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   return (
     <OrgProvider organizations={me.data.organizations} retention={me.data.retention}>
       <SidebarProvider>
-        <AppSidebar user={me.data.user} />
+        <AppSidebar user={me.data.user} operator={me.data.operator} />
         {/* A flex item grows to its widest content (wide tables) unless allowed to shrink. */}
         <SidebarInset className="min-w-0">
           <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur">

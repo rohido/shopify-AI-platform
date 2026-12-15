@@ -221,6 +221,8 @@ model User {
   /// Stored trimmed and lower-cased.
   email        String       @unique
   passwordHash String?      @map("password_hash")
+  /// Runs the platform itself (P13-05); given on the server with `operator:set` only.
+  isOperator   Boolean      @default(false) @map("is_operator")
   authProvider AuthProvider @default(PASSWORD) @map("auth_provider")
   createdAt    DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt    DateTime     @updatedAt @map("updated_at") @db.Timestamptz(3)

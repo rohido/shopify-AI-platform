@@ -189,6 +189,11 @@ docs/           PLAN.md (status), DECISIONS.md (why)
 - Keys of stored files come from `common/storage/artifact-keys.ts` only: kind, then project, then audit
   (D-075). S3 lifecycle rules and erasure go by those prefixes, so a key built elsewhere is never
   cleaned up.
+- Throw bullmq's `UnrecoverableError` only for what the store or its owner has to fix: such failures
+  alert nobody (D-078). Everything else that fails for good goes to the error service and into the
+  operators' email. Log messages monitoring looks for live in `operations/log-messages.ts`.
+- Error reports never carry a request, an id or a name: pass `ErrorReporter.capture` tags with the
+  route's pattern or the queue, nothing else.
 - Deleting only marks; `ErasureService` erases after the grace period (D-076). A new table gets a
   cascading relation to its project or workspace, or is added there: `retention.test.ts` looks
   through every table with a `project_id` or `organization_id`. New data taken from the store's app
