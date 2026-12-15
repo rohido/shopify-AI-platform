@@ -7,6 +7,7 @@ import {
   MinRole,
   type OrgContext,
 } from '../../common/http/request-context.js';
+import { BillingModule } from '../billing/billing.module.js';
 import { OperationsWorkerModule } from '../operations/operations.module.js';
 import { OrgGuard } from '../organizations/org.guard.js';
 import { OrganizationsModule } from '../organizations/organizations.module.js';
@@ -17,7 +18,7 @@ import { MaintenanceHandler } from './maintenance.handler.js';
 import { WorkspaceDeletionService } from './workspace-deletion.service.js';
 
 /** Erasing for good: used by Shopify's webhooks and the nightly clean-up. */
-@Module({ providers: [ErasureService], exports: [ErasureService] })
+@Module({ imports: [BillingModule], providers: [ErasureService], exports: [ErasureService] })
 export class ErasureModule {}
 
 /** Worker side: the nightly clean-up. */
@@ -46,7 +47,7 @@ export class WorkspaceDeletionController {
 }
 
 @Module({
-  imports: [OrganizationsModule, TestRunsModule],
+  imports: [BillingModule, OrganizationsModule, TestRunsModule],
   controllers: [WorkspaceDeletionController],
   providers: [WorkspaceDeletionService],
 })

@@ -36,6 +36,9 @@ export function formatDate(iso: string): string {
   return dateFormatter.format(new Date(iso));
 }
 
+/** "2,000" */
+export const formatNumber = (value: number): string => value.toLocaleString('en');
+
 /** "1m 05s", "12s", "—" when the interval hasn't started. */
 export function formatDuration(startIso: string | null, endIso: string | null): string {
   if (!startIso) {

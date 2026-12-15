@@ -17,13 +17,12 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { usePlanUsage } from '@/lib/api/plans';
-import { MODULE_INFO, MODULE_ORDER } from '@/lib/modules';
-import { auditsCovered, planDay, planMonth } from '@/lib/plans';
+import { formatNumber } from '@/lib/format';
+import { auditsCovered, featuresOf, planDay, planMonth } from '@/lib/plans';
 import { cn } from '@/lib/utils';
 
-const number = (value: number) => value.toLocaleString('en');
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 });
-const browserTime = (minutes: number) => `${number(minutes)} min`;
+const browserTime = (minutes: number) => `${formatNumber(minutes)} min`;
 
 /**
  * One figure of the month, with a bar when the plan sets a limit. The bar's colour only repeats
@@ -53,9 +52,12 @@ function Figure({
         {label}
       </p>
       <p className="text-lg leading-none font-semibold">
-        {value ?? number(used)}
+        {value ?? formatNumber(used)}
         {limit === null ? null : (
-          <span className="text-sm font-normal text-muted-foreground"> of {number(limit)}</span>
+          <span className="text-sm font-normal text-muted-foreground">
+            {' '}
+            of {formatNumber(limit)}
+          </span>
         )}
       </p>
       {limit === null ? null : (
@@ -110,7 +112,7 @@ function Figures({ usage }: { usage: PlanUsageDto }) {
         note={
           plan.auditsPerStore === null
             ? undefined
-            : `Up to ${number(plan.auditsPerStore)} per store`
+            : `Up to ${formatNumber(plan.auditsPerStore)} per store`
         }
         warning={
           audits !== null && usage.month.audits >= audits
@@ -122,7 +124,9 @@ function Figures({ usage }: { usage: PlanUsageDto }) {
         label="Pages crawled this month"
         used={usage.month.pages}
         note={
-          plan.pagesPerAudit === null ? undefined : `Up to ${number(plan.pagesPerAudit)} per audit`
+          plan.pagesPerAudit === null
+            ? undefined
+            : `Up to ${formatNumber(plan.pagesPerAudit)} per audit`
         }
       />
       <Figure
@@ -143,16 +147,8 @@ function Figures({ usage }: { usage: PlanUsageDto }) {
 
 /** What the plan includes and leaves out, in the words of the rest of the app. */
 function Coverage({ plan }: { plan: PlanUsageDto['plan'] }) {
-  const features = [
-    ...MODULE_ORDER.map((module) => ({
-      name: MODULE_INFO[module].label,
-      included: plan.modules.includes(module),
-    })),
-    { name: 'Figma comparison', included: plan.figma },
-    { name: 'AI', included: plan.aiBudgetUsd !== 0 },
-  ];
   const names = (included: boolean) =>
-    features
+    featuresOf(plan)
       .filter((feature) => feature.included === included)
       .map((feature) => feature.name)
       .join(', ');
@@ -193,10 +189,10 @@ function StoresTable({ usage }: { usage: PlanUsageDto }) {
                 <span className="block text-xs text-muted-foreground">{store.domain}</span>
               </TableCell>
               <TableCell className="text-right tabular-nums">
-                {number(store.audits)}
-                {auditsPerStore === null ? '' : ` of ${number(auditsPerStore)}`}
+                {formatNumber(store.audits)}
+                {auditsPerStore === null ? '' : ` of ${formatNumber(auditsPerStore)}`}
               </TableCell>
-              <TableCell className="text-right tabular-nums">{number(store.pages)}</TableCell>
+              <TableCell className="text-right tabular-nums">{formatNumber(store.pages)}</TableCell>
               <TableCell className="text-right tabular-nums">
                 {browserTime(store.browserMinutes)}
               </TableCell>

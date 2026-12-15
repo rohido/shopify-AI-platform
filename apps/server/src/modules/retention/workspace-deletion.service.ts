@@ -7,6 +7,7 @@ import { MailService } from '../../common/mail/mail.module.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { after } from '../../common/time/day.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
+import { BillingService } from '../billing/billing.service.js';
 import { workspaceDeletedEmail } from '../notifications/email-templates.js';
 import { TestRunsService } from '../test-runs/test-runs.service.js';
 
@@ -25,6 +26,7 @@ export class WorkspaceDeletionService {
     private readonly testRuns: TestRunsService,
     private readonly auditLog: AuditLogService,
     private readonly mail: MailService,
+    private readonly billing: BillingService,
   ) {}
 
   async delete(
@@ -62,6 +64,7 @@ export class WorkspaceDeletionService {
         resourceId: organizationId,
       });
     });
+    await this.billing.workspaceDeleted(organizationId);
     const actor = workspace.members.find(({ userId }) => userId === actorUserId);
     await this.tell(
       organizationId,

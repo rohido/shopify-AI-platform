@@ -3,6 +3,7 @@ import {
   AI_TASKS,
   type AiTask,
   ALL_QUEUES,
+  type BillingInterval,
   DEFAULT_PLANS,
   isAiTask,
   isQueueName,
@@ -191,6 +192,21 @@ const envSchema = z.object({
   PLANS: z.string().default('{}'),
   /** Plan of workspaces without one of their own: INTERNAL has no limits; a public launch uses FREE. */
   DEFAULT_PLAN: z.string().default('INTERNAL'),
+  /** Selling plans through Stripe (D-079); both keys or neither. Off: plans are set by hand. */
+  STRIPE_SECRET_KEY: z.string().min(1).optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().min(1).optional(),
+  /**
+   * Which Stripe prices belong to which plan: `{"PRO":{"month":"price_…","year":"price_…"}}`. After a
+   * price change name the new one first and keep the old, `["price_new","price_old"]`: customers on it
+   * keep their plan.
+   */
+  STRIPE_PRICES: z.string().default('{}'),
+  /** Let Stripe Tax work out sales tax (has to be set up in the Stripe account first). */
+  STRIPE_TAX: z.stringbool().default(false),
+  /** Stripe's API; a local mock in development and tests. */
+  STRIPE_API_URL: z.url().default('https://api.stripe.com'),
+  /** Days a workspace's first subscription is free. */
+  BILLING_TRIAL_DAYS: z.coerce.number().int().min(0).max(90).default(0),
   /**
    * Days between deleting a project or workspace (or a store losing its app) and erasing it for
    * good (D-076). Shopify's terms allow 30 at most for data that came through an app.
@@ -279,6 +295,17 @@ export interface AppConfig {
   /** Plans by id, and the one workspaces are on by default (D-073). */
   plans: Readonly<Record<string, Plan>>;
   defaultPlan: string;
+  billing: {
+    trialDays: number;
+    stripe: {
+      secretKey: string;
+      webhookSecret: string;
+      apiUrl: string;
+      tax: boolean;
+      /** Price ids by plan and interval: the first is offered, the rest are still recognized. */
+      prices: Readonly<Record<string, Partial<Record<BillingInterval, string[]>>>>;
+    };
+  } | null;
   retention: { graceMs: number; evidenceMs: number; pageCopiesMs: number; cron: string };
   supportEmail: string | null;
   deployment: { name: string; release: string | null };
@@ -340,6 +367,7 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
     throw new Error(`Invalid environment configuration:\n${problems}`);
   }
   const env = result.data;
+  const plans = parsePlans(env.PLANS, env.DEFAULT_PLAN);
   return {
     env: env.NODE_ENV,
     isProduction: env.NODE_ENV === 'production',
@@ -419,7 +447,8 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       visualMaxCaptures: env.AI_VISUAL_MAX_CAPTURES,
       uxMaxScreens: env.AI_UX_MAX_SCREENS,
     },
-    ...parsePlans(env.PLANS, env.DEFAULT_PLAN),
+    ...plans,
+    billing: parseBilling(env, plans),
     retention: {
       graceMs: env.ERASURE_GRACE_DAYS * DAY_MS,
       evidenceMs: env.EVIDENCE_RETENTION_DAYS * DAY_MS,
@@ -561,6 +590,68 @@ function parsePlans(raw: string, defaultPlan: string): Pick<AppConfig, 'plans' |
     throw new Error(`DEFAULT_PLAN "${defaultPlan}" isn't one of ${Object.keys(plans).join(', ')}`);
   }
   return { plans, defaultPlan };
+}
+
+const priceIds = z
+  .union([z.string().min(1), z.array(z.string().min(1)).min(1)])
+  .transform((ids) => (typeof ids === 'string' ? [ids] : ids));
+const stripePricesSchema = z.record(
+  planIdSchema,
+  z
+    .strictObject({ month: priceIds.optional(), year: priceIds.optional() })
+    .refine(({ month, year }) => month ?? year, 'needs a month or year price'),
+);
+
+function parseBilling(
+  env: z.infer<typeof envSchema>,
+  { plans, defaultPlan }: Pick<AppConfig, 'plans' | 'defaultPlan'>,
+): AppConfig['billing'] {
+  const { STRIPE_SECRET_KEY: secretKey, STRIPE_WEBHOOK_SECRET: webhookSecret } = env;
+  if (!secretKey && !webhookSecret) {
+    return null;
+  }
+  if (!secretKey || !webhookSecret) {
+    throw new Error('Set both STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET, or neither');
+  }
+  let raw: unknown;
+  try {
+    raw = JSON.parse(env.STRIPE_PRICES);
+  } catch {
+    throw new Error('STRIPE_PRICES must be a JSON object of plan id → prices');
+  }
+  const parsed = stripePricesSchema.safeParse(raw);
+  if (!parsed.success) {
+    throw new Error(`STRIPE_PRICES is invalid: ${z.prettifyError(parsed.error)}`);
+  }
+  const prices = parsed.data;
+  const unknown = Object.keys(prices).filter((id) => !plans[id]);
+  if (Object.keys(prices).length === 0 || unknown.length > 0) {
+    throw new Error(
+      unknown.length > 0
+        ? `STRIPE_PRICES names plans that aren’t configured: ${unknown.join(', ')}`
+        : 'STRIPE_PRICES names no plan to sell',
+    );
+  }
+  const all = Object.values(prices).flatMap(({ month = [], year = [] }) => [...month, ...year]);
+  if (new Set(all).size < all.length) {
+    throw new Error('STRIPE_PRICES gives one price to two plans or intervals');
+  }
+  if (plans[defaultPlan]?.auditsPerStore === null) {
+    // It is what a workspace falls back to when its subscription ends.
+    throw new Error(
+      `With plans for sale, DEFAULT_PLAN can’t be ${defaultPlan}, which has no limits: use FREE`,
+    );
+  }
+  return {
+    trialDays: env.BILLING_TRIAL_DAYS,
+    stripe: {
+      secretKey,
+      webhookSecret,
+      apiUrl: parseApiUrl('STRIPE_API_URL', env.STRIPE_API_URL, env.NODE_ENV === 'production'),
+      tax: env.STRIPE_TAX,
+      prices,
+    },
+  };
 }
 
 function parseShopifyApp(clientId?: string, clientSecret?: string): AppConfig['shopifyApp'] {

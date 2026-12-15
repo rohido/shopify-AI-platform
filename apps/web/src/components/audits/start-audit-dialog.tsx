@@ -31,6 +31,7 @@ import { FieldError, FieldGroup, FieldLegend, FieldSet } from '@/components/ui/f
 import { Spinner } from '@/components/ui/spinner';
 import { usePlanUsage } from '@/lib/api/plans';
 import { useStartTestRun } from '@/lib/api/test-runs';
+import { formatNumber } from '@/lib/format';
 import { applyServerErrors } from '@/lib/forms';
 import { MODULE_INFO, MODULE_ORDER } from '@/lib/modules';
 import { auditAllowance } from '@/lib/plans';
@@ -111,8 +112,8 @@ function StartAuditForm({
     pagesPerAudit === null
       ? undefined
       : Number(form.watch('maxPages')) > pagesPerAudit
-        ? `Your plan covers ${pagesPerAudit.toLocaleString('en')}: the audit stops there`
-        : `Your plan covers up to ${pagesPerAudit.toLocaleString('en')} per audit`;
+        ? `Your plan covers ${formatNumber(pagesPerAudit)}: the audit stops there`
+        : `Your plan covers up to ${formatNumber(pagesPerAudit)} per audit`;
   const levelOf = (chosen: FormOutput['securityScanLevel']) =>
     unavailable(chosen) === null ? chosen : 'PASSIVE';
 

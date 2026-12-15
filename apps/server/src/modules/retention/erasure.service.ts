@@ -6,6 +6,7 @@ import { ARTIFACT_KINDS, projectPrefix } from '../../common/storage/artifact-key
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
 import { Prisma } from '../../generated/prisma/client.js';
 import { schedulerId } from '../automation/automation.service.js';
+import { BillingService } from '../billing/billing.service.js';
 import { purgeStoreData } from '../store/store-data.writer.js';
 
 /**
@@ -20,6 +21,7 @@ export class ErasureService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly queues: QueueService,
+    private readonly billing: BillingService,
     @Inject(ARTIFACT_STORAGE) private readonly storage: ArtifactStorage,
   ) {}
 
@@ -36,6 +38,8 @@ export class ErasureService {
 
   /** A workspace with every project, its people's access, its audit log and its emails. */
   async eraseWorkspace(organizationId: string): Promise<void> {
+    // First, and it may throw: nobody may go on paying for a workspace that is gone.
+    await this.billing.workspaceErased(organizationId);
     const projects = await this.prisma.project.findMany({
       where: { organizationId },
       select: { id: true },

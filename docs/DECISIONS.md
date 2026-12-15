@@ -1756,3 +1756,30 @@ The Dockerfile from Phase 0 no longer built (it copied one package of seven) and
   alarms by email: no worker for five minutes, a job waiting too long, many failed jobs, many server
   errors. No agent and no metrics library; about 2 dollars a month. A test keeps the messages and the
   module together.
+
+### D-079 · Selling plans: the provider's pages, its subscription is the truth (Phase 13) · 2026-12-15
+
+- **Stripe, for workspaces that subscribe directly.** Its checkout and customer portal take the
+  payment and handle cards, invoices, tax, changing and cancelling, so no card data ever reaches us
+  and little had to be built. Keys, prices and trial are configuration. Without keys nothing is sold
+  and plans are set by hand (`plan:set`), as before.
+- **Prices live in Stripe, limits in `PLANS`;** `STRIPE_PRICES` ties them together. The page shows the
+  amounts it reads from Stripe, so the two can't drift apart. After a price change the old price ids
+  stay listed and their customers keep their plan. A subscription on a price nobody listed keeps the
+  plan it has, and the error is reported.
+- **A message only says “look again”.** It names a subscription; we read that from Stripe, one at a
+  time, and lay it over the workspace, so duplicates, order and lost messages don't matter. The
+  browser's return from the payment does the same: the plan changes at once.
+- **The plan changes only when the subscription does.** A plan an operator set by hand outlives
+  renewals, and the end of a subscription takes away only the plan it gave. A failed payment keeps the
+  plan while Stripe tries again. When it is over, the workspace falls back to `DEFAULT_PLAN`, which
+  therefore needs limits. Nothing is deleted: being over a limit only stops new audits and additions
+  (D-073).
+- **Never two subscriptions for one workspace.** Before a payment page opens, Stripe is asked whether
+  one runs already, and pages opened earlier are closed. A trial is given once per workspace.
+- **Deleted workspaces aren't charged.** Deleting one lets its subscription run out; erasing it ends the
+  subscription, and a workspace whose subscription can't be ended stays until it can.
+- **Behind an interface** (`BillingProvider`), because a second provider is likely: an app in Shopify's
+  App Store has to bill through Shopify (`docs/SHOPIFY-APP-STORE.md`), and Stripe opens new accounts
+  in India by invitation only. A merchant of record takes more per payment but also takes care of
+  sales tax worldwide; it would fit the same interface.

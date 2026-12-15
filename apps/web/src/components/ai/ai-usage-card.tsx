@@ -97,6 +97,79 @@ function BudgetForm({ usage }: { usage: AiUsageDto }) {
   );
 }
 
+/** Where the month's budget comes from, unless an admin set it. */
+function budgetSource({ customBudgetUsd, budgetUsd, planBudgetUsd }: AiUsageDto): string {
+  if (customBudgetUsd !== null) {
+    return '';
+  }
+  return budgetUsd === planBudgetUsd ? ' (what the plan covers)' : ' (platform default)';
+}
+
+/** Requests, tokens and spend of the month, in all and by task. */
+function Spending({ usage }: { usage: AiUsageDto }) {
+  return (
+    <>
+      <div className="space-y-2">
+        <p className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
+          <span className="text-lg font-medium tabular-nums">{formatUsd(usage.spentUsd)}</span>
+          <span className="text-muted-foreground">
+            of {formatUsd(usage.budgetUsd)}
+            {budgetSource(usage)}
+          </span>
+        </p>
+        <Progress
+          value={
+            usage.budgetUsd === 0 ? 100 : Math.min(100, (usage.spentUsd / usage.budgetUsd) * 100)
+          }
+          aria-label="AI budget used this month"
+        />
+        <p className="text-sm text-muted-foreground">
+          {usage.calls} {usage.calls === 1 ? 'request' : 'requests'} · {usage.cachedCalls} answered
+          from the cache
+          {usage.failedCalls > 0 ? ` · ${usage.failedCalls} failed` : ''} ·{' '}
+          {tokens(usage.inputTokens)} tokens in ({tokens(usage.cachedInputTokens)} cached),{' '}
+          {tokens(usage.outputTokens)} out
+        </p>
+        <p className="text-sm text-muted-foreground">
+          {usage.privateDataAllowed
+            ? 'Data only the store’s admin sees may be sent to the AI provider.'
+            : 'Only what the storefront shows publicly is sent to the AI provider, without email addresses, phone numbers or credentials.'}
+        </p>
+      </div>
+      {usage.byTask.length > 0 ? (
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Task</TableHead>
+                <TableHead>Model</TableHead>
+                <TableHead className="text-right">Requests</TableHead>
+                <TableHead className="text-right">From cache</TableHead>
+                <TableHead className="text-right">Spent</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {usage.byTask.map((row) => (
+                <TableRow key={row.task}>
+                  <TableCell>{AI_TASK_LABELS[row.task]}</TableCell>
+                  <TableCell className="font-mono text-xs">{row.model}</TableCell>
+                  <TableCell className="text-right tabular-nums">{row.calls}</TableCell>
+                  <TableCell className="text-right tabular-nums">{row.cachedCalls}</TableCell>
+                  <TableCell className="text-right tabular-nums">
+                    {formatUsd(row.spentUsd)}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">No AI requests this month.</p>
+      )}
+    </>
+  );
+}
+
 /**
  * The workspace's AI spend this month against its budget (P12-02): requests, answers from the
  * cache, tokens and spend by task. Admins set the budget; AI stops for the month when it's used.
@@ -134,67 +207,9 @@ export function AiUsageCard({ editable }: { editable: boolean }) {
                 </AlertDescription>
               </Alert>
             )}
-            <div className="space-y-2">
-              <p className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
-                <span className="text-lg font-medium tabular-nums">
-                  {formatUsd(usage.data.spentUsd)}
-                </span>
-                <span className="text-muted-foreground">
-                  of {formatUsd(usage.data.budgetUsd)}
-                  {usage.data.customBudgetUsd === null ? ' (platform default)' : ''}
-                </span>
-              </p>
-              <Progress
-                value={
-                  usage.data.budgetUsd === 0
-                    ? 100
-                    : Math.min(100, (usage.data.spentUsd / usage.data.budgetUsd) * 100)
-                }
-                aria-label="AI budget used this month"
-              />
-              <p className="text-sm text-muted-foreground">
-                {usage.data.calls} {usage.data.calls === 1 ? 'request' : 'requests'} ·{' '}
-                {usage.data.cachedCalls} answered from the cache
-                {usage.data.failedCalls > 0 ? ` · ${usage.data.failedCalls} failed` : ''} ·{' '}
-                {tokens(usage.data.inputTokens)} tokens in ({tokens(usage.data.cachedInputTokens)}{' '}
-                cached), {tokens(usage.data.outputTokens)} out
-              </p>
-              <p className="text-sm text-muted-foreground">
-                {usage.data.privateDataAllowed
-                  ? 'Data only the store’s admin sees may be sent to the AI provider.'
-                  : 'Only what the storefront shows publicly is sent to the AI provider, without email addresses, phone numbers or credentials.'}
-              </p>
-            </div>
-            {usage.data.byTask.length > 0 ? (
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Task</TableHead>
-                      <TableHead>Model</TableHead>
-                      <TableHead className="text-right">Requests</TableHead>
-                      <TableHead className="text-right">From cache</TableHead>
-                      <TableHead className="text-right">Spent</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {usage.data.byTask.map((row) => (
-                      <TableRow key={row.task}>
-                        <TableCell>{AI_TASK_LABELS[row.task]}</TableCell>
-                        <TableCell className="font-mono text-xs">{row.model}</TableCell>
-                        <TableCell className="text-right tabular-nums">{row.calls}</TableCell>
-                        <TableCell className="text-right tabular-nums">{row.cachedCalls}</TableCell>
-                        <TableCell className="text-right tabular-nums">
-                          {formatUsd(row.spentUsd)}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">No AI requests this month.</p>
-            )}
+            {usage.data.includedInPlan || usage.data.calls > 0 ? (
+              <Spending usage={usage.data} />
+            ) : null}
             {editable && usage.data.includedInPlan ? <BudgetForm usage={usage.data} /> : null}
           </>
         )}

@@ -12,6 +12,7 @@ import Link from 'next/link';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { toast } from 'sonner';
+import { ChoiceBar } from '@/components/common/choice-bar';
 import { ExportButton } from '@/components/common/export-button';
 import { ErrorState, LoadingRows } from '@/components/common/query-state';
 import { AdviceBadge, SeverityBadge } from '@/components/issues/issue-badges';
@@ -312,24 +313,14 @@ function CaptureViewer({
               <div className="space-y-2">
                 {capture.visual ? (
                   <div className="flex flex-wrap items-center gap-2 text-sm">
-                    <fieldset
-                      className="inline-flex rounded-md ring-1 ring-foreground/15"
-                      aria-label="Screenshot view"
-                    >
-                      {VIEW_MODES.filter(
+                    <ChoiceBar
+                      label="Screenshot view"
+                      options={VIEW_MODES.filter(
                         ([value]) => value !== 'diff' || capture.visual?.hasDiff,
-                      ).map(([value, label]) => (
-                        <button
-                          key={value}
-                          type="button"
-                          aria-pressed={mode === value}
-                          onClick={() => setMode(value)}
-                          className={`px-3 py-1.5 first:rounded-l-md last:rounded-r-md ${mode === value ? 'bg-foreground text-background' : 'hover:bg-muted'}`}
-                        >
-                          {label}
-                        </button>
-                      ))}
-                    </fieldset>
+                      )}
+                      value={mode}
+                      onChange={setMode}
+                    />
                     <span className="text-muted-foreground">
                       {(capture.visual.changedRatio * 100).toFixed(2)}% of pixels changed vs
                       baseline

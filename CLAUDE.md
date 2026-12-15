@@ -175,6 +175,11 @@ docs/           PLAN.md (status), DECISIONS.md (why)
   (`withinPlan`), and jobs never look at plans. A new limit goes into `planSchema` and every built-in
   plan. Whatever ends an audit does it in one transaction with `UsageService.recordAudit`, behind a
   status guard, or the audit is metered twice or not at all.
+- The payment provider's subscription is the truth (D-079): a webhook message or the return from a
+  payment page only names it; `BillingService.refresh` reads it and lays it over the workspace. Never
+  act on a message's payload, and keep everything that is Stripe's in `stripe-billing.ts`. Tests and UI
+  checks run against `test/helpers/mock-stripe.ts` (its payment page has a Pay button);
+  `testConfig()` unsets the keys.
 - An action worth recording goes into `AUDIT_ACTIONS` (section, wording) and, when it carries details,
   into `audit-log-details.ts`: the audit log shows only what those two say, never raw metadata
   (D-074). Record by name or user id what may be gone when someone reads the log.

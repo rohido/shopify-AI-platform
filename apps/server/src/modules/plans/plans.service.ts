@@ -143,7 +143,7 @@ export class PlansService {
 
   /**
    * Puts a workspace (by id or slug) on a plan, or back on the default with null: for the
-   * operator's `plan:set` command, and the billing provider later (P13-02).
+   * operator's `plan:set` command and the payment provider (P13-02).
    */
   async assign(workspace: string, planId: string | null): Promise<WorkspacePlan> {
     if (planId !== null && !this.config.plans[planId]) {
@@ -158,6 +158,9 @@ export class PlansService {
     });
     if (!org) {
       throw new Error(`No workspace with the id or slug ${workspace}`);
+    }
+    if (org.plan === planId) {
+      return this.byId(planId);
     }
     await this.prisma.organization.update({ where: { id: org.id }, data: { plan: planId } });
     await this.auditLog.record({

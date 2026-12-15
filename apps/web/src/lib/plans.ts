@@ -1,9 +1,13 @@
 import {
   type AuditModule,
+  type Plan,
   type PlanUsageDto,
+  type PriceDto,
   type SecurityScanLevel,
   scanLevelAllows,
 } from '@qa/core';
+import { formatNumber } from './format';
+import { MODULE_INFO, MODULE_ORDER } from './modules';
 
 const dayFormatter = new Intl.DateTimeFormat('en', {
   day: 'numeric',
@@ -17,8 +21,48 @@ export const planDay = (iso: string): string => dayFormatter.format(new Date(iso
 export const planMonth = (iso: string): string => monthFormatter.format(new Date(iso));
 
 /** Audits the whole workspace may have a month, or null when the plan sets no such number. */
-export const auditsCovered = ({ stores, auditsPerStore }: PlanUsageDto['plan']): number | null =>
+export const auditsCovered = ({ stores, auditsPerStore }: Plan): number | null =>
   stores === null || auditsPerStore === null ? null : stores * auditsPerStore;
+
+/** What the platform can do, and whether the plan has it. */
+export const featuresOf = (plan: Plan): { name: string; included: boolean }[] => [
+  ...MODULE_ORDER.map((module) => ({
+    name: MODULE_INFO[module].label,
+    included: plan.modules.includes(module),
+  })),
+  { name: 'Figma comparison', included: plan.figma },
+  { name: 'AI', included: plan.aiBudgetUsd !== 0 },
+];
+
+const upTo = (limit: number | null, one: string, many: string): string =>
+  limit === null
+    ? `Any number of ${many}`
+    : limit === 1
+      ? `1 ${one}`
+      : `Up to ${formatNumber(limit)} ${many}`;
+
+/** What a plan covers, line by line, for someone choosing one. */
+export const coverageOf = (plan: Plan): string[] => [
+  upTo(plan.stores, 'store', 'stores'),
+  upTo(plan.members, 'person', 'people'),
+  upTo(plan.auditsPerStore, 'audit a month for each store', 'audits a month for each store'),
+  `${upTo(plan.pagesPerAudit, 'page', 'pages')} in an audit`,
+  featuresOf(plan)
+    .filter(({ included }) => included)
+    .map(({ name }) => name)
+    .join(', '),
+];
+
+/** "$49", "¥4,900", "€19.50": amounts come in the currency's smallest unit. */
+export function formatPrice({ amount, currency }: PriceDto): string {
+  const formatter = new Intl.NumberFormat('en', {
+    style: 'currency',
+    currency,
+    trailingZeroDisplay: 'stripIfInteger',
+  });
+  const digits = formatter.resolvedOptions().maximumFractionDigits ?? 2;
+  return formatter.format(amount / 10 ** digits);
+}
 
 /** What the plan says about one audit of a store, for the start dialog; the server checks it too. */
 export function auditAllowance(usage: PlanUsageDto | undefined, projectId: string) {

@@ -54,6 +54,9 @@ export function testConfig(overrides: Record<string, string> = {}): AppConfig {
     // that need AI pass a mock's key and address.
     AI_API_KEY: undefined,
     AI_BASE_URL: undefined,
+    // Nor a real payment provider.
+    STRIPE_SECRET_KEY: undefined,
+    STRIPE_WEBHOOK_SECRET: undefined,
     ...overrides,
   });
 }

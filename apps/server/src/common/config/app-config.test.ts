@@ -179,6 +179,47 @@ describe('loadAppConfig', () => {
     expect(plans('{}', 'GOLD')).toThrow(/DEFAULT_PLAN "GOLD" isn't one of INTERNAL, FREE/);
   });
 
+  it('sells plans when it has Stripe’s keys, the first price of each being the one on offer', () => {
+    expect(loadAppConfig(base).billing).toBeNull();
+    const keys = { STRIPE_SECRET_KEY: 'sk_test_key', STRIPE_WEBHOOK_SECRET: 'whsec_test' };
+    const selling = { ...base, ...keys, DEFAULT_PLAN: 'FREE' };
+    const prices = (STRIPE_PRICES: unknown, extra = {}) =>
+      loadAppConfig({ ...selling, STRIPE_PRICES: JSON.stringify(STRIPE_PRICES), ...extra }).billing;
+    expect(
+      prices({ STARTER: { month: 'price_1' }, PRO: { month: ['price_3', 'price_2'] } }),
+    ).toEqual({
+      trialDays: 0,
+      stripe: {
+        secretKey: 'sk_test_key',
+        webhookSecret: 'whsec_test',
+        apiUrl: 'https://api.stripe.com',
+        tax: false,
+        prices: { STARTER: { month: ['price_1'] }, PRO: { month: ['price_3', 'price_2'] } },
+      },
+    });
+    const pro = { PRO: { month: 'price_1' } };
+    expect(prices(pro, { BILLING_TRIAL_DAYS: '14', STRIPE_TAX: 'true' })).toMatchObject({
+      trialDays: 14,
+      stripe: { tax: true },
+    });
+
+    expect(() => loadAppConfig({ ...base, STRIPE_SECRET_KEY: 'sk_test_key' })).toThrow(/Set both/);
+    expect(() => loadAppConfig({ ...selling, STRIPE_PRICES: 'PRO' })).toThrow(/JSON object/);
+    expect(() => prices({})).toThrow(/names no plan to sell/);
+    expect(() => prices({ PRO: {} })).toThrow(/needs a month or year price/);
+    expect(() => prices({ PRO: { week: 'price_1' } })).toThrow(/STRIPE_PRICES is invalid/);
+    expect(() => prices({ GOLD: { month: 'price_1' } })).toThrow(/aren’t configured: GOLD/);
+    expect(() => prices({ ...pro, STARTER: { year: 'price_1' } })).toThrow(
+      /one price to two plans/,
+    );
+    // A workspace whose subscription ends must not fall back to a plan without limits.
+    expect(() => prices(pro, { DEFAULT_PLAN: 'INTERNAL' })).toThrow(/use FREE/);
+    // Keys never travel unencrypted in production.
+    const plain = { STRIPE_API_URL: 'http://stripe.test' };
+    expect(prices(pro, plain)?.stripe.apiUrl).toBe('http://stripe.test');
+    expect(() => prices(pro, { ...plain, NODE_ENV: 'production' })).toThrow(/STRIPE_API_URL/);
+  });
+
   it('prices every model in use and turns budgets into micro-dollars', () => {
     const { ai } = loadAppConfig({
       ...base,

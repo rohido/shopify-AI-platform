@@ -187,6 +187,35 @@ pnpm --filter @qa/server build
 pnpm --filter @qa/server plan:set my-workspace-k3x9 PRO      # or DEFAULT to go back
 ```
 
+### Selling plans
+
+With a Stripe account, owners buy, change and cancel their workspace's plan in Settings (DECISIONS
+D-079). Without the keys nothing is offered.
+
+1. In Stripe, create a product per plan with a monthly and/or a yearly price.
+2. Set these for the API **and** the workers (they end the subscriptions of erased workspaces):
+
+   ```bash
+   DEFAULT_PLAN=FREE          # what a workspace falls back to; it must have limits
+   STRIPE_SECRET_KEY=…        # a restricted key will do: write Customers, Checkout Sessions,
+                              # Subscriptions and Customer portal, read Prices
+   STRIPE_WEBHOOK_SECRET=…    # of the endpoint in step 3
+   STRIPE_PRICES={"STARTER":{"month":"price_…"},"PRO":{"month":"price_…","year":"price_…"}}
+   BILLING_TRIAL_DAYS=14      # optional: the first subscription starts free
+   STRIPE_TAX=true            # optional: after setting up Stripe Tax
+   ```
+
+3. Add a webhook endpoint at `<PUBLIC_URL>/api/v1/webhooks/stripe` with the events
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded` and
+   `customer.subscription.created`, `.updated`, `.deleted`, `.paused` and `.resumed`.
+4. In the customer portal's settings allow switching between these products, cancelling at the end of
+   the period, updating payment methods and seeing invoices.
+5. Let Stripe cancel a subscription after the last failed retry: until then the plan stays.
+
+To change a price, create the new one in Stripe and put it first, keeping the old one:
+`"month":["price_new","price_old"]`. New customers pay the first; those on the old price keep their
+plan.
+
 ## Connecting client stores
 
 A client's store connects through an app made for it in Shopify's Dev Dashboard (D-027). Shopify lets

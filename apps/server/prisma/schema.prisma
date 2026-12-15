@@ -206,6 +206,7 @@ model Organization {
   aiCalls         AiCall[]
   aiResults       AiResult[]
   auditUsage      AuditUsage[]
+  subscription    Subscription?
 
   /// The workspace's monthly AI budget in cents; null: the platform default (AI_ORG_MONTHLY_BUDGET_USD).
   aiMonthlyBudgetCents Int?    @map("ai_monthly_budget_cents")
@@ -213,6 +214,46 @@ model Organization {
   plan                 String?
 
   @@map("organizations")
+}
+
+enum BillingProvider {
+  STRIPE
+}
+
+/// Mirrors SUBSCRIPTION_STATUSES in @qa/core.
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  PAST_DUE
+  ENDED
+}
+
+/// A workspace's customer and subscription at the payment provider (P13-02, D-079), as last read from
+/// there. One per workspace; the row outlives an ended subscription, so the next one belongs to the
+/// same customer.
+model Subscription {
+  id             String              @id @default(uuid(7)) @db.Uuid
+  organizationId String              @unique @map("organization_id") @db.Uuid
+  provider       BillingProvider
+  customerId     String              @map("customer_id")
+  /// Null until a first payment page was paid.
+  subscriptionId String?             @unique @map("subscription_id")
+  status         SubscriptionStatus?
+  /// Plan id (PLANS) of the price it runs on.
+  planId         String?             @map("plan_id")
+  /// month or year, with the amount in the currency's smallest unit.
+  interval       String?
+  amount         Int?
+  currency       String?
+  periodEnd      DateTime?           @map("period_end") @db.Timestamptz(3)
+  /// When it runs out, if it was cancelled.
+  endsAt         DateTime?           @map("ends_at") @db.Timestamptz(3)
+  createdAt      DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt      DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@map("subscriptions")
 }
 
 model User {

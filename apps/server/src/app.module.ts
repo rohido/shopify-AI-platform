@@ -19,6 +19,7 @@ import { AuditLogsModule } from './modules/audit-logs/audit-logs.module.js';
 import { AuthModule } from './modules/auth/auth.module.js';
 import { SessionGuard } from './modules/auth/session.guard.js';
 import { AutomationModule } from './modules/automation/automation.controller.js';
+import { BillingApiModule } from './modules/billing/billing.module.js';
 import { FigmaModule } from './modules/figma/figma.module.js';
 import { HealthModule } from './modules/health/health.controller.js';
 import { InvitationsModule } from './modules/invitations/invitations.module.js';
@@ -56,6 +57,7 @@ export class AppModule {
         AuthModule,
         OrganizationsModule,
         PlansApiModule,
+        BillingApiModule,
         AuditLogApiModule,
         ProjectsModule,
         TestRunsModule,
