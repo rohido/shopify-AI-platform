@@ -144,6 +144,28 @@ describe('crawlSite', () => {
     }
   });
 
+  it('calls a crawl complete only when the store answered for every page', async () => {
+    const busy = await startFixtureStore({ answers: { '/pages/about': 503 } });
+    const gone = await startFixtureStore({ answers: { '/pages/about': 404 } });
+    try {
+      const { summary, byPath } = await crawl(fetcher, busy.origin);
+      expect(summary).toMatchObject({ stoppedBecause: 'UNANSWERED', unanswered: 1 });
+      expect(byPath.get('/pages/about')?.response?.status).toBe(503);
+      // A page that isn't there is an answer.
+      expect((await crawl(fetcher, gone.origin)).summary).toMatchObject({
+        stoppedBecause: 'COMPLETED',
+        unanswered: 0,
+      });
+    } finally {
+      await Promise.all([busy.close(), gone.close()]);
+    }
+  });
+
+  it('knows that the last page the limit allows may link to more', async () => {
+    const { summary } = await crawl(fetcher, store.origin, { maxPages: 1 });
+    expect(summary).toMatchObject({ stoppedBecause: 'MAX_PAGES', crawled: 1 });
+  });
+
   it('counts the sitemap into that time', async () => {
     const stuck = await startFixtureStore({ silent: ['/sitemap_products_1.xml'] });
     try {
@@ -179,6 +201,20 @@ describe('password-protected storefronts', () => {
     const { byPath } = await crawl(fetcher, store.origin, { cookieJar: jar });
     expect(byPath.get('/')?.classification.type).toBe('HOME');
     expect(byPath.get('/products/alpha')?.response?.status).toBe(200);
+  });
+
+  it('never calls a password wrong that the store didn’t look at', async () => {
+    const busy = await startFixtureStore({
+      password: 'letmein',
+      answers: { 'POST /password': 429 },
+    });
+    try {
+      await expect(
+        unlockStorefront(fetcher, busy.origin, 'letmein', new CookieJar()),
+      ).rejects.toMatchObject({ status: 429, passing: true });
+    } finally {
+      await busy.close();
+    }
   });
 
   it('reports a throttled store instead of calling it unprotected', async () => {

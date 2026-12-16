@@ -23,6 +23,8 @@ interface FixtureOptions {
   password?: string;
   /** Paths that take a request and never answer it. */
   silent?: readonly string[];
+  /** Paths answered with this status instead, as `/path` or `POST /path`. */
+  answers?: Readonly<Record<string, number>>;
   /** Every request is answered 429 (a store throttling us). */
   rateLimited?: boolean;
   /** Hostname used inside generated absolute URLs (defaults to 127.0.0.1:port). */
@@ -76,6 +78,11 @@ export async function startFixtureStore(options: FixtureOptions = {}): Promise<F
     };
 
     if (options.silent?.includes(path)) {
+      return;
+    }
+    const status = options.answers?.[`${req.method} ${path}`] ?? options.answers?.[path];
+    if (status !== undefined) {
+      send(status, `HTTP ${status}`, 'text/plain');
       return;
     }
     if (options.rateLimited) {

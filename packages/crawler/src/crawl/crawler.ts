@@ -74,7 +74,10 @@ export interface CrawlHooks {
 }
 
 export interface CrawlSummary extends CrawlStats {
-  stoppedBecause: 'COMPLETED' | 'MAX_PAGES' | 'TIME_LIMIT' | 'CANCELLED';
+  /** `UNANSWERED`: everything was asked for, but the store didn't answer for some of it. */
+  stoppedBecause: 'COMPLETED' | 'MAX_PAGES' | 'TIME_LIMIT' | 'UNANSWERED' | 'CANCELLED';
+  /** Pages it was too busy or too broken to answer for; counted in `failed`, too. */
+  unanswered: number;
   robots: Pick<RobotsInfo, 'url' | 'status' | 'found' | 'sitemaps' | 'crawlDelaySeconds'> & {
     /** Whether robots.txt lets crawlers reach key storefront paths. */
     importantPaths: { path: string; allowed: boolean }[];
@@ -167,6 +170,7 @@ export async function crawlSite(
 
   const stats: CrawlStats = { discovered: seen.size, crawled: 0, failed: 0, robotsBlocked: 0 };
   let fetched = 0;
+  let unanswered = 0;
   let nextSlot = 0;
   let stoppedBecause: CrawlSummary['stoppedBecause'] = 'COMPLETED';
   const inFlight = new Set<Promise<void>>();
@@ -249,6 +253,7 @@ export async function crawlSite(
         return;
       }
       stats.failed += 1;
+      unanswered += error instanceof FetchNetworkError ? 1 : 0;
       const code =
         error instanceof FetchBlockedError
           ? error.reason
@@ -282,6 +287,7 @@ export async function crawlSite(
     }
     if (result.status >= 400) {
       stats.failed += 1;
+      unanswered += result.status === 429 || result.status >= 500 ? 1 : 0;
     } else {
       stats.crawled += 1;
     }
@@ -317,9 +323,6 @@ export async function crawlSite(
       break;
     }
     if (fetched >= options.maxPages) {
-      if (linkQueue.length > 0 || sitemapPending.size > 0) {
-        stoppedBecause = 'MAX_PAGES';
-      }
       break;
     }
     const next = linkQueue.shift() ?? (inFlight.size === 0 ? takeSitemapItem() : undefined);
@@ -344,9 +347,18 @@ export async function crawlSite(
     }
   }
   await Promise.allSettled(inFlight);
+  if (stoppedBecause === 'COMPLETED') {
+    // The last pages may have brought more to crawl than the limit leaves room for.
+    if (linkQueue.length > 0 || sitemapPending.size > 0) {
+      stoppedBecause = 'MAX_PAGES';
+    } else if (unanswered > 0) {
+      stoppedBecause = 'UNANSWERED';
+    }
+  }
 
   return {
     ...stats,
+    unanswered,
     stoppedBecause,
     robots: {
       url: robots.url,

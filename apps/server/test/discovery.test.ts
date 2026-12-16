@@ -162,6 +162,15 @@ describe('discovery', () => {
     });
   });
 
+  it('fails when the store answers with an error, instead of finding nothing wrong', async () => {
+    const site = await withSite('closed-store.com', { answers: { '/': 402 } });
+    const project = await createProject(user, site.websiteUrl);
+    const run = await runAudit(project);
+    expect(run.status).toBe('FAILED');
+    expect(run.errorMessage).toContain('closed-store.com answers with an error (HTTP 402)');
+    expect(site.store.requests).toHaveLength(1);
+  });
+
   it('fails fast on a password-protected store and succeeds once the password is set', async () => {
     const site = await withSite('locked-store.com', { password: 'letmein' });
     const project = await createProject(user, site.websiteUrl);

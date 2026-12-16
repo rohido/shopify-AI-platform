@@ -6,8 +6,10 @@ import {
   resolveAuditConfiguration,
 } from '@qa/core';
 import {
+  assertAnswered,
   CookieJar,
   type CrawlStats,
+  type CrawlSummary,
   checkLinks,
   crawlSite,
   createSafeFetcher,
@@ -33,6 +35,18 @@ import { RunLifecycleService } from '../orchestrator/run-lifecycle.service.js';
 import { crawlPolicyFor } from './crawl-policy.js';
 import { LinkCheckCacheService } from './link-check-cache.service.js';
 import { PagePersistenceService } from './page-persistence.service.js';
+
+/** What a merchant should know about a crawl that didn't see everything. */
+function whatIsMissing({ stoppedBecause, ...crawl }: CrawlSummary): string | null {
+  switch (stoppedBecause) {
+    case 'TIME_LIMIT':
+      return `The store answered too slowly to read it all in time: this audit covers ${crawl.crawled} of the ${crawl.discovered} pages found`;
+    case 'UNANSWERED':
+      return `The store was too busy to answer for ${crawl.unanswered} pages: what was found there before stays open`;
+    default:
+      return null;
+  }
+}
 
 const PROGRESS_INTERVAL_MS = 1_000;
 const MAX_LINK_CHECKS = 1_000;
@@ -119,10 +133,20 @@ export class DiscoveryHandler implements QueueHandler {
         },
       );
       await progress.flush();
+      if (
+        summary.crawled === 0 &&
+        summary.robotsBlocked === 0 &&
+        summary.stoppedBecause !== 'CANCELLED'
+      ) {
+        throw new Error(
+          `${new URL(run.project.websiteUrl).host} stopped answering before a page could be read. Try again later.`,
+        );
+      }
       await this.pages.resolveInternalLinkStatuses(run.project.id, testRunId);
       const linksChecked = configuration.includeExternalLinks
         ? await this.checkLinkTargets(fetcher, run.project.id, testRunId)
         : 0;
+      const message = whatIsMissing(summary);
       const crawl: CrawlProgress = {
         discovered: summary.discovered,
         crawled: summary.crawled,
@@ -140,11 +164,7 @@ export class DiscoveryHandler implements QueueHandler {
           sitemapUrlCount: summary.sitemapUrlCount,
           linksChecked,
           durationMs: summary.durationMs,
-          ...(summary.stoppedBecause === 'TIME_LIMIT'
-            ? {
-                message: `The store answered too slowly to read it all in time: this audit covers ${summary.crawled} of the ${summary.discovered} pages found`,
-              }
-            : {}),
+          ...(message ? { message } : {}),
         },
       };
     } catch (error) {
@@ -173,6 +193,7 @@ export class DiscoveryHandler implements QueueHandler {
         'This store is password protected. Add the storefront password in the project settings.',
       );
     }
+    assertAnswered(home);
   }
 
   private async checkLinkTargets(fetcher: SafeFetcher, projectId: string, testRunId: string) {
@@ -232,10 +253,11 @@ export class DiscoveryHandler implements QueueHandler {
       );
     }
     if (error instanceof StorefrontUnavailableError) {
-      // Retried by the queue: a throttle or outage usually passes.
-      return new Error(
-        `${host} answered HTTP ${error.status} instead of its storefront; the audit will try again.`,
-      );
+      const message = `${host} answers with an error (HTTP ${error.status}) instead of its home page.`;
+      // The queue tries again after what usually passes.
+      return error.passing
+        ? new Error(`${message} It is busy or broken: try again later.`)
+        : new UnrecoverableError(`${message} Open it in a private window: audits see the same.`);
     }
     return error;
   }

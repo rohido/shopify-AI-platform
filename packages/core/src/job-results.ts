@@ -20,7 +20,8 @@ export const discoveryResultSchema = z.object({
     failed: z.number(),
     robotsBlocked: z.number(),
   }),
-  stoppedBecause: z.enum(['COMPLETED', 'MAX_PAGES', 'TIME_LIMIT', 'CANCELLED']),
+  /** Only a `COMPLETED` crawl proves that what it didn't see is gone (D-022). */
+  stoppedBecause: z.enum(['COMPLETED', 'MAX_PAGES', 'TIME_LIMIT', 'UNANSWERED', 'CANCELLED']),
   policy: z.object({
     maxPages: z.number(),
     maxDepth: z.number(),

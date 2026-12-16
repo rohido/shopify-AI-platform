@@ -12,7 +12,7 @@ import type { ProviderOverrides } from './test-app.js';
  */
 export async function startFixtureSite(
   host: string,
-  options: { password?: string; silent?: readonly string[] } = {},
+  options: Omit<NonNullable<Parameters<typeof startFixtureStore>[0]>, 'publicHost' | 'port'> = {},
 ): Promise<{ store: FixtureStore; websiteUrl: string; workerOverrides: ProviderOverrides }> {
   const store = await startFixtureStore({ publicHost: host, ...options });
   const network: CrawlerNetworkOptions = {

@@ -17,18 +17,24 @@ export function isPasswordPage(result: FetchResult): boolean {
 export type StorefrontLoginResult = 'OK' | 'INVALID_PASSWORD' | 'NOT_PROTECTED';
 
 /**
- * The store answered with a throttle or server error instead of a page, so whether it is
- * protected (or unlocked) can't be told — not the same as "not protected".
+ * The store answered with an error instead of a page: there is nothing to audit, and whether it needs a
+ * password can't be told, which is not the same as needing none.
  */
 export class StorefrontUnavailableError extends Error {
   constructor(readonly status: number) {
-    super(`The store answered HTTP ${status} while checking its storefront password`);
+    super(`The store answered HTTP ${status} instead of a page`);
     this.name = 'StorefrontUnavailableError';
+  }
+
+  /** It is busy or broken, which usually passes; anything else stays until its owner changes it. */
+  get passing(): boolean {
+    return this.status === 429 || this.status >= 500;
   }
 }
 
-function assertAnswered(result: FetchResult): FetchResult {
-  if (result.status === 429 || result.status >= 500) {
+/** A page, or a redirect that isn't followed; throws for an error, or redirects that lead nowhere. */
+export function assertAnswered(result: FetchResult): FetchResult {
+  if (result.status >= 400 || result.redirectError !== null) {
     throw new StorefrontUnavailableError(result.status);
   }
   return result;
@@ -44,8 +50,9 @@ export async function unlockStorefront(
   password: string,
   cookieJar: CookieJar,
 ): Promise<StorefrontLoginResult> {
-  const home = assertAnswered(await fetcher.fetch(new URL('/', origin).href, { cookieJar }));
+  const home = await fetcher.fetch(new URL('/', origin).href, { cookieJar });
   if (!isPasswordPage(home)) {
+    assertAnswered(home);
     return 'NOT_PROTECTED';
   }
   const form = new URLSearchParams({
@@ -53,14 +60,21 @@ export async function unlockStorefront(
     utf8: '✓',
     password,
   });
-  await fetcher.fetch(new URL('/password', origin).href, {
-    method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded' },
-    body: form.toString(),
-    cookieJar,
-    followRedirects: false,
-    readBody: false,
-  });
-  const check = assertAnswered(await fetcher.fetch(new URL('/', origin).href, { cookieJar }));
-  return isPasswordPage(check) ? 'INVALID_PASSWORD' : 'OK';
+  // A store that refuses to look at the password hasn't called it wrong.
+  assertAnswered(
+    await fetcher.fetch(new URL('/password', origin).href, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: form.toString(),
+      cookieJar,
+      followRedirects: false,
+      readBody: false,
+    }),
+  );
+  const check = await fetcher.fetch(new URL('/', origin).href, { cookieJar });
+  if (isPasswordPage(check)) {
+    return 'INVALID_PASSWORD';
+  }
+  assertAnswered(check);
+  return 'OK';
 }

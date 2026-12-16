@@ -77,8 +77,9 @@ const MAX_IMAGES = 1000;
 const MAX_TEXT = 300;
 
 const collapse = (text: string): string => text.replace(/\s+/g, ' ').trim();
+/** Never between the two halves of an emoji. */
 const clip = (text: string): string =>
-  text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT)}…` : text;
+  text.length > MAX_TEXT ? `${text.slice(0, MAX_TEXT).replace(/[\ud800-\udbff]$/, '')}…` : text;
 
 function attr($: CheerioAPI, selector: string, name: string): string | null {
   const value = $(selector).first().attr(name);
