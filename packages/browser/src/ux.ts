@@ -6,9 +6,9 @@ import {
   violationLine,
 } from './accessibility.js';
 import { closedError, gotoUnblocked, StoreBlockedError } from './blocked.js';
-import { cartJourneys } from './cart.js';
-import { collectionJourneys } from './collection.js';
-import { formJourneys } from './forms.js';
+import { CART_STEPS, cartJourneys } from './cart.js';
+import { COLLECTION_STEPS, collectionJourneys } from './collection.js';
+import { FORM_STEPS, formJourneys } from './forms.js';
 import { linksResolve, mobileMenu, navigationJourneys } from './navigation.js';
 import { emptyLog, type SessionLog } from './session.js';
 import { dismissOverlays, stabilize } from './stabilize.js';
@@ -158,14 +158,20 @@ function accessibilityResult(ctx: Ctx, visit: UxTestResult, scans: A11yScan[]): 
   };
 }
 
+const SEARCH_STEP = { testId: 'search.results', name: 'Search finds a real product' } as const;
+
 async function searchResults(ctx: Ctx): Promise<UxTestResult> {
+  const { searchTerm } = ctx.plan;
   return inSession(
     ctx,
     ctx.plan.desktop,
-    'search.results',
-    'Search finds a real product',
+    SEARCH_STEP.testId,
+    SEARCH_STEP.name,
     async ({ page }) => {
-      const url = `${ctx.plan.origin}/search?q=${encodeURIComponent(ctx.plan.searchTerm)}`;
+      if (searchTerm === null) {
+        return skipped('A product to search for', 'The audit found no product page');
+      }
+      const url = `${ctx.plan.origin}/search?q=${encodeURIComponent(searchTerm)}`;
       const response = await gotoUnblocked(page, url, ctx.options.gate);
       await dismissOverlays(page);
       const hits = await page.$$eval(
@@ -174,10 +180,10 @@ async function searchResults(ctx: Ctx): Promise<UxTestResult> {
       );
       return {
         status: hits > 0 ? 'PASSED' : 'FAILED',
-        preconditions: `Search term “${ctx.plan.searchTerm}” taken from a product title`,
+        preconditions: `Search term “${searchTerm}” taken from a product title`,
         pageUrl: url,
         target: 'main a[href*="/products/"]',
-        action: `Search for “${ctx.plan.searchTerm}”`,
+        action: `Search for “${searchTerm}”`,
         expected: 'At least one product result',
         actual:
           response && response.status() >= 400
@@ -189,6 +195,15 @@ async function searchResults(ctx: Ctx): Promise<UxTestResult> {
     },
   );
 }
+
+const VARIANT_STEPS = {
+  'variant.matrix': 'Picking a variant shows that variant',
+  'variant.price': 'Variant price is shown',
+  'variant.availability': 'Add to cart follows stock',
+  'variant.url': 'Variant links work',
+  'variant.image': 'Variant photo is shown',
+} as const satisfies Partial<Record<UxTestId, string>>;
+type VariantStep = keyof typeof VARIANT_STEPS;
 
 const variantName = (row: VariantRow) => `${row.variant} (variant ${row.variantId})`;
 
@@ -221,7 +236,7 @@ async function variantJourneys(ctx: Ctx): Promise<UxTestResult[]> {
     ctx,
     ctx.plan.desktop,
     'variant.matrix',
-    'Picking a variant shows that variant',
+    VARIANT_STEPS['variant.matrix'],
     async ({ page }) => {
       if (plans.length === 0) {
         return skipped(
@@ -278,8 +293,7 @@ async function variantJourneys(ctx: Ctx): Promise<UxTestResult[]> {
     },
   );
   const aspect = (
-    testId: UxTestId,
-    name: string,
+    testId: VariantStep,
     key: keyof VariantRow['checks'],
     expected: string,
     failureReason: string,
@@ -306,7 +320,7 @@ async function variantJourneys(ctx: Ctx): Promise<UxTestResult[]> {
     return {
       ...overall,
       testId,
-      name,
+      name: VARIANT_STEPS[testId],
       status,
       expected,
       actual: status === 'ERRORED' ? overall.actual : `${details.length} of ${total} checks wrong`,
@@ -320,32 +334,63 @@ async function variantJourneys(ctx: Ctx): Promise<UxTestResult[]> {
     { ...overall, matrix: matrix.rows.length + matrix.skipped.length > 0 ? matrix : null },
     aspect(
       'variant.price',
-      'Variant price is shown',
       'price',
       'The price shown is the picked variant’s',
       'The page shows another price than the variant costs',
     ),
     aspect(
       'variant.availability',
-      'Add to cart follows stock',
       'availability',
       'Add to cart is enabled for variants in stock and disabled for sold-out ones',
       'Add to cart doesn’t match the variant’s stock',
     ),
     aspect(
       'variant.url',
-      'Variant links work',
       'url',
       'The link follows the picked variant, and a ?variant= link opens that variant',
       'Links don’t follow the selected variant',
     ),
     aspect(
       'variant.image',
-      'Variant photo is shown',
       'image',
       'A variant with its own photo shows it when picked',
       'The photo doesn’t change to the picked variant’s',
     ),
+  ];
+}
+
+/** What only a shop has: searching it, its collections, variants, forms and cart. */
+const SHOP_STEPS: readonly { testId: UxTestId; name: string }[] = [
+  SEARCH_STEP,
+  ...COLLECTION_STEPS,
+  ...Object.entries(VARIANT_STEPS).map(([testId, name]) => ({
+    testId: testId as VariantStep,
+    name,
+  })),
+  ...FORM_STEPS,
+  ...CART_STEPS,
+];
+
+/** Journeys through a shop. Without one they aren't walked, and nothing about them can be broken. */
+async function shopJourneys(ctx: Ctx): Promise<UxTestResult[]> {
+  if (!ctx.plan.shop) {
+    return SHOP_STEPS.map((step) => ({
+      ...step,
+      viewport: ctx.plan.desktop.name,
+      durationMs: 0,
+      screenshot: null,
+      ...skipped('A shop', 'This site has no shop: the audit found no product or collection'),
+      absent: true,
+    }));
+  }
+  return [
+    await searchResults(ctx),
+    ...(await collectionJourneys(ctx)),
+    ...(await variantJourneys(ctx)),
+    ...(await formJourneys(ctx)),
+    // Last: changing the cart is what brings up a store's bot check, and everything else is
+    // judged by then (D-054).
+    ...(await cartJourneys(ctx)),
   ];
 }
 
@@ -364,12 +409,6 @@ export async function runUxTests(
     await linksResolve(ctx),
     await mobileMenu(ctx),
     ...(await navigationJourneys(ctx)),
-    await searchResults(ctx),
-    ...(await collectionJourneys(ctx)),
-    ...(await variantJourneys(ctx)),
-    ...(await formJourneys(ctx)),
-    // Last: changing the cart is what brings up a store's bot check, and everything else is
-    // judged by then (D-054).
-    ...(await cartJourneys(ctx)),
+    ...(await shopJourneys(ctx)),
   ];
 }

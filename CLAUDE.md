@@ -156,6 +156,10 @@ docs/           PLAN.md (status), DECISIONS.md (why), guides, API reference (gen
   `ASPECTS` in `ui/design-rules.ts` and both have it. To see what it says about a real page, compare the
   fixture shop with its own mock design (`shopFileLink` of `@qa/figma/testing`), whose deviations are
   listed in `fixture-shop-design.ts`; a change of that shop's look needs a look at `design-comparison.test.ts`.
+- A page is judged once its first screen can be used (`waitForFirstScreen`, D-086): `stabilize` and the journeys'
+  `open` wait for it. A journey that navigates by itself does the same, or it sees a loading screen.
+- Journeys through a shop run only where there is one (`hasShop`, `plan.shop`). A new one goes into `SHOP_STEPS`
+  (`ux.ts`), so that sites without a shop skip it as `absent`, which closes earlier issues with it.
 - What runs inside a page goes through `inPage(page, probe, args)` with the helpers of `pageTools`: only the source
   of both functions gets there, so neither may use an import or anything from around it.
 - Security checks that send anything a visitor's browser wouldn't (bundles, source maps, file

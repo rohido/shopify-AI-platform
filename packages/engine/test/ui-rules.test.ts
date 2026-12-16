@@ -2,6 +2,7 @@ import type { ImageFact, LayoutFacts } from '@qa/core';
 import { describe, expect, it } from 'vitest';
 import {
   type CrawledPage,
+  hasShop,
   runRules,
   sampleTemplates,
   searchTermFrom,
@@ -319,6 +320,7 @@ describe('template sampling', () => {
   it('always covers home, cart and search, then templates by priority', () => {
     const sample = sampleTemplates(pages, {
       origin: 'https://demo-store.com',
+      shop: true,
       perPageType: 2,
       maxPages: 15,
     });
@@ -336,9 +338,10 @@ describe('template sampling', () => {
     ]);
   });
 
-  it('keeps variety under a tight cap and falls back to a generic search term', () => {
+  it('keeps variety under a tight cap, and searches for nothing it doesn’t know', () => {
     const sample = sampleTemplates(pages, {
       origin: 'https://demo-store.com/',
+      shop: true,
       perPageType: 3,
       maxPages: 5,
     });
@@ -349,7 +352,33 @@ describe('template sampling', () => {
       'CART',
       'SEARCH',
     ]);
-    expect(searchTermFrom([page('/products/x', 'PRODUCT', 1, '—')])).toBe('shirt');
+    const unnamed = [page('/', 'HOME', 0), page('/products/x', 'PRODUCT', 1, '—')];
+    expect(searchTermFrom(unnamed)).toBeNull();
+    expect(
+      sampleTemplates(unnamed, {
+        origin: 'https://demo-store.com',
+        shop: true,
+        perPageType: 1,
+        maxPages: 9,
+      }).find((item) => item.pageType === 'SEARCH')?.url,
+    ).toBe('https://demo-store.com/search');
+  });
+
+  it('expects no cart or search page on a site without a shop', () => {
+    const website = [page('/', 'HOME', 0), page('/about', 'OTHER'), page('/contact', 'OTHER')];
+    expect(hasShop(website, false)).toBe(false);
+    expect(
+      sampleTemplates(website, {
+        origin: 'https://demo-store.com',
+        shop: false,
+        perPageType: 5,
+        maxPages: 15,
+      }).map((item) => item.pageType),
+    ).toEqual(['HOME', 'OTHER', 'OTHER']);
+    // The platform hosts one, its pages were found, or the crawl saw too little to say.
+    expect(hasShop(website, true)).toBe(true);
+    expect(hasShop(pages, false)).toBe(true);
+    expect(hasShop([page('/', 'HOME', 0)], false)).toBe(true);
   });
 });
 

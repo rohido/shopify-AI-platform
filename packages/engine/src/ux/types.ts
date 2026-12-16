@@ -19,6 +19,8 @@ export interface UxResult {
   hasVideo?: boolean;
   /** ERRORED because the store's bot protection or rate limiting stopped the audit (P9-08). */
   blocked?: boolean;
+  /** SKIPPED because the site has nothing of the kind: an earlier issue with it is over. */
+  absent?: boolean;
   details: string[];
   /** What axe-core found (P9-06), on the `a11y.violations` result. */
   accessibility?: UxAccessibility | null;

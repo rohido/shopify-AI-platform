@@ -55,7 +55,7 @@ const FORMS: Record<
   },
 };
 
-const STEPS = [
+export const FORM_STEPS = [
   { testId: 'form.newsletter_required', name: 'Newsletter signup won’t go out empty' },
   { testId: 'form.newsletter_email', name: 'Newsletter signup rejects an invalid email' },
   { testId: 'form.contact_required', name: 'Contact form won’t go out with required fields empty' },
@@ -495,7 +495,7 @@ function contactLinks(page: Page): Promise<string[]> {
  * form there, the home page's signup and contact links are used.
  */
 export function formJourneys(ctx: Ctx): Promise<UxTestResult[]> {
-  return inSessionSteps(ctx, ctx.plan.desktop, STEPS, async (session, record) => {
+  return inSessionSteps(ctx, ctx.plan.desktop, FORM_STEPS, async (session, record) => {
     const { page } = session;
     const tried: string[] = [];
     const contactAmong = async (urls: readonly string[]): Promise<string | null> => {

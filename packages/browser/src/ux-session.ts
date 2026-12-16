@@ -9,7 +9,12 @@ import {
   type SessionOptions,
   type ViewportSpec,
 } from './session.js';
-import { dismissOverlays, PAGE_FETCH_MS, waitForQuietNetwork } from './stabilize.js';
+import {
+  dismissOverlays,
+  PAGE_FETCH_MS,
+  waitForFirstScreen,
+  waitForQuietNetwork,
+} from './stabilize.js';
 import type { UxPlan, UxRunOptions, UxTestId, UxTestResult } from './ux-types.js';
 
 /** How the UX journeys run: isolated sessions, outcome-checked, never past the checkout redirect. */
@@ -497,4 +502,5 @@ export async function open(ctx: Ctx, page: Page, url: string): Promise<void> {
   });
   await dismissOverlays(page);
   await waitForQuietNetwork(page, 300, 3_000);
+  await waitForFirstScreen(page);
 }

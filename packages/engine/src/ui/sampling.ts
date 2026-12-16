@@ -17,6 +17,8 @@ export interface SampledPage {
 export interface SamplingOptions {
   /** Store origin, e.g. `https://demo-store.com`. */
   origin: string;
+  /** Whether the site has a shop (`hasShop`), and with it a cart and a search page. */
+  shop: boolean;
   perPageType: number;
   maxPages: number;
 }
@@ -33,8 +35,23 @@ const TYPE_PRIORITY: PageType[] = [
   'OTHER',
 ];
 
+/** Kinds of pages only a shop has. */
+const SHOP_TYPES: ReadonlySet<PageType> = new Set(['PRODUCT', 'COLLECTION', 'COLLECTION_LIST']);
+
+/** A crawl that saw less than this can't say what a site doesn't have. */
+const MIN_PAGES_TO_TELL = 2;
+
+/**
+ * Whether there is a shop to walk through: the platform hosts one, or the crawl found its pages. A
+ * company's website has neither, and no cart or search page to expect.
+ */
+export const hasShop = (pages: readonly CrawledPage[], platformHosted: boolean): boolean =>
+  platformHosted ||
+  pages.length < MIN_PAGES_TO_TELL ||
+  pages.some(({ pageType }) => SHOP_TYPES.has(pageType));
+
 /** A search term that should match something: the first real word of a product title. */
-export function searchTermFrom(pages: readonly CrawledPage[]): string {
+export function searchTermFrom(pages: readonly CrawledPage[]): string | null {
   for (const page of pages) {
     if (page.pageType !== 'PRODUCT' || !page.title) {
       continue;
@@ -44,13 +61,13 @@ export function searchTermFrom(pages: readonly CrawledPage[]): string {
       return word.toLowerCase();
     }
   }
-  return 'shirt';
+  return null;
 }
 
 /**
  * Picks the representative pages browser checks run on (D-020): the home page, up to
  * `perPageType` crawled pages of each template (shallowest first), plus the cart and a search
- * results page that every store has. Pure and deterministic, so audits compare like with like.
+ * results page that every shop has. Pure and deterministic, so audits compare like with like.
  */
 export function sampleTemplates(
   pages: readonly CrawledPage[],
@@ -58,14 +75,17 @@ export function sampleTemplates(
 ): SampledPage[] {
   const origin = options.origin.replace(/\/$/, '');
   const home: SampledPage = { url: `${origin}/`, pageType: 'HOME', source: 'TEMPLATE' };
-  const fixed: SampledPage[] = [
-    { url: `${origin}/cart`, pageType: 'CART', source: 'TEMPLATE' },
-    {
-      url: `${origin}/search?q=${encodeURIComponent(searchTermFrom(pages))}`,
-      pageType: 'SEARCH',
-      source: 'TEMPLATE',
-    },
-  ];
+  const term = searchTermFrom(pages);
+  const fixed: SampledPage[] = options.shop
+    ? [
+        { url: `${origin}/cart`, pageType: 'CART', source: 'TEMPLATE' },
+        {
+          url: `${origin}/search${term ? `?q=${encodeURIComponent(term)}` : ''}`,
+          pageType: 'SEARCH',
+          source: 'TEMPLATE',
+        },
+      ]
+    : [];
   const sorted = [...pages].sort((a, b) => a.depth - b.depth || a.url.localeCompare(b.url));
   const byType = TYPE_PRIORITY.map((type) =>
     sorted

@@ -25,7 +25,14 @@ export const MENU_TOGGLES = [
   'header [class*="menu-toggle" i]',
   'header [class*="hamburger" i]',
   'button[aria-label*="menu" i]',
+  // Headers without the element for one, buttons without a role or a name.
+  '[class*="hamburger" i]',
+  '[class*="burger" i]',
+  '[class*="menu-toggle" i], [class*="menuToggle" i], [class*="nav-toggle" i]',
+  '[class*="menu-btn" i], [class*="menu-button" i], [class*="menu-icon" i], [class*="menuIcon" i]',
 ];
+/** As many links as make a menu: a logo and a cart don't. */
+const MIN_MENU_LINKS = 2;
 
 /** A link check's answer for links that redirect off the hosts this audit may load. */
 const LEAVES_STORE = -1;
@@ -160,17 +167,7 @@ export async function mobileMenu(ctx: Ctx): Promise<UxTestResult> {
         }
       }
       if (!toggle) {
-        return {
-          status: 'FAILED',
-          preconditions: 'Home page at mobile width',
-          pageUrl: `${ctx.plan.origin}/`,
-          target: MENU_TOGGLES.join(', '),
-          action: 'Look for the menu button',
-          expected: 'A visible menu button in the header',
-          actual: 'No menu button found',
-          failureReason: 'Shoppers on phones have no way to open the navigation',
-          details: [],
-        };
+        return withoutMenuButton(page, `${ctx.plan.origin}/`);
       }
       const before = await visibleLinks();
       await toggle.click();
@@ -190,6 +187,63 @@ export async function mobileMenu(ctx: Ctx): Promise<UxTestResult> {
       };
     },
   );
+}
+
+/**
+ * No menu button was recognized. The header may list its links openly; it may have something to tap
+ * that only looks like a button, which the audit can't tell from a logo; or there is no way in.
+ */
+async function withoutMenuButton(page: Page, pageUrl: string): Promise<Outcome> {
+  const open = new Set(
+    (await seenLinks(page))
+      .filter(
+        (link) => link.visible && link.inHeader && link.key !== '/' && !UTILITY.test(link.key),
+      )
+      .map((link) => link.key),
+  ).size;
+  const tappable = await page.evaluate(() => {
+    const TOP = 140;
+    const [SMALLEST, LARGEST] = [16, 96];
+    return [...document.querySelectorAll<HTMLElement>('body *')].filter((element) => {
+      const box = element.getBoundingClientRect();
+      return (
+        box.top >= 0 &&
+        box.bottom <= TOP &&
+        box.width >= SMALLEST &&
+        box.width <= LARGEST &&
+        box.height >= SMALLEST / 2 &&
+        element.closest('a[href]') === null &&
+        getComputedStyle(element).cursor === 'pointer' &&
+        element.checkVisibility({ checkVisibilityCSS: true, checkOpacity: true })
+      );
+    }).length;
+  });
+  const base = {
+    preconditions: 'Home page at mobile width',
+    pageUrl,
+    target: MENU_TOGGLES.join(', '),
+    action: 'Look for the menu button',
+    expected: 'A visible menu button, or the links themselves in the header',
+    failureReason: null,
+    details: [],
+  };
+  if (open >= MIN_MENU_LINKS) {
+    return { ...base, status: 'PASSED', actual: `The header shows ${open} links without a menu` };
+  }
+  if (tappable > 0) {
+    return {
+      ...base,
+      status: 'SKIPPED',
+      actual:
+        'Something at the top can be tapped, but nothing says that it opens a menu: no button, name or role',
+    };
+  }
+  return {
+    ...base,
+    status: 'FAILED',
+    actual: 'No menu button found',
+    failureReason: 'Shoppers on phones have no way to open the navigation',
+  };
 }
 
 // ---------- P9-04: menus, breadcrumbs, sticky header ----------

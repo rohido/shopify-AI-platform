@@ -29,6 +29,8 @@ export interface UxTestResult {
   accessibility?: AccessibilityReport | null;
   /** ERRORED because the store refused the audit (bot check, rate limit), not for another reason. */
   blocked?: boolean;
+  /** SKIPPED because the site has nothing of the kind: nothing about it can be broken. */
+  absent?: boolean;
   /**
    * The journey's video (WebM), kept only when the test failed (P9-07). The tests of one session
    * share the same buffer.
@@ -75,7 +77,10 @@ export interface UxPlan {
   origin: string;
   /** Sampled templates; the first product page is used for cart tests. */
   pages: { url: string; pageType: string }[];
-  searchTerm: string;
+  /** A word of a real product's title; null when no product is known. */
+  searchTerm: string | null;
+  /** False for a site without a shop: journeys through products and the cart have nowhere to go. */
+  shop: boolean;
   desktop: ViewportSpec;
   mobile: ViewportSpec;
   /** Products whose variants are picked one by one (P9-01), with admin truth when connected. */

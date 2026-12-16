@@ -1,4 +1,4 @@
-import type { SecurityFacts, SecurityScanLevel, SeoFacts } from '@qa/core';
+import type { PageSnapshotMetadata, SecurityFacts, SecurityScanLevel, SeoFacts } from '@qa/core';
 import { rateLimitObservation } from './rate-limits.js';
 import {
   documents,
@@ -22,20 +22,27 @@ import { suspicionOf } from './third-parties.js';
 import type { AuditPage, CrawlAuditInput } from './types.js';
 
 /**
- * Whether a hosted platform serves the storefront (and so owns its response headers and cookies).
- * Shopify marks hosted storefronts with `x-shopid` / `powered-by: Shopify` and theme globals.
+ * The hosted platform that served a page (and so owns its response headers and cookies). Shopify
+ * marks hosted storefronts with `x-shopid` / `powered-by: Shopify` and theme globals.
  */
+export function platformOf(
+  meta: Partial<Pick<PageSnapshotMetadata, 'headers' | 'shopify'>> | null | undefined,
+): CrawlAuditInput['platformHosted'] {
+  const headers = meta?.headers ?? {};
+  const shopify =
+    headers['x-shopid'] !== undefined ||
+    /shopify/i.test(headers['powered-by'] ?? '') ||
+    meta?.shopify?.detected === true;
+  return shopify ? 'SHOPIFY' : null;
+}
+
+/** The platform behind a site, by its home page. */
 export function detectPlatformHosting(
   pages: readonly AuditPage[],
 ): CrawlAuditInput['platformHosted'] {
   const home =
     pages.find((page) => page.pageType === 'HOME' && page.meta) ?? pages.find((page) => page.meta);
-  const headers = home?.meta?.headers ?? {};
-  const shopify =
-    headers['x-shopid'] !== undefined ||
-    /shopify/i.test(headers['powered-by'] ?? '') ||
-    home?.meta?.shopify?.detected === true;
-  return shopify ? 'SHOPIFY' : null;
+  return platformOf(home?.meta);
 }
 
 export function seoFacts(

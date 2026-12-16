@@ -709,7 +709,7 @@ function collectionSizes(page: Page, urls: readonly string[]): Promise<number[]>
   );
 }
 
-const COLLECTION_STEPS = [
+export const COLLECTION_STEPS = [
   { testId: 'collection.filter', name: 'Filters show only matching products' },
   { testId: 'collection.sort', name: 'Price sort puts products in price order' },
   { testId: 'collection.pagination', name: 'Every product of the collection can be reached' },

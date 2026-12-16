@@ -1901,3 +1901,25 @@ its deliverables; if the client insists, the container images run there as well.
   to leave out (`maskSelectors`); they are masked in every screenshot, so baselines profit as well.
 - Left out: icons and drawn shapes, hover states, and Figma's own auto-layout values. They can't be told from a
   rendered page with any certainty.
+
+### D-086 · Sites that don't look like a theme · 2026-12-16
+
+Aditya audited rohido.com, a company's website built without Shopify. Several findings were the audit's fault, not the
+site's, and Shopify stores can have the same habits:
+
+- **An intro over the page.** The site opens with a loading screen that counts up for some seconds. Screenshots
+  showed the intro, and the phone menu "was missing" because it lay behind it. Every page is now judged once its
+  first screen offers something to use (`waitForFirstScreen`): at most 12 seconds, and no longer than 4 on a page
+  that stands still. Ordinary pages pass at once.
+- **No shop.** Shop journeys ran, searched for "shirt" and called the site's lack of a cart a block by its bot
+  protection. `hasShop` decides now: the platform hosts one, a store is connected, or the crawl found products or
+  collections. Without a shop there is no cart or search page to render and no shop journey to walk; earlier issues
+  with them are closed. A crawl of fewer than two pages can't say, so the journeys run.
+- **A search needs a known product.** Without one, the search isn't judged; it used to fall back to a word
+  most stores don't sell.
+- **Own markup for the menu.** Menus opened by something that isn't a button are recognized by their usual class
+  names, a header that shows its links needs no menu, and where something can be tapped that doesn't say what it is, the
+  audit doesn't claim that there is no way in.
+- **Letters, not boxes, decide what is cut off.** A button may hold a shape that fills it on hover, or its words twice
+  to roll in. A footer fixed behind the page isn't covered when the page scrolls off it, and a picture larger than
+  its box is a finding only when it lies on something else.

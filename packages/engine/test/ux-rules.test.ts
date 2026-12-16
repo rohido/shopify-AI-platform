@@ -100,6 +100,22 @@ describe('UX rules', () => {
     expect(status('ux.nav.breadcrumbs')).toBe('NOT_APPLICABLE');
   });
 
+  it('let go of issues with what a site doesn’t have', () => {
+    const { executions, findings } = runRules(UX_RULES, {
+      now: '2026-12-16T10:00:00Z',
+      results: [
+        result('search.results', 'SKIPPED', { absent: true }),
+        result('cart.drawer', 'SKIPPED'),
+      ],
+    });
+    expect(findings).toEqual([]);
+    const checked = (id: string) => [
+      ...(executions.find((execution) => execution.rule.id === id)?.checked ?? []),
+    ];
+    expect(checked('ux.search.results')).toEqual(['ux:search.results@desktop']);
+    expect(checked('ux.cart.drawer')).toEqual([]);
+  });
+
   it('never judge a store by what its bot protection stopped (P9-08)', () => {
     const reason = 'The store’s bot protection challenged the audit’s browser (HTTP 429)';
     const outcome = runRules(UX_RULES, {

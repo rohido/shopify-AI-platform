@@ -78,6 +78,20 @@ export function collectLayout({ style, visible, shown, box, selectorOf }: PageTo
     'a[href], button, input:not([type="hidden"]), select, textarea, [role="button"], summary';
   const controls = [...document.querySelectorAll(controlSelector)].filter(shown).slice(0, 400);
   const obscuredControls: LayoutFacts['obscuredControls'] = [];
+  /** A footer fixed behind the page shows once the page has scrolled off it. */
+  const isUncoveredBelow = (el: Element): boolean => {
+    let fixed = false;
+    for (let node: Element | null = el; node && !fixed; node = node.parentElement) {
+      fixed = style(node).position === 'fixed';
+    }
+    if (!fixed) {
+      return false;
+    }
+    window.scrollTo(0, document.documentElement.scrollHeight);
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return hit !== null && el.contains(hit);
+  };
   const area = (r: DOMRect) => r.width * r.height;
   for (let i = 0; i < controls.length && obscuredControls.length < MAX; i += 1) {
     for (let j = i + 1; j < controls.length && obscuredControls.length < MAX; j += 1) {
@@ -98,7 +112,12 @@ export function collectLayout({ style, visible, shown, box, selectorOf }: PageTo
       small.scrollIntoView({ block: 'center', inline: 'center' });
       const sr = small.getBoundingClientRect();
       const hit = document.elementFromPoint(sr.left + sr.width / 2, sr.top + sr.height / 2);
-      if (hit && !small.contains(hit) && (big === hit || big.contains(hit))) {
+      if (
+        hit &&
+        !small.contains(hit) &&
+        (big === hit || big.contains(hit)) &&
+        !isUncoveredBelow(small)
+      ) {
         obscuredControls.push({ control: fact(small), coveredBy: fact(big) });
       }
     }
@@ -107,6 +126,34 @@ export function collectLayout({ style, visible, shown, box, selectorOf }: PageTo
 
   // ---- clipped text ----
   const clippedText: ElementFact[] = [];
+  /**
+   * Whether letters run past the edge the box cuts at. A box may hold something larger than itself
+   * that is only decoration (a shape that fills a button on hover), or its words a second time,
+   * to roll in.
+   */
+  const lettersCut = (el: Element, across: boolean, down: boolean): boolean => {
+    const edge = el.getBoundingClientRect();
+    const whole = new Set<string>();
+    const cut = new Set<string>();
+    const range = document.createRange();
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const node = walker.currentNode as Text;
+      const words = node.data.replace(/\s+/g, ' ').trim();
+      if (words === '' || !node.parentElement || !visible(node.parentElement)) {
+        continue;
+      }
+      range.selectNodeContents(node);
+      const isCut = [...range.getClientRects()].some(
+        (r) =>
+          (across && (r.right > edge.right + 2 || r.left < edge.left - 2)) ||
+          // Tight lines reach a little past their box without losing anything.
+          (down && r.bottom > edge.bottom + Math.max(2, r.height * 0.25)),
+      );
+      (isCut ? cut : whole).add(words);
+    }
+    return [...cut].some((words) => !whole.has(words));
+  };
   for (const el of document.querySelectorAll(
     'h1,h2,h3,h4,h5,h6,p,a,button,label,li,span,td,th,dt,dd',
   )) {
@@ -123,7 +170,7 @@ export function collectLayout({ style, visible, shown, box, selectorOf }: PageTo
       ['hidden', 'clip'].includes(s.overflowY) &&
       el.scrollHeight > el.clientHeight + 1 &&
       (clamp === '' || clamp === 'none');
-    if (clipsX || clipsY) {
+    if ((clipsX || clipsY) && lettersCut(el, clipsX, clipsY)) {
       clippedText.push(fact(el));
     }
   }
@@ -167,6 +214,31 @@ export function collectLayout({ style, visible, shown, box, selectorOf }: PageTo
   }
 
   // ---- images ----
+  /** Whether the part of an image outside its container lies on something else a shopper sees. */
+  const coversNeighbours = (img: Element, parent: Element): boolean => {
+    const inner = parent.getBoundingClientRect();
+    const outer = img.getBoundingClientRect();
+    const spills = [
+      { left: inner.right, right: outer.right, top: outer.top, bottom: outer.bottom },
+      { left: outer.left, right: outer.right, top: inner.bottom, bottom: outer.bottom },
+    ].filter((spill) => spill.right - spill.left > 2 && spill.bottom - spill.top > 2);
+    return all.some((other) => {
+      if (parent.contains(other) || other.contains(img)) {
+        return false;
+      }
+      if (other.tagName !== 'IMG' && ownText(other) === '') {
+        return false;
+      }
+      const r = other.getBoundingClientRect();
+      return (
+        spills.some(
+          (spill) =>
+            Math.min(r.right, spill.right) - Math.max(r.left, spill.left) > 4 &&
+            Math.min(r.bottom, spill.bottom) - Math.max(r.top, spill.top) > 4,
+        ) && shown(other)
+      );
+    });
+  };
   const images: ImageFact[] = [];
   for (const img of [...document.images].slice(0, 300)) {
     if (images.length >= 150 || !visible(img)) {
@@ -189,11 +261,14 @@ export function collectLayout({ style, visible, shown, box, selectorOf }: PageTo
         (img.hasAttribute('width') && img.hasAttribute('height')) ||
         !style(img).aspectRatio.startsWith('auto'),
       overflowsContainer:
+        parent !== null &&
         !!pr &&
         !!ps &&
         ps.overflow === 'visible' &&
         (r.right > pr.right + 2 || r.bottom > pr.bottom + 2) &&
-        pr.width > 0,
+        pr.width > 0 &&
+        shown(img) &&
+        coversNeighbours(img, parent),
     });
   }
 

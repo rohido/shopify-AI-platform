@@ -375,6 +375,7 @@ describe('UX Basic tests', () => {
       { url: `http://${HOST}/collections/all`, pageType: 'COLLECTION' },
     ],
     searchTerm: 'linen',
+    shop: true,
     desktop: DESKTOP,
     mobile: MOBILE,
     variantProducts: [

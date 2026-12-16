@@ -22,6 +22,8 @@ An audit never buys anything, never submits a form a store could accept, and nev
 4. When it has finished, its page shows a score per module. Open a module for its checks, or
    **Issues** for the list of things to fix.
 
+A website without a shop can be audited as well. Everything that needs products or a cart is left out then.
+
 Two things make audits better, and are worth doing once per store:
 
 - **Prove that the domain is yours** (Settings → Domain verification): add the DNS record it shows, or

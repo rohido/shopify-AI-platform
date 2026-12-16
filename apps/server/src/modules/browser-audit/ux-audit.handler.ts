@@ -80,6 +80,7 @@ export class UxAuditHandler implements QueueHandler {
           origin: session.origin,
           pages: session.sample.map((page) => ({ url: page.url, pageType: page.pageType })),
           searchTerm: searchTermFrom(session.crawled),
+          shop: session.shop,
           ...journeyViewports(session),
           variantProducts,
           menu: await this.menus.load(testRunId, session.projectId),
@@ -190,6 +191,7 @@ export class UxAuditHandler implements QueueHandler {
       // The rules read axe-core's findings from here; issues keep them as evidence (P9-06).
       accessibility: result.accessibility ?? null,
       blocked: result.blocked ?? false,
+      absent: result.absent ?? false,
     };
   }
 }

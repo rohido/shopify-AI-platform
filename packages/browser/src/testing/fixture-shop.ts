@@ -650,7 +650,7 @@ function productPage(
 <img class="distorted" src="${ROUTES.image('wide.png')}" style="width:200px;height:200px" alt="Distorted">
 <img class="upscaled" src="${ROUTES.image('tiny.png')}" width="300" height="300" alt="Upscaled">
 <img class="no-dims" src="${ROUTES.image('square.png')}" alt="No dimensions">
-<div class="box" style="width:150px"><img class="overflowing" src="${ROUTES.image('square.png')}" width="300" height="300" alt="Overflowing"></div>`
+<div style="display:flex"><div class="box" style="width:150px;flex:none"><img class="overflowing" src="${ROUTES.image('square.png')}" width="300" height="300" alt="Overflowing"></div><p>Washed at thirty degrees.</p></div>`
       : '';
   const addToCart = faults.cart
     ? "this.querySelector('button').textContent='Added!';"

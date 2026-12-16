@@ -9,6 +9,7 @@ import {
 import {
   type AuditConfiguration,
   auditConfigurationSchema,
+  type PageSnapshotMetadata,
   resolveAuditConfiguration,
 } from '@qa/core';
 import {
@@ -18,7 +19,13 @@ import {
   siteHostsFor,
   unlockStorefront,
 } from '@qa/crawler';
-import { type CrawledPage, type SampledPage, sampleTemplates } from '@qa/engine';
+import {
+  type CrawledPage,
+  hasShop,
+  platformOf,
+  type SampledPage,
+  sampleTemplates,
+} from '@qa/engine';
 import { SHOPIFY_ASSET_HOSTS } from '@qa/shopify';
 import { UnrecoverableError } from 'bullmq';
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
@@ -45,6 +52,8 @@ export interface StorefrontSession {
   origin: string;
   crawled: CrawledPage[];
   sample: SampledPage[];
+  /** False for a site without a shop (`hasShop`): a company's website, for example. */
+  shop: boolean;
   /**
    * Chromium's only way out (D-046): an egress proxy for this session's allowed hosts — public
    * addresses, ports 80 and 443 — so the browser fetches with its own TLS and HTTP, like shoppers.
@@ -105,7 +114,13 @@ export class StorefrontSessionService {
         organizationId: true,
         projectId: true,
         configuration: true,
-        project: { select: { ...crawlerAccessSelect, storefrontPasswordEncrypted: true } },
+        project: {
+          select: {
+            ...crawlerAccessSelect,
+            storefrontPasswordEncrypted: true,
+            integration: { select: { id: true } },
+          },
+        },
       },
     });
     if (!run) {
@@ -129,8 +144,17 @@ export class StorefrontSessionService {
     const crawled = pages
       .map((page) => ({ ...page, url: page.finalUrl ?? page.url }))
       .filter((page) => siteHosts.has(new URL(page.url).hostname));
+    const home = await this.prisma.pageSnapshot.findFirst({
+      where: { testRunId, page: { pageType: 'HOME' } },
+      select: { metadata: true },
+    });
+    const isHosted =
+      run.project.integration !== null ||
+      platformOf(home?.metadata as Partial<PageSnapshotMetadata> | null | undefined) !== null;
+    const shop = hasShop(crawled, isHosted);
     const sample = sampleTemplates(crawled, {
       origin,
+      shop,
       perPageType: configuration.samplesPerPageType,
       maxPages: configuration.maxSampledPages,
     });
@@ -154,6 +178,7 @@ export class StorefrontSessionService {
       origin,
       crawled,
       sample,
+      shop,
       proxyUrl: proxy.url,
       isAllowedHost,
       passwordProtected: passwordEncrypted !== null,

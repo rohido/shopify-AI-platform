@@ -294,7 +294,7 @@ const ITEM_STEPS = [
   { testId: 'cart.remove', name: 'Remove takes the item out' },
 ] as const;
 
-const CART_STEPS = [
+export const CART_STEPS = [
   { testId: 'cart.add_to_cart', name: 'Add to cart puts the item in the cart' },
   ...ITEM_STEPS,
   { testId: 'cart.empty_state', name: 'Empty cart explains itself' },

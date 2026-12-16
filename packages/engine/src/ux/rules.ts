@@ -27,7 +27,7 @@ const evidenceOf = (result: UxResult) => ({
  * One rule per UX test: a FAILED outcome is an issue, a PASSED one verifies it. A test that
  * couldn't be judged (ERRORED) says nothing about the store: it neither touches an open issue nor
  * counts as a passed check; `auditBlocked` and `auditUnfinished` report it. SKIPPED tests are not
- * applicable.
+ * applicable; where the site has nothing of the kind, earlier issues with it are over.
  */
 function uxTestRule(
   spec: Omit<RuleMeta, 'module' | 'category' | 'scope'> & { testId: string },
@@ -37,14 +37,13 @@ function uxTestRule(
     ...ux,
     ...meta,
     evaluate(input) {
-      const judged = input.results.filter(
-        (result) =>
-          result.testId === testId && (result.status === 'PASSED' || result.status === 'FAILED'),
-      );
+      const results = input.results.filter((result) => result.testId === testId);
+      const judged = results.filter(({ status }) => status === 'PASSED' || status === 'FAILED');
+      const absent = results.filter((result) => result.absent);
       const key = (result: UxResult) => `ux:${testId}@${result.viewport}`;
       return {
         applicable: judged.length,
-        checked: judged.map(key),
+        checked: [...judged, ...absent].map(key),
         findings: judged
           .filter((result) => result.status === 'FAILED')
           .map((result) => ({

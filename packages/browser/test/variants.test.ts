@@ -160,6 +160,7 @@ describe('variant matrix on a store', () => {
         origin: ORIGIN,
         pages: [{ url: `${ORIGIN}/`, pageType: 'HOME' }],
         searchTerm: 'sneaker',
+        shop: true,
         desktop: DESKTOP,
         mobile: MOBILE,
         variantProducts: [{ url: SNEAKER, admin: null }],
