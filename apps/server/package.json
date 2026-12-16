@@ -17,7 +17,7 @@
     "plan:set": "node --env-file-if-exists=.env dist/set-plan.js",
     "operator:set": "node --env-file-if-exists=.env dist/set-operator.js",
     "workspace:restore": "node --env-file-if-exists=.env dist/restore-workspace.js",
-    "typecheck": "prisma generate && tsc --noEmit",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "docs:api": "vitest run test/openapi --update",
     "db:generate": "prisma generate",
