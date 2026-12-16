@@ -116,8 +116,9 @@ function ClientCredentialsForm({ projectId, shopHint }: { projectId: string; sho
       }}
     >
       <p className="text-sm text-muted-foreground">
-        For an app the merchant (or your agency) created in their own Shopify organization. Enable
-        bulk operations in the app’s Dev Dashboard settings first.
+        For an app made in the same Shopify organization as the store. One app serves all stores of
+        that organization: install it on each and use the same ID and secret. First turn on Settings
+        → Access requests → Enable bulk queries in the app’s Dev Dashboard.
       </p>
       {field}
       <div className="grid gap-4 sm:grid-cols-2">

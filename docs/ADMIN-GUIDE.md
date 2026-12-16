@@ -28,7 +28,9 @@ store's admin. The connection only reads. Open the project's **Store** tab and c
 - **Approval in Shopify** is the usual way for a client's store. In Shopify's Dev Dashboard, create an app for this client
   and distribute it to their store (custom distribution). Enter its client ID and secret; the
   merchant approves in Shopify, and changes in the store reach the platform by themselves.
-- **Client ID and secret** is for an app that belongs to the same Shopify organization as the store.
+- **Client ID and secret** is for an app that belongs to the same Shopify organization as the store. One app serves
+  all stores of that organization: install it on each and enter the same ID and secret. In the app's Dev
+  Dashboard, turn on Settings → Access requests → Enable bulk queries first.
 - **Access token** is only for stores that still have an old custom app made in the Shopify admin.
 
 Give the app these permissions and no others: `read_products`, `read_inventory`, `read_locations`,

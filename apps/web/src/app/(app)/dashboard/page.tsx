@@ -1,7 +1,7 @@
 'use client';
 
 import { isTerminalRunStatus } from '@qa/core';
-import { ActivityIcon, FolderKanbanIcon, ShieldCheckIcon } from 'lucide-react';
+import { ActivityIcon, FolderKanbanIcon } from 'lucide-react';
 import Link from 'next/link';
 import { RunsTable } from '@/components/audits/runs-table';
 import { PageHeader } from '@/components/common/page-header';
@@ -121,11 +121,6 @@ export default function DashboardPage() {
         </h2>
         <RunsTable />
       </section>
-
-      <p className="flex items-center gap-2 text-xs text-muted-foreground">
-        <ShieldCheckIcon className="size-3.5" />
-        Health scores appear once the SEO and Security engines ship (Phase 2).
-      </p>
     </>
   );
 }
