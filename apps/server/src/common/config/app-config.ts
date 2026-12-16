@@ -1,4 +1,5 @@
 import { isIP } from 'node:net';
+import type { LaunchOptions } from '@qa/browser';
 import {
   AI_TASKS,
   type AiTask,
@@ -76,6 +77,8 @@ const envSchema = z.object({
   SHOPIFY_INSECURE_HTTP: z.stringbool().default(false),
   /** Optional Chromium/Chrome binary for browser checks (default: Playwright's headless shell). */
   BROWSER_EXECUTABLE_PATH: z.string().min(1).optional(),
+  /** Chromium's own sandbox around what reads the stores' pages. Off only where it can't be had. */
+  BROWSER_SANDBOX: z.stringbool().default(true),
   /** Gap between browser page loads on one store host; real stores throttle bursts (D-043). */
   BROWSER_PAGE_INTERVAL_MS: z.coerce.number().int().min(0).max(30_000).default(2_000),
   /**
@@ -286,7 +289,7 @@ export interface AppConfig {
   shopifyApp: { clientId: string; clientSecret: string } | null;
   outboundAddresses: readonly string[];
   shopifyInsecureHttp: boolean;
-  browserExecutablePath: string | null;
+  browser: LaunchOptions;
   browserPageIntervalMs: number;
   browserCartIntervalMs: number;
   browserBlockCooldownsMs: readonly number[];
@@ -453,7 +456,7 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
       env.SHOPIFY_INSECURE_HTTP,
       env.NODE_ENV === 'production',
     ),
-    browserExecutablePath: env.BROWSER_EXECUTABLE_PATH ?? null,
+    browser: { executablePath: env.BROWSER_EXECUTABLE_PATH, sandbox: env.BROWSER_SANDBOX },
     browserPageIntervalMs: env.BROWSER_PAGE_INTERVAL_MS,
     browserCartIntervalMs: env.BROWSER_CART_INTERVAL_MS,
     browserBlockCooldownsMs: env.BROWSER_BLOCK_COOLDOWNS_S.map((seconds) => seconds * 1000),

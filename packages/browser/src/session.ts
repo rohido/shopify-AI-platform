@@ -1,49 +1,23 @@
 import type { StoreHeaders } from '@qa/crawler';
-import {
-  type Browser,
-  type BrowserContext,
-  type CDPSession,
-  chromium,
-  type Page,
-  type Request,
-  type Response,
-  type Route,
+import type {
+  Browser,
+  BrowserContext,
+  CDPSession,
+  Page,
+  Request,
+  Response,
+  Route,
 } from 'playwright-core';
 import { type AssetCache, isCacheableAsset } from './asset-cache.js';
 import { noteRefusal } from './blocked.js';
 import type { HostGate } from './host-gate.js';
+import { type LaunchOptions, startChromium } from './launch.js';
 import { trackRequests } from './stabilize.js';
-
-export interface LaunchOptions {
-  /** A custom Chromium/Chrome binary; defaults to Playwright's headless shell. */
-  executablePath?: string;
-}
-
-/**
- * Chromium may only talk to each session's egress proxy (D-046, as Lighthouse does since P7-06):
- * no loopback bypass, no name resolution of its own, no direct UDP.
- */
-const ISOLATION_ARGS = [
-  // Chromium bypasses proxies for loopback unless told otherwise.
-  '--proxy-bypass-list=<-loopback>',
-  // Nothing resolves outside the proxy (it resolves and checks names itself)…
-  '--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1',
-  // …and WebRTC may not open UDP sockets of its own.
-  '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
-  '--disable-background-networking',
-  '--disable-dev-shm-usage',
-  '--no-first-run',
-];
 
 /** One headless Chromium per worker; pages get fresh, isolated contexts (`openSession`). */
 export function launchBrowser(options: LaunchOptions = {}): Promise<Browser> {
-  return chromium.launch({
-    headless: true,
-    ...(options.executablePath ? { executablePath: options.executablePath } : {}),
-    // Every context brings its own proxy; a context without one fails closed on this placeholder.
-    proxy: { server: 'http://per-context' },
-    args: ISOLATION_ARGS,
-  });
+  // Every context brings its own proxy; a context without one fails closed on this placeholder.
+  return startChromium(options, { proxy: { server: 'http://per-context' } });
 }
 
 export interface ViewportSpec {

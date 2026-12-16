@@ -35,11 +35,7 @@ export class BrowserPool implements OnModuleDestroy {
         return current;
       }
     }
-    this.browser = launchBrowser(
-      this.config.browserExecutablePath
-        ? { executablePath: this.config.browserExecutablePath }
-        : {},
-    );
+    this.browser = launchBrowser(this.config.browser);
     this.browser.catch((error: unknown) => {
       this.logger.error(
         { err: error },

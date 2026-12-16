@@ -99,6 +99,11 @@ services:
       dockerfile: infra/docker/server.Dockerfile
       target: worker
     volumes: ["files:/data", "${BACKUP_FOLDER:-./backups}:/backups:ro"]
+    # Lets Chromium build its sandbox; docs/DEPLOYMENT.md, “The browser's sandbox”.
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:./chromium-seccomp.json
+      - apparmor:${WORKER_APPARMOR:-docker-default}
     mem_limit: ${WORKER_MEMORY:-4g}
     stop_grace_period: 2m
 

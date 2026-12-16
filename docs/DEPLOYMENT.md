@@ -42,6 +42,23 @@ then only listens inside the server, on ports 3000 (web) and 4000 (API); `WEB_PO
 certificate for the name and two rules: `/api/` goes to the API without buffering, everything else to the web app.
 [`infra/server/nginx.conf.example`](../infra/server/nginx.conf.example) is a complete example.
 
+## The browser's sandbox
+
+The worker opens pages of strangers in Chromium. Should a page ever break the browser, Chromium's own sandbox keeps it
+away from the rest of the worker and its keys. A container gets that only when told:
+`infra/server/chromium-seccomp.json` is Docker's default profile with three system calls more.
+
+`./qa update` and `./qa restart` start the browser once before they replace anything. If one says “This system doesn't let Chromium build
+its sandbox”:
+
+1. Set `WORKER_APPARMOR=unconfined` in `.env` and try again. On some systems (Debian 13) Docker's AppArmor profile
+   forbids it; the sandbox is worth more than that profile, and the worker has no rights in its container anyway.
+2. `sysctl user.max_user_namespaces` must not be 0.
+3. `BROWSER_SANDBOX=false` goes without. Only for a server on which nothing but your own stores is audited.
+
+With a new major version of Docker, compare the profile with
+[Docker's own](https://github.com/moby/profiles/blob/main/seccomp/default.json).
+
 ## Settings
 
 All in `infra/server/.env`. After a change run `./qa restart`: it checks the settings first and replaces nothing while one is wrong.

@@ -52,10 +52,10 @@ export class LocalLighthouseService {
     });
     try {
       const lhr = await runLighthouse({
+        ...this.config.browser,
         url,
         proxyUrl: proxy.url,
         cookies,
-        executablePath: this.config.browserExecutablePath ?? undefined,
         timeoutMs: RUN_TIMEOUT_MS,
       });
       if (proxy.log.blocked.length > 0) {
