@@ -16,7 +16,7 @@ export const PLATFORM_MANAGED_NOTE =
 export const platformInfo = (title: string): Partial<Finding> => ({
   severity: 'INFO',
   findingType: 'INFO',
-  title: `${title} (platform-managed)`,
+  title: `${title} (managed by Shopify)`,
   detail: PLATFORM_MANAGED_NOTE,
 });
 

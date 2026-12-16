@@ -168,7 +168,7 @@ export const articleSeoMissing = articleRule({
   findingType: 'RECOMMENDATION',
   title: 'Article search listing not customised',
   description:
-    'Without an SEO title and description the platform falls back to the article title and excerpt.',
+    'Without an SEO title and description Shopify falls back to the article title and excerpt.',
   recommendation: 'Write an SEO title and meta description for the article.',
   check: (article) => {
     const missing = [

@@ -113,7 +113,7 @@ export const collectionSeoMissing = collectionRule({
   findingType: 'RECOMMENDATION',
   title: 'Collection search listing not customised',
   description:
-    'Without an SEO title and description the platform falls back to the collection title and description.',
+    'Without an SEO title and description Shopify falls back to the collection title and description.',
   recommendation: 'Write an SEO title and meta description targeting what shoppers search for.',
   appliesTo: isPublishedCollection,
   check: (item) => {

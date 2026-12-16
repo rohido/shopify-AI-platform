@@ -217,8 +217,7 @@ export const mediaProcessingFailed = productRule({
   severity: 'HIGH',
   findingType: 'DEFECT',
   title: 'Product media failed to process',
-  description:
-    'Media the platform failed to process shows as broken or missing on the product page.',
+  description: 'Media Shopify failed to process shows as broken or missing on the product page.',
   recommendation: 'Delete the failed media and upload it again.',
   check: (product) => {
     const failed = product.media.filter((item) => item.status === 'FAILED');

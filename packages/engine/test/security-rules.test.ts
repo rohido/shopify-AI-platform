@@ -115,7 +115,7 @@ describe('security headers', () => {
     expect(findings[0]).toMatchObject({
       severity: 'INFO',
       findingType: 'INFO',
-      title: 'HSTS is missing or too short (platform-managed)',
+      title: 'HSTS is missing or too short (managed by Shopify)',
     });
     expect(execution.failed).toBe(0);
   });

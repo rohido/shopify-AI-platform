@@ -544,7 +544,7 @@ export const variantPrice = uxTestRule({
   findingType: 'DEFECT',
   title: 'Picked variant shows another price',
   description:
-    'After picking a variant, the product page still shows a different price than that variant costs (compared with what the platform serves for the variant in the same currency), so shoppers find a surprise in the cart.',
+    'After picking a variant, the product page still shows a different price than that variant costs (compared with what Shopify serves for the variant in the same currency), so shoppers find a surprise in the cart.',
   recommendation:
     'Fix the theme’s variant script or price block so it updates when a variant is picked; check apps that rewrite prices.',
 });

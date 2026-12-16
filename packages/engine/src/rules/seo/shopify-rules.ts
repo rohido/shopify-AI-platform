@@ -248,7 +248,7 @@ export const platformDomainRedirect = defineRule<CrawlAuditInput>({
   severity: 'HIGH',
   findingType: 'DEFECT',
   scope: 'SITE',
-  title: 'The platform store domain does not redirect to the store',
+  title: 'The myshopify.com address does not redirect to the store',
   description:
     'Every Shopify store also answers on its permanent myshopify.com domain. It must permanently redirect to the primary domain, or search engines can index a second copy of the whole store.',
   recommendation:
@@ -270,7 +270,7 @@ export const platformDomainRedirect = defineRule<CrawlAuditInput>({
       detail,
       ...extra,
       evidence: [
-        { kind: 'url' as const, label: 'Platform domain', url: probe.url },
+        { kind: 'url' as const, label: 'myshopify.com address', url: probe.url },
         { kind: 'text' as const, label: 'Response', value: response },
       ],
     });

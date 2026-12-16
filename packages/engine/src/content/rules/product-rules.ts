@@ -489,7 +489,7 @@ export const seoMissing = productRule({
   findingType: 'RECOMMENDATION',
   title: 'Search listing not customised',
   description:
-    'Without an SEO title and description the platform falls back to the product title and the start of the description, which is rarely the best search snippet.',
+    'Without an SEO title and description Shopify falls back to the product title and the start of the description, which is rarely the best search snippet.',
   recommendation: 'Write an SEO title (≤ 60 characters) and meta description (≤ 160 characters).',
   check: (item) => {
     const missing = [
@@ -511,7 +511,7 @@ export const handleQuality = productRule({
   description:
     'Handles such as “shirt-1” or “copy-of-shirt” come from duplicated products and look untidy in URLs and search results.',
   recommendation:
-    'Rename the handle to a short, descriptive slug (the platform can redirect the old URL).',
+    'Rename the handle to a short, descriptive slug (Shopify can redirect the old URL).',
   options: z.object({ maxLength: z.number().int().min(20).max(255).default(70) }),
   check: (item, input, { maxLength }) => {
     const handles = new Set(input.products.map((other) => other.handle));
