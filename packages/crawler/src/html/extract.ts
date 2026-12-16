@@ -263,6 +263,6 @@ function detectShopify(
     resourceType: match(/"resourceType"\s*:\s*"([^"]+)"/),
     resourceId: match(/"resourceId"\s*:\s*(\d+)/),
     shopDomain: match(/Shopify\.shop\s*=\s*"([^"]+)"/),
-    themeName: match(/Shopify\.theme\s*=\s*\{[^}]*?"name"\s*:\s*"([^"]+)"/),
+    themeName: match(/Shopify\.theme\s*=\s*\{[^}]{0,500}?"name"\s*:\s*"([^"]+)"/),
   };
 }

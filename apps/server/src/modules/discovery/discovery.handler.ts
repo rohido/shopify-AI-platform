@@ -88,7 +88,11 @@ export class DiscoveryHandler implements QueueHandler {
     }
     const parsed = auditConfigurationSchema.safeParse(run.configuration);
     const configuration = parsed.success ? parsed.data : resolveAuditConfiguration();
-    const policy = crawlPolicyFor(run.project.verificationStatus, configuration);
+    const policy = crawlPolicyFor(
+      run.project.verificationStatus,
+      configuration,
+      this.config.crawlTime,
+    );
     const storeHeaders = storeHeadersFor(run.project, this.secrets);
     const fetcher = createSafeFetcher({
       userAgent: this.config.crawlerUserAgent,
@@ -136,6 +140,11 @@ export class DiscoveryHandler implements QueueHandler {
           sitemapUrlCount: summary.sitemapUrlCount,
           linksChecked,
           durationMs: summary.durationMs,
+          ...(summary.stoppedBecause === 'TIME_LIMIT'
+            ? {
+                message: `The store answered too slowly to read it all in time: this audit covers ${summary.crawled} of the ${summary.discovered} pages found`,
+              }
+            : {}),
         },
       };
     } catch (error) {
@@ -168,7 +177,11 @@ export class DiscoveryHandler implements QueueHandler {
 
   private async checkLinkTargets(fetcher: SafeFetcher, projectId: string, testRunId: string) {
     const targets = await this.pages.uncheckedLinkTargets(projectId, testRunId, MAX_LINK_CHECKS);
-    const results = await checkLinks(fetcher, targets, { cache: this.linkCache });
+    const results = await checkLinks(fetcher, targets, {
+      cache: this.linkCache,
+      timeLimitMs: this.config.crawlTime.linksMs,
+      shouldStop: () => this.lifecycle.isCancelled(testRunId),
+    });
     for (const result of results.values()) {
       await this.pages.recordLinkStatus(projectId, result.url, result.status, result.error);
     }

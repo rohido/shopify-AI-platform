@@ -108,6 +108,13 @@ function shopifyToken(type: string, label: string, prefix: string): Detector {
   };
 }
 
+/** An RSA key of 8,192 bits as text, and some. */
+const LONGEST_KEY = 10_000;
+
+/**
+ * Pages are written by whoever owns the store, and by whoever wants to harm us: every pattern stops
+ * looking after a while, or text made for that keeps it busy for hours (`hostile-text.test.ts`).
+ */
 const DETECTORS: readonly Detector[] = [
   shopifyToken('shopify_admin_token', 'Shopify Admin API access token', 'shpat_'),
   shopifyToken('shopify_custom_app_token', 'Shopify custom app access token', 'shpca_'),
@@ -214,7 +221,7 @@ const DETECTORS: readonly Detector[] = [
   {
     type: 'openai_key',
     label: 'OpenAI API key',
-    pattern: /\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,}T3BlbkFJ[A-Za-z0-9_-]{20,}\b/g,
+    pattern: /\bsk-(?:proj-|svcacct-|admin-)?[A-Za-z0-9_-]{20,200}T3BlbkFJ[A-Za-z0-9_-]{20,200}\b/g,
     shown: () => 'sk-',
     judge: (match) =>
       madeUp(match[0], 3.5) ? null : defect('CRITICAL', 0.95, 'OpenAI key format'),
@@ -222,7 +229,7 @@ const DETECTORS: readonly Detector[] = [
   {
     type: 'anthropic_key',
     label: 'Anthropic API key',
-    pattern: /\bsk-ant-(?:api|admin)\d{2}-([A-Za-z0-9_-]{80,})\b/g,
+    pattern: /\bsk-ant-(?:api|admin)\d{2}-([A-Za-z0-9_-]{80,200})\b/g,
     shown: () => 'sk-ant-',
     judge: ([, body = '']) =>
       madeUp(body, 3.5) ? null : defect('CRITICAL', 0.95, 'Anthropic key format'),
@@ -230,7 +237,7 @@ const DETECTORS: readonly Detector[] = [
   {
     type: 'supabase_service_key',
     label: 'Supabase service role key',
-    pattern: /\beyJ[A-Za-z0-9_-]{10,}\.(eyJ[A-Za-z0-9_-]{10,})\.[A-Za-z0-9_-]{20,}/g,
+    pattern: /\beyJ[A-Za-z0-9_-]{10,300}\.(eyJ[A-Za-z0-9_-]{10,2000})\.[A-Za-z0-9_-]{20,}/g,
     shown: () => 'eyJ',
     // Other tokens (Supabase's anon key, widget tokens) are meant for the browser.
     judge: ([, payload = '']) =>
@@ -250,9 +257,10 @@ const DETECTORS: readonly Detector[] = [
     judge: (match, source) => {
       const start = (match.index ?? 0) + match[0].length;
       const endMarker = `-----END ${match[1] ?? ''}PRIVATE KEY-----`;
-      const end = source.indexOf(endMarker, start);
+      const rest = source.slice(start, start + LONGEST_KEY);
+      const length = rest.indexOf(endMarker);
       // Inside a script string the lines come as `\n` escapes.
-      const body = end === -1 ? '' : source.slice(start, end).replace(/\\n|\s/g, '');
+      const body = length === -1 ? '' : rest.slice(0, length).replace(/\\n|\s/g, '');
       if (body.length < 64 || !/^[A-Za-z0-9+/=]+$/.test(body)) {
         return {
           severity: 'MEDIUM',
@@ -266,7 +274,7 @@ const DETECTORS: readonly Detector[] = [
           ? defect('HIGH', 0.9, 'a whole key block, protected by a passphrase')
           : defect('CRITICAL', 0.95, 'a whole key block')),
         value: body,
-        end: end + endMarker.length,
+        end: start + length + endMarker.length,
       };
     },
   },

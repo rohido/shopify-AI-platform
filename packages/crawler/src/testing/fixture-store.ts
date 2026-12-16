@@ -21,6 +21,8 @@ export interface FixtureStore {
 
 interface FixtureOptions {
   password?: string;
+  /** Paths that take a request and never answer it. */
+  silent?: readonly string[];
   /** Every request is answered 429 (a store throttling us). */
   rateLimited?: boolean;
   /** Hostname used inside generated absolute URLs (defaults to 127.0.0.1:port). */
@@ -73,6 +75,9 @@ export async function startFixtureStore(options: FixtureOptions = {}): Promise<F
       res.end();
     };
 
+    if (options.silent?.includes(path)) {
+      return;
+    }
     if (options.rateLimited) {
       send(429, 'Too Many Requests', 'text/plain', { 'retry-after': '1' });
       return;

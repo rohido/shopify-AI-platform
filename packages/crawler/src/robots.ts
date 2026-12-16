@@ -1,6 +1,5 @@
 import robotsParser from 'robots-parser';
-import type { CookieJar } from './net/cookie-jar.js';
-import type { SafeFetcher } from './net/safe-fetch.js';
+import type { FetchRequest, SafeFetcher } from './net/safe-fetch.js';
 
 export interface RobotsInfo {
   url: string;
@@ -23,13 +22,13 @@ export async function loadRobots(
   fetcher: SafeFetcher,
   origin: string,
   userAgent: string,
-  cookieJar?: CookieJar,
+  request: Pick<FetchRequest, 'cookieJar' | 'signal'> = {},
 ): Promise<RobotsInfo> {
   const url = new URL('/robots.txt', origin).href;
   let status: number | null = null;
   let content: string | null = null;
   try {
-    const result = await fetcher.fetch(url, { ...(cookieJar ? { cookieJar } : {}) });
+    const result = await fetcher.fetch(url, request);
     status = result.status;
     if (result.status >= 200 && result.status < 300 && result.body) {
       content = result.body.subarray(0, MAX_ROBOTS_BYTES).toString('utf8');

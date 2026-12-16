@@ -20,12 +20,14 @@ export const discoveryResultSchema = z.object({
     failed: z.number(),
     robotsBlocked: z.number(),
   }),
-  stoppedBecause: z.enum(['COMPLETED', 'MAX_PAGES', 'CANCELLED']),
+  stoppedBecause: z.enum(['COMPLETED', 'MAX_PAGES', 'TIME_LIMIT', 'CANCELLED']),
   policy: z.object({
     maxPages: z.number(),
     maxDepth: z.number(),
     concurrency: z.number(),
     minDelayMs: z.number(),
+    /** Absent on audits before there was one. */
+    timeLimitMs: z.number().optional(),
     respectRobots: z.boolean(),
   }),
   robots: z.object({

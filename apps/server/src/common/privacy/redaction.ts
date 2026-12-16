@@ -7,7 +7,8 @@ import { redactSecrets } from '@qa/engine';
  * need them.
  */
 
-const EMAIL = /[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z]{2,}/gi;
+/** Looked for from the first character of a word only: from each one, a long word takes hours. */
+const EMAIL = /(?<![A-Z0-9._%+-])[A-Z0-9._%+-]+@[A-Z0-9-]+(?:\.[A-Z0-9-]+)*\.[A-Z]{2,}/gi;
 /** 15–19 digits, spaced or dashed: card lengths that no GTIN barcode (≤ 14 digits) shares. */
 const CARD = /\b\d(?:[ -]?\d){14,18}\b/g;
 /** An international number: `+` and 8–15 digits. */

@@ -1,8 +1,9 @@
 import type { CookieJar } from '../net/cookie-jar.js';
 import type { FetchResult, SafeFetcher } from '../net/safe-fetch.js';
 
+/** Within one tag, so not far apart: a search without an end takes hours over a page made for that. */
 const PASSWORD_FORM =
-  /name=["']form_type["'][^>]*value=["']storefront_password["']|value=["']storefront_password["'][^>]*name=["']form_type["']/i;
+  /name=["']form_type["'][^>]{0,500}value=["']storefront_password["']|value=["']storefront_password["'][^>]{0,500}name=["']form_type["']/i;
 
 /** A Shopify storefront password page (the store is closed to the public). */
 export function isPasswordPage(result: FetchResult): boolean {

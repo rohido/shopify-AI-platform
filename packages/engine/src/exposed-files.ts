@@ -84,7 +84,7 @@ export const SENSITIVE_PATHS: readonly SensitivePath[] = [
     findingType: 'DEFECT',
     recognize: (text) =>
       !looksLikePage(text) &&
-      /(?:^|\n)\s*(?:registry|@[\w-]+:registry|\/\/[^\s=]+:_authToken)\s*=/.test(text),
+      /^[ \t]*(?:registry|@[\w-]+:registry|\/\/[^\s=]+:_authToken)[ \t]*=/m.test(text),
   },
   {
     path: '/.aws/credentials',

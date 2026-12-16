@@ -65,7 +65,7 @@ const LOGIN_PATH = /\/(?:log-?in|sign-?in|(?:wp-)?login\.php|session\/new|users?
 const LOGIN_TEXT = /^\s*(?:log ?in|sign ?in)\b/i;
 
 /** A login form shows a password field; markup in any letter case, quotes optional. */
-const PASSWORD_FIELD = /<input\b[^>]*\btype\s*=\s*["']?password(?:["'\s/>])/i;
+const PASSWORD_FIELD = /<input\b[^>]{0,1000}\btype\s*=\s*["']?password(?:["'\s/>])/i;
 
 export function hasPasswordField(html: string): boolean {
   return PASSWORD_FIELD.test(html);

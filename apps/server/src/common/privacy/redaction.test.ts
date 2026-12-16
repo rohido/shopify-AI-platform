@@ -39,4 +39,13 @@ describe('redactPrivate', () => {
       'Table 120 x 60 x 75 cm, 2026-12-14 delivery, $1,299.00, SKU 400638133393, GTIN 04006381333931, batch 1234 5678 9012 3456 7.';
     expect(redactPrivate(source)).toEqual({ text: source, redactions: 0 });
   });
+
+  it('is done in no time, however long a word is', () => {
+    const start = performance.now();
+    for (const piece of ['a', 'a.', '1 ', '+1', 'Bearer ', 'a@b.']) {
+      redactPrivate(piece.repeat(1_000_000 / piece.length));
+    }
+    expect(performance.now() - start).toBeLessThan(10_000);
+    expect(redactPrivate(`${'a'.repeat(1_000)}@shop.example`).text).toBe('[email]');
+  });
 });

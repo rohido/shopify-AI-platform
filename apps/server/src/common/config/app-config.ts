@@ -51,6 +51,14 @@ const envSchema = z.object({
     .string()
     .min(1)
     .default('Mozilla/5.0 (compatible; QAIntelligenceBot/1.0; store quality audit)'),
+  /**
+   * How long reading a store may take at most: this many minutes, and these seconds for every page
+   * the audit may read. Then the audit goes on with the pages it has.
+   */
+  CRAWL_BASE_MINUTES: z.coerce.number().positive().max(120).default(10),
+  CRAWL_SECONDS_PER_PAGE: z.coerce.number().positive().max(60).default(5),
+  /** How long an audit may ask whether the links on its pages lead anywhere. */
+  LINK_CHECK_MAX_MINUTES: z.coerce.number().positive().max(240).default(10),
   /** Dev only: `host=ip:port,…` routes a public-looking host to a local fixture store. */
   CRAWLER_HOST_OVERRIDES: z.string().default(''),
   /** Public base URL of the app (OAuth redirect + webhook endpoints); defaults to WEB_ORIGIN. */
@@ -272,6 +280,7 @@ export interface AppConfig {
     | { driver: 'file'; dir: string }
     | { driver: 's3'; bucket: string; region: string | null; endpoint: string | null };
   crawlerUserAgent: string;
+  crawlTime: { baseMs: number; perPageMs: number; linksMs: number };
   crawlerHostOverrides: Readonly<Record<string, { host: string; port: number }>>;
   publicUrl: string;
   shopifyApp: { clientId: string; clientSecret: string } | null;
@@ -428,6 +437,11 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
     encryptionKey: Buffer.from(env.ENCRYPTION_KEY, 'base64'),
     artifacts: parseArtifacts(env),
     crawlerUserAgent: env.CRAWLER_USER_AGENT,
+    crawlTime: {
+      baseMs: Math.round(env.CRAWL_BASE_MINUTES * 60_000),
+      perPageMs: Math.round(env.CRAWL_SECONDS_PER_PAGE * 1000),
+      linksMs: Math.round(env.LINK_CHECK_MAX_MINUTES * 60_000),
+    },
     crawlerHostOverrides: parseHostOverrides(
       env.CRAWLER_HOST_OVERRIDES,
       env.NODE_ENV === 'production',

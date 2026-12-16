@@ -9,6 +9,7 @@ import type {
   TestRunDetailDto,
 } from '@qa/core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { APP_CONFIG } from '../src/common/config/app-config.js';
 import { startFixtureSite } from './helpers/fixture-network.js';
 import {
   createTestApp,
@@ -16,6 +17,7 @@ import {
   resetState,
   TEST_ARTIFACTS_DIR,
   type TestApp,
+  testConfig,
   waitFor,
 } from './helpers/test-app.js';
 import { API, createProject, registerUser, type TestUser } from './helpers/users.js';
@@ -40,10 +42,14 @@ describe('discovery', () => {
     });
   }
 
-  async function withSite(host: string, options: { password?: string } = {}) {
+  async function withSite(
+    host: string,
+    options: Parameters<typeof startFixtureSite>[1] = {},
+    settings: Record<string, string> = {},
+  ) {
     const site = await startFixtureSite(host, options);
     closers.push(() => site.store.close());
-    worker = await createTestWorker(site.workerOverrides);
+    worker = await createTestWorker([...site.workerOverrides, [APP_CONFIG, testConfig(settings)]]);
     return site;
   }
 
@@ -137,6 +143,23 @@ describe('discovery', () => {
     await expect(
       access(path.join(TEST_ARTIFACTS_DIR, snapshot.htmlStorageKey as string)),
     ).resolves.toBeUndefined();
+  });
+
+  it('goes on with the pages it has when the store stops answering', async () => {
+    const site = await withSite(
+      'stuck-store.com',
+      { silent: ['/collections/all'] },
+      { CRAWL_BASE_MINUTES: '0.02', CRAWL_SECONDS_PER_PAGE: '0.001' },
+    );
+    const project = await createProject(user, site.websiteUrl);
+    const run = await runAudit(project);
+    expect(run.status).toBe('COMPLETED');
+    const discovery = run.jobs.find((job) => job.jobType === 'discovery');
+    expect(discovery?.result).toMatchObject({
+      stoppedBecause: 'TIME_LIMIT',
+      policy: { timeLimitMs: expect.any(Number) },
+      message: expect.stringMatching(/too slowly .* covers \d+ of the \d+ pages found/),
+    });
   });
 
   it('fails fast on a password-protected store and succeeds once the password is set', async () => {

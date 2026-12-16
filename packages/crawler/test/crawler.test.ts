@@ -22,6 +22,7 @@ async function crawl(
       maxDepth: 3,
       concurrency: 3,
       minDelayMs: 0,
+      timeLimitMs: 60_000,
       respectRobots: true,
       userAgent: UA,
       ...overrides,
@@ -127,6 +128,33 @@ describe('crawlSite', () => {
     expect(summary.stoppedBecause).toBe('CANCELLED');
     expect(pages.length).toBeLessThanOrEqual(3);
   });
+
+  it('ends with the pages it has when the store stops answering', async () => {
+    const stuck = await startFixtureStore({ silent: ['/collections/all', '/blogs/news'] });
+    try {
+      const { summary, byPath } = await crawl(fetcher, stuck.origin, { timeLimitMs: 500 });
+      expect(summary.stoppedBecause).toBe('TIME_LIMIT');
+      expect(summary.durationMs).toBeLessThan(5_000);
+      expect(byPath.get('/')?.response?.status).toBe(200);
+      // We hung up on this one: that is no finding about it.
+      expect(stuck.requests.some((request) => request.path === '/collections/all')).toBe(true);
+      expect(byPath.has('/collections/all')).toBe(false);
+    } finally {
+      await stuck.close();
+    }
+  });
+
+  it('counts the sitemap into that time', async () => {
+    const stuck = await startFixtureStore({ silent: ['/sitemap_products_1.xml'] });
+    try {
+      const { summary, pages } = await crawl(fetcher, stuck.origin, { timeLimitMs: 300 });
+      expect(summary).toMatchObject({ stoppedBecause: 'TIME_LIMIT', crawled: 0, failed: 0 });
+      expect(summary.sitemaps.map((file) => file.kind)).toEqual(['index']);
+      expect(pages).toEqual([]);
+    } finally {
+      await stuck.close();
+    }
+  });
 });
 
 describe('password-protected storefronts', () => {
@@ -200,12 +228,51 @@ describe('checkLinks', () => {
       `${store.origin}/missing`,
       `${store.origin}/old-path`,
     ];
-    const results = await checkLinks(fetcher, urls, { cache });
+    const results = await checkLinks(fetcher, urls, { cache, timeLimitMs: 60_000 });
     expect(results.get(urls[0] as string)?.status).toBe(200);
     expect(results.get(urls[1] as string)?.status).toBe(404);
     expect(results.get(urls[2] as string)).toMatchObject({ status: 200, redirectCount: 2 });
     const before = store.requests.length;
-    await checkLinks(fetcher, urls, { cache });
+    await checkLinks(fetcher, urls, { cache, timeLimitMs: 60_000 });
+    expect(store.requests.length).toBe(before);
+  });
+
+  it('gives up on links that never answer, and says nothing about them', async () => {
+    const silent = Array.from({ length: 40 }, (_, index) => `/silent/${index}`);
+    const stuck = await startFixtureStore({ silent });
+    const kept: string[] = [];
+    const cache = { get: async () => null, set: async (url: string) => void kept.push(url) };
+    const started = Date.now();
+    try {
+      const answering = `${store.origin}/missing`;
+      const links = [answering, ...silent.map((path) => `${stuck.origin}${path}`)];
+      const results = await checkLinks(fetcher, links, { cache, timeLimitMs: 500 });
+      expect(Date.now() - started).toBeLessThan(5_000);
+      expect([...results.keys()]).toEqual([answering]);
+      expect(kept).toEqual([answering]);
+    } finally {
+      await stuck.close();
+    }
+  });
+
+  it('calls a link broken that takes too long by itself', async () => {
+    const stuck = await startFixtureStore({ silent: ['/slow'] });
+    try {
+      const link = `${stuck.origin}/slow`;
+      const results = await checkLinks(fetcher, [link], { timeLimitMs: 60_000, timeoutMs: 200 });
+      expect(results.get(link)).toMatchObject({ status: null, error: 'ETIMEDOUT' });
+    } finally {
+      await stuck.close();
+    }
+  });
+
+  it('stops when cancelled', async () => {
+    const before = store.requests.length;
+    const results = await checkLinks(fetcher, [`${store.origin}/`], {
+      timeLimitMs: 60_000,
+      shouldStop: async () => true,
+    });
+    expect(results.size).toBe(0);
     expect(store.requests.length).toBe(before);
   });
 });

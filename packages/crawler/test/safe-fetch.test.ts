@@ -90,6 +90,26 @@ describe('safe fetch', () => {
     }
   });
 
+  it('stops at once when the caller gives up, also between two tries', async () => {
+    const busy = createServer((_request, response) => {
+      response.writeHead(503, { 'retry-after': '10' });
+      response.end();
+    });
+    await new Promise<void>((resolve) => busy.listen(0, LOOPBACK, resolve));
+    const { port } = busy.address() as AddressInfo;
+    const patient = createSafeFetcher({ userAgent: UA, allowPrivateNetworks: true, retries: 2 });
+    const started = Date.now();
+    try {
+      await expect(
+        patient.fetch(`http://${LOOPBACK}:${port}/`, { signal: AbortSignal.timeout(200) }),
+      ).rejects.toThrow();
+      expect(Date.now() - started).toBeLessThan(5_000);
+    } finally {
+      await patient.close();
+      await new Promise((resolve) => busy.close(resolve));
+    }
+  });
+
   it('detects redirect loops instead of following them forever', async () => {
     const result = await open.fetch(`${store.origin}/loop-a`);
     expect(result.redirectError).toBe('LOOP');

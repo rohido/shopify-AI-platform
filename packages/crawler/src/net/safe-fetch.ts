@@ -1,5 +1,6 @@
 import type { LookupFunction } from 'node:net';
 import type { Readable } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { Agent, buildConnector, request } from 'undici';
 import type { CookieJar } from './cookie-jar.js';
@@ -215,7 +216,9 @@ export function createSafeFetcher(options: SafeFetcherOptions): SafeFetcher {
         const { response, ttfbMs, started } = await attempt(url, method, req);
         if (RETRY_STATUSES.has(response.statusCode) && attemptNo < retries) {
           await response.body.dump();
-          await sleep(backoffMs(attemptNo, response.headers['retry-after']));
+          await sleep(backoffMs(attemptNo, response.headers['retry-after']), undefined, {
+            signal: req.signal,
+          });
           continue;
         }
         const headers = flattenHeaders(response.headers);
@@ -255,7 +258,7 @@ export function createSafeFetcher(options: SafeFetcherOptions): SafeFetcher {
         if (attemptNo >= retries || !RETRYABLE_CODES.has(code)) {
           throw new FetchNetworkError(code, error instanceof Error ? error.message : String(error));
         }
-        await sleep(backoffMs(attemptNo, undefined));
+        await sleep(backoffMs(attemptNo, undefined), undefined, { signal: req.signal });
       }
     }
   }
@@ -450,8 +453,4 @@ function backoffMs(attempt: number, retryAfter: string | string[] | undefined): 
     return Math.min(seconds * 1000, 10_000);
   }
   return Math.min(500 * 2 ** attempt, 4_000) + Math.floor(Math.random() * 250);
-}
-
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }

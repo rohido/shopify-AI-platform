@@ -1,4 +1,9 @@
-import { FetchBlockedError, FetchNetworkError, type SafeFetcher } from '../net/safe-fetch.js';
+import {
+  FetchBlockedError,
+  FetchNetworkError,
+  type FetchRequest,
+  type SafeFetcher,
+} from '../net/safe-fetch.js';
 
 export interface LinkCheckResult {
   url: string;
@@ -16,10 +21,15 @@ export interface LinkCheckCache {
 }
 
 export interface LinkCheckOptions {
+  /** How long all checks may take together; links not answered by then are left out of the result. */
+  timeLimitMs: number;
+  /** How long one answer may take (default 15 s): by then a visitor has left. */
+  timeoutMs?: number;
+  /** Polled between links; return true to stop (run cancelled). */
+  shouldStop?: () => Promise<boolean>;
   concurrency?: number;
   perHostConcurrency?: number;
   cache?: LinkCheckCache;
-  signal?: AbortSignal;
 }
 
 /** Servers that reject HEAD often answer these; retry with GET before calling a link broken. */
@@ -33,10 +43,12 @@ const HEAD_UNSUPPORTED = new Set([400, 403, 404, 405, 406, 429, 500, 501, 503]);
 export async function checkLinks(
   fetcher: SafeFetcher,
   urls: Iterable<string>,
-  options: LinkCheckOptions = {},
+  options: LinkCheckOptions,
 ): Promise<Map<string, LinkCheckResult>> {
   const concurrency = options.concurrency ?? 6;
   const perHost = options.perHostConcurrency ?? 2;
+  const timeUp = AbortSignal.timeout(options.timeLimitMs);
+  const request = { timeoutMs: options.timeoutMs ?? 15_000, signal: timeUp };
   const queue = [...new Set(urls)];
   const results = new Map<string, LinkCheckResult>();
   const activeByHost = new Map<string, number>();
@@ -48,7 +60,11 @@ export async function checkLinks(
       results.set(url, cached);
       return;
     }
-    const result = await probe(fetcher, url, options.signal);
+    const result = await probe(fetcher, url, request);
+    if (result.status === null && timeUp.aborted) {
+      // We hung up, which says nothing about the link.
+      return;
+    }
     results.set(url, result);
     await options.cache?.set(url, result);
   }
@@ -62,7 +78,7 @@ export async function checkLinks(
   };
 
   while (queue.length > 0 || inFlight.size > 0) {
-    if (options.signal?.aborted) {
+    if (timeUp.aborted || (await options.shouldStop?.())) {
       break;
     }
     const index = queue.findIndex((url) => (activeByHost.get(hostOf(url)) ?? 0) < perHost);
@@ -89,14 +105,13 @@ export async function checkLinks(
 async function probe(
   fetcher: SafeFetcher,
   url: string,
-  signal?: AbortSignal,
+  request: FetchRequest,
 ): Promise<LinkCheckResult> {
   const checkedAt = new Date().toISOString();
-  const common = signal ? { signal } : {};
   try {
-    let response = await fetcher.fetch(url, { method: 'HEAD', ...common });
+    let response = await fetcher.fetch(url, { ...request, method: 'HEAD' });
     if (HEAD_UNSUPPORTED.has(response.status)) {
-      response = await fetcher.fetch(url, { method: 'GET', readBody: false, ...common });
+      response = await fetcher.fetch(url, { ...request, method: 'GET', readBody: false });
     }
     return {
       url,

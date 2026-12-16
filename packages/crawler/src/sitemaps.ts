@@ -27,6 +27,7 @@ interface LoadSitemapOptions {
   maxFiles?: number;
   maxEntries?: number;
   cookieJar?: CookieJar;
+  /** Once it is aborted, the result holds what was read until then. */
   signal?: AbortSignal;
 }
 
@@ -70,6 +71,9 @@ export async function loadSitemaps(
         xml = decodeSitemapBody(result.body);
       }
     } catch {
+      if (options.signal?.aborted) {
+        break;
+      }
       status = null;
     }
     if (xml === null) {

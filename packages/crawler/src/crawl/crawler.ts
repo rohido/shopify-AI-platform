@@ -28,7 +28,11 @@ export interface CrawlOptions {
   respectRobots: boolean;
   userAgent: string;
   cookieJar?: CookieJar;
-  signal?: AbortSignal;
+  /**
+   * How long the crawl may take, robots.txt and sitemaps included. After that it ends with the pages
+   * it has: a store that answers slowly, or never, must not hold an audit up for hours.
+   */
+  timeLimitMs: number;
   /** Polled between pages; return true to stop the crawl (run cancelled). */
   shouldStop?: () => Promise<boolean>;
 }
@@ -70,7 +74,7 @@ export interface CrawlHooks {
 }
 
 export interface CrawlSummary extends CrawlStats {
-  stoppedBecause: 'COMPLETED' | 'MAX_PAGES' | 'CANCELLED';
+  stoppedBecause: 'COMPLETED' | 'MAX_PAGES' | 'TIME_LIMIT' | 'CANCELLED';
   robots: Pick<RobotsInfo, 'url' | 'status' | 'found' | 'sitemaps' | 'crawlDelaySeconds'> & {
     /** Whether robots.txt lets crawlers reach key storefront paths. */
     importantPaths: { path: string; allowed: boolean }[];
@@ -125,13 +129,16 @@ export async function crawlSite(
   }
   const origin = new URL(startUrl).origin;
   const siteHosts = siteHostsFor(startUrl);
-  const jar = options.cookieJar ? { cookieJar: options.cookieJar } : {};
-  const signal = options.signal ? { signal: options.signal } : {};
+  const timeUp = AbortSignal.timeout(options.timeLimitMs);
+  const request = {
+    ...(options.cookieJar ? { cookieJar: options.cookieJar } : {}),
+    signal: timeUp,
+  };
 
-  const robots = await loadRobots(fetcher, origin, options.userAgent, options.cookieJar);
+  const robots = await loadRobots(fetcher, origin, options.userAgent, request);
   const sitemapSeeds =
     robots.sitemaps.length > 0 ? robots.sitemaps : [new URL('/sitemap.xml', origin).href];
-  const sitemaps = await loadSitemaps(fetcher, sitemapSeeds, { siteHosts, ...jar, ...signal });
+  const sitemaps = await loadSitemaps(fetcher, sitemapSeeds, { siteHosts, ...request });
   const sitemapUrls = new Set(sitemaps.entries.map((entry) => entry.url));
 
   const delayMs = Math.max(
@@ -235,8 +242,12 @@ export async function crawlSite(
     await waitForSlot();
     let result: FetchResult;
     try {
-      result = await fetcher.fetch(item.url, { ...jar, ...signal });
+      result = await fetcher.fetch(item.url, request);
     } catch (error) {
+      if (timeUp.aborted) {
+        // We hung up, which says nothing about the page.
+        return;
+      }
       stats.failed += 1;
       const code =
         error instanceof FetchBlockedError
@@ -297,7 +308,11 @@ export async function crawlSite(
   }
 
   for (;;) {
-    if (options.signal?.aborted || (await options.shouldStop?.())) {
+    if (timeUp.aborted) {
+      stoppedBecause = 'TIME_LIMIT';
+      break;
+    }
+    if (await options.shouldStop?.()) {
       stoppedBecause = 'CANCELLED';
       break;
     }

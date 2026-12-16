@@ -31,13 +31,17 @@ describe('SecretBox', () => {
 describe('crawlPolicyFor', () => {
   it('caps unverified domains and trusts verified ones', () => {
     const config = { ...DEFAULT_AUDIT_CONFIGURATION, maxPages: 500 };
-    expect(crawlPolicyFor('UNVERIFIED', config)).toMatchObject({
+    const time = { baseMs: 1_000, perPageMs: 10, linksMs: 0 };
+    // The time a crawl may take goes by the pages it may read.
+    expect(crawlPolicyFor('UNVERIFIED', config, time)).toMatchObject({
       maxPages: 50,
+      timeLimitMs: 1_500,
       concurrency: 2,
       respectRobots: true,
     });
-    expect(crawlPolicyFor('VERIFIED', config)).toMatchObject({
+    expect(crawlPolicyFor('VERIFIED', config, time)).toMatchObject({
       maxPages: 500,
+      timeLimitMs: 6_000,
       concurrency: 3,
       respectRobots: true,
     });
