@@ -1,21 +1,16 @@
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
-import {
-  QUEUES,
-  STORE_SYNC_JOB,
-  type StoreConnectionStatus,
-  type StoreSyncJobPayload,
-} from '@qa/core';
+import type { StoreConnectionStatus } from '@qa/core';
 import { verifyWebhookHmac } from '@qa/shopify';
 import { z } from 'zod';
 import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import { AppError } from '../../common/errors/app-error.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
-import { QueueService } from '../../common/queue/queue.service.js';
 import { RedisService } from '../../common/redis/redis.module.js';
 import { after } from '../../common/time/day.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
 import { ErasureService } from '../retention/erasure.service.js';
 import { ShopifyAccessService } from './shopify-access.service.js';
+import { StoreSyncRequests } from './store-sync-requests.service.js';
 
 export interface WebhookDelivery {
   topic: string | undefined;
@@ -38,8 +33,6 @@ interface Integration {
 const isInUse = ({ status, project }: Integration): boolean =>
   status === 'ACTIVE' && project.deletedAt === null;
 
-/** Changes are batched: one incremental sync per project per 30 s window. */
-const SYNC_DEBOUNCE_MS = 30_000;
 const DEDUPE_TTL_SECONDS = 24 * 3600;
 const CHANGE_TOPICS = new Set([
   'products/create',
@@ -49,19 +42,6 @@ const CHANGE_TOPICS = new Set([
   'inventory_levels/update',
 ]);
 const deletedSchema = z.object({ id: z.union([z.number(), z.string()]) });
-
-/**
- * Deliveries within one window share a job id (BullMQ ignores the duplicates) and sync when the
- * window closes. A delivery that arrives while an earlier window's sync is already running lands in
- * the next window instead of being swallowed by the running job's id.
- */
-export function webhookSyncSlot(projectId: string, now: number): { jobId: string; delay: number } {
-  const slot = Math.floor(now / SYNC_DEBOUNCE_MS);
-  return {
-    jobId: `store-sync__webhook__${projectId}__${slot}`,
-    delay: (slot + 1) * SYNC_DEBOUNCE_MS - now,
-  };
-}
 
 /**
  * Shopify webhook deliveries (P3-07, D-027): HMAC-verified against the connected app's secret,
@@ -76,7 +56,7 @@ export class ShopifyWebhookService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly redis: RedisService,
-    private readonly queues: QueueService,
+    private readonly syncs: StoreSyncRequests,
     private readonly access: ShopifyAccessService,
     private readonly auditLog: AuditLogService,
     private readonly erasure: ErasureService,
@@ -136,7 +116,7 @@ export class ShopifyWebhookService {
       await this.uninstalled(targets, shopDomain);
     } else if (CHANGE_TOPICS.has(topic)) {
       for (const target of targets.filter(isInUse)) {
-        await this.scheduleIncrementalSync(target.projectId);
+        await this.syncs.enqueueChanges(target.projectId);
       }
     } else if (topic === 'products/delete' || topic === 'collections/delete') {
       await this.deleted(topic, rawBody, targets);
@@ -200,18 +180,6 @@ export class ShopifyWebhookService {
         metadata: { shopDomain },
       });
     }
-  }
-
-  private async scheduleIncrementalSync(projectId: string): Promise<void> {
-    const payload: StoreSyncJobPayload = { projectId, incremental: true };
-    const { jobId, delay } = webhookSyncSlot(projectId, Date.now());
-    await this.queues.get(QUEUES.shopifySync).add(STORE_SYNC_JOB, payload, {
-      jobId,
-      delay,
-      attempts: 2,
-      removeOnComplete: true,
-      removeOnFail: true,
-    });
   }
 
   private async deleted(

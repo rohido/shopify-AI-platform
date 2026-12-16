@@ -11,6 +11,7 @@ import { StoreConnectionService } from './store-connection.service.js';
 import { StoreDataService } from './store-data.service.js';
 import { StoreExportService } from './store-export.service.js';
 import { StoreSyncHandler } from './store-sync.handler.js';
+import { StoreSyncRequests } from './store-sync-requests.service.js';
 
 /** API side: connect/disconnect, OAuth callback, webhooks, store data browser. */
 @Module({
@@ -21,6 +22,7 @@ import { StoreSyncHandler } from './store-sync.handler.js';
     StoreConnectionService,
     StoreDataService,
     StoreExportService,
+    StoreSyncRequests,
     ShopifyWebhookService,
   ],
 })
@@ -29,7 +31,7 @@ export class StoreModule {}
 /** Worker side: the store sync queue handler. */
 @Module({
   imports: [OrchestratorModule, CrawlerNetworkModule],
-  providers: [ShopifyAccessService, StoreSyncHandler],
+  providers: [ShopifyAccessService, StoreSyncRequests, StoreSyncHandler],
   exports: [StoreSyncHandler],
 })
 export class StoreSyncModule {}

@@ -4,16 +4,12 @@ import {
   type ConnectShopifyClientCredentialsInput,
   type ConnectShopifyTokenInput,
   type OAuthStartDto,
-  QUEUES,
   SHOPIFY_STORE_DOMAIN,
-  STORE_SYNC_JOB,
   type StartShopifyOAuthInput,
   type StoreConnectionDto,
   type StoreConnectionMode,
   type StoreOverviewDto,
-  type StoreSyncJobPayload,
   type SyncRunDto,
-  type SyncTrigger,
 } from '@qa/core';
 import { FetchBlockedError, FetchNetworkError } from '@qa/crawler';
 import {
@@ -39,14 +35,14 @@ import { SecretBoxService } from '../../common/crypto/secret-box.js';
 import { AppError } from '../../common/errors/app-error.js';
 import { toJsonObject } from '../../common/prisma/json.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
-import { DEFAULT_JOB_OPTIONS, QueueService } from '../../common/queue/queue.service.js';
 import { RedisService } from '../../common/redis/redis.module.js';
-import { after } from '../../common/time/day.js';
+import { after, before } from '../../common/time/day.js';
 import { AuditLogService } from '../audit-logs/audit-log.service.js';
 import { ErasureService } from '../retention/erasure.service.js';
 import { ShopifyAccessService, tokenColumns } from './shopify-access.service.js';
 import { integrationSelect, syncRunSelect, toConnectionDto, toSyncRunDto } from './store.mapper.js';
 import { purgeStoreData } from './store-data.writer.js';
+import { StoreSyncRequests, SYNC_LOST_AFTER_MS } from './store-sync-requests.service.js';
 
 const OAUTH_STATE_TTL_SECONDS = 600;
 const oauthStateKey = (state: string) => `qa:shopify:oauth:${state}`;
@@ -112,7 +108,7 @@ export class StoreConnectionService {
     private readonly redis: RedisService,
     private readonly secrets: SecretBoxService,
     private readonly access: ShopifyAccessService,
-    private readonly queues: QueueService,
+    private readonly syncs: StoreSyncRequests,
     private readonly auditLog: AuditLogService,
     private readonly erasure: ErasureService,
     @Inject(APP_CONFIG) private readonly config: AppConfig,
@@ -364,24 +360,14 @@ export class StoreConnectionService {
       );
     }
     const running = await this.prisma.syncRun.findFirst({
-      where: { projectId, status: { in: ['PENDING', 'RUNNING'] } },
+      where: {
+        projectId,
+        status: { in: ['PENDING', 'RUNNING'] },
+        createdAt: { gt: before(new Date(), SYNC_LOST_AFTER_MS) },
+      },
       select: syncRunSelect,
     });
-    return toSyncRunDto(running ?? (await this.enqueueSync(organizationId, projectId, 'MANUAL')));
-  }
-
-  async enqueueSync(organizationId: string, projectId: string, trigger: SyncTrigger) {
-    const run = await this.prisma.syncRun.create({
-      data: { organizationId, projectId, trigger },
-      select: syncRunSelect,
-    });
-    const payload: StoreSyncJobPayload = { projectId, syncRunId: run.id, incremental: false };
-    await this.queues.get(QUEUES.shopifySync).add(STORE_SYNC_JOB, payload, {
-      ...DEFAULT_JOB_OPTIONS,
-      attempts: 2,
-      jobId: `store-sync__${run.id}`,
-    });
-    return run;
+    return toSyncRunDto(running ?? (await this.syncs.enqueue(organizationId, projectId, 'MANUAL')));
   }
 
   private async connect(request: ConnectRequest): Promise<StoreConnectionDto> {
@@ -438,7 +424,7 @@ export class StoreConnectionService {
         );
       }
       await this.verifyDomain(request.projectId, shop.primaryDomain, shop.platformDomain);
-      await this.enqueueSync(request.organizationId, request.projectId, 'CONNECT');
+      await this.syncs.enqueue(request.organizationId, request.projectId, 'CONNECT');
       await this.auditLog.record({
         action: 'integration.connected',
         organizationId: request.organizationId,

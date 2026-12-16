@@ -81,6 +81,15 @@ export class RunLifecycleService {
     });
   }
 
+  /** Back in line, as if it hadn't begun. */
+  async postponeJob(testRunId: string, jobType: string): Promise<void> {
+    await this.updateJob(testRunId, jobType, {
+      status: 'PENDING',
+      startedAt: null,
+      attempts: { decrement: 1 },
+    });
+  }
+
   /** Records a failure; only the final attempt marks the job FAILED, earlier ones wait for retry. */
   async failJob(
     testRunId: string,

@@ -33,7 +33,7 @@ export class WorkerRunnerService implements OnApplicationBootstrap, OnApplicatio
       if (!handler) {
         throw new Error(`No handler is registered for the queue ${queue}`);
       }
-      const worker = new Worker(queue, (job) => handler.handle(job), {
+      const worker = new Worker(queue, (job, token) => handler.handle(job, token), {
         connection: bullConnection(this.config),
         concurrency: this.config.workerConcurrency,
       });

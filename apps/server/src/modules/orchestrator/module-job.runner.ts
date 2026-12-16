@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { type StageJobPayload, stageJobPayloadSchema } from '@qa/core';
-import { type Job, UnrecoverableError } from 'bullmq';
+import { DelayedError, type Job, UnrecoverableError } from 'bullmq';
 import { type FinishedJobStatus, RunLifecycleService } from './run-lifecycle.service.js';
 
 export interface ModuleJobOutcome {
@@ -38,6 +38,11 @@ export class ModuleJobRunner {
         outcome.result,
       );
     } catch (error) {
+      if (error instanceof DelayedError) {
+        // The work put itself off; it begins anew when its turn comes.
+        await this.lifecycle.postponeJob(payload.testRunId, payload.jobType);
+        throw error;
+      }
       const finalAttempt =
         error instanceof UnrecoverableError || job.attemptsMade + 1 >= (job.opts.attempts ?? 1);
       await this.lifecycle.failJob(

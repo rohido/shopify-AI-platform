@@ -5,6 +5,8 @@ import {
   type OAuthStartDto,
   type Paginated,
   QUEUES,
+  SHOPIFY_SYNC_JOB_TYPE,
+  STORE_SYNC_JOB,
   type StoreConnectionDto,
   type StoreLocationDto,
   type StoreOverviewDto,
@@ -12,10 +14,13 @@ import {
   type TestRunDetailDto,
 } from '@qa/core';
 import type { MockShopify } from '@qa/shopify/testing';
+import { DelayedError, type Job } from 'bullmq';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APP_CONFIG } from '../src/common/config/app-config.js';
 import { CRAWLER_NETWORK_OPTIONS } from '../src/common/crawler/crawler-network.module.js';
 import { QueueService } from '../src/common/queue/queue.service.js';
+import { withLock } from '../src/common/redis/lock.js';
+import { StoreSyncHandler } from '../src/modules/store/store-sync.handler.js';
 import { startFixtureSite, startShopifyMock } from './helpers/fixture-network.js';
 import {
   createTestApp,
@@ -74,6 +79,13 @@ describe('Shopify store integration', () => {
         ? current
         : undefined;
     });
+
+  const connectWithToken = (projectId: string) =>
+    owner.agent
+      .post(`${API}/projects/${projectId}/store/token`)
+      .set(org())
+      .send({ shopDomain: SHOP, accessToken: LEGACY_TOKEN })
+      .expect(201);
 
   const signedWebhook = (
     topic: string,
@@ -410,6 +422,87 @@ describe('Shopify store integration', () => {
       (rows[1]?.startedAt?.getTime() ?? 0) >= (rows[0]?.completedAt?.getTime() ?? Infinity),
     ).toBe(true);
     expect((await overview(project.id)).counts).toEqual(first.counts);
+  });
+
+  it('steps aside while the store is being read, and takes over from a worker that died', async () => {
+    const project = await createProject(owner, 'https://busy-store.com');
+    await connectWithToken(project.id);
+    await waitForSync(project.id);
+    const handler = worker?.get(StoreSyncHandler) ?? expect.fail('no worker');
+    const queue = t.app.get(QueueService).get(QUEUES.shopifySync);
+    const { orgId: organizationId } = owner;
+    const projectId = project.id;
+    const job = (data: object, name = STORE_SYNC_JOB) =>
+      ({ name, data, moveToDelayed: vi.fn(), attemptsMade: 0, opts: {} }) as unknown as Job;
+    const asked = await t.prisma.syncRun.create({
+      data: { organizationId, projectId, trigger: 'MANUAL' },
+    });
+    const audit = await t.prisma.testRun.create({
+      data: {
+        organizationId,
+        projectId,
+        modules: ['SEO'],
+        configuration: {},
+        status: 'DISCOVERING',
+        jobs: { create: { jobType: SHOPIFY_SYNC_JOB_TYPE, queueName: QUEUES.shopifySync } },
+      },
+    });
+    const readings = await t.prisma.syncRun.count();
+
+    await withLock(t.redis.client, `qa:store-sync:${projectId}`, async () => {
+      // What changes meanwhile is gathered for the next reading, without keeping a worker busy.
+      await handler.handle(job({ projectId, incremental: true }));
+      expect((await queue.getDelayed()).map(({ data }) => data)).toEqual([
+        { projectId, incremental: true },
+      ]);
+      const stage = { testRunId: audit.id, jobType: SHOPIFY_SYNC_JOB_TYPE };
+      for (const each of [
+        job({ projectId, syncRunId: asked.id, incremental: false }),
+        job(stage, SHOPIFY_SYNC_JOB_TYPE),
+      ]) {
+        await expect(handler.handle(each, 'token')).rejects.toBeInstanceOf(DelayedError);
+        expect(each.moveToDelayed).toHaveBeenCalledWith(expect.any(Number), 'token');
+      }
+    });
+    expect(await t.prisma.syncRun.count()).toBe(readings);
+    expect(await t.prisma.testJob.findFirstOrThrow()).toMatchObject({
+      status: 'PENDING',
+      attempts: 0,
+      startedAt: null,
+    });
+
+    const lost = await t.prisma.syncRun.create({
+      data: { organizationId, projectId, trigger: 'WEBHOOK', status: 'RUNNING' },
+    });
+    await handler.handle(job({ projectId, syncRunId: asked.id, incremental: false }));
+    const statusOf = async ({ id }: { id: string }) =>
+      (await t.prisma.syncRun.findUniqueOrThrow({ where: { id } })).status;
+    expect(await statusOf(asked)).toBe('COMPLETED');
+    expect(await statusOf(lost)).toBe('FAILED');
+  });
+
+  it('reads the store again when asked, however long ago a reading got lost', async () => {
+    const project = await createProject(owner, 'https://lost-store.com');
+    await connectWithToken(project.id);
+    await waitForSync(project.id);
+    await worker?.close();
+    worker = undefined;
+    const lost = await t.prisma.syncRun.create({
+      data: {
+        organizationId: owner.orgId,
+        projectId: project.id,
+        trigger: 'MANUAL',
+        status: 'RUNNING',
+        createdAt: new Date(Date.now() - 3 * 60 * 60_000),
+      },
+    });
+    const ask = async () =>
+      (await owner.agent.post(`${API}/projects/${project.id}/store/sync`).set(org()).expect(202))
+        .body.id as string;
+    const asked = await ask();
+    expect(asked).not.toBe(lost.id);
+    // One that is on its way is enough.
+    expect(await ask()).toBe(asked);
   });
 
   it('limits connecting to admins, hides other tenants and purges data on disconnect', async () => {
