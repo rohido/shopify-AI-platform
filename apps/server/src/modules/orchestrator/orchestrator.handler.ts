@@ -6,6 +6,8 @@ import {
   isTerminalRunStatus,
   MODULE_JOBS,
   ORCHESTRATOR_JOBS,
+  OUTBOX_EVENTS,
+  type OutboxEventType,
   QUEUES,
   runJobPayloadSchema,
   SHOPIFY_SYNC_JOB_TYPE,
@@ -20,6 +22,7 @@ import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { DEFAULT_JOB_OPTIONS, QueueService } from '../../common/queue/queue.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import type { QueueHandler } from '../../worker/queue-handler.js';
+import { OutboxService } from '../outbox/outbox.service.js';
 import { UsageService } from '../plans/usage.service.js';
 import { RunProgressService } from '../run-progress/run-progress.service.js';
 
@@ -45,6 +48,7 @@ export class OrchestratorHandler implements QueueHandler {
     private readonly queues: QueueService,
     private readonly progress: RunProgressService,
     private readonly usage: UsageService,
+    private readonly outbox: OutboxService,
   ) {}
 
   async handle(job: Job): Promise<void> {
@@ -259,77 +263,56 @@ export class OrchestratorHandler implements QueueHandler {
       overall: overallScore(summaries.map((summary) => summary.score)),
       modules: Object.fromEntries(summaries.map((summary) => [summary.module, summary.score])),
     };
-    const ended = await this.end(testRunId, {
-      status,
-      completedAt: now,
-      summary: toJsonObject({
-        jobs: { total: jobs.length, ...counts },
-        scores,
-        ...(typeof snapshotAt === 'string' ? { storeSnapshotAt: snapshotAt } : {}),
-      }),
-      ...(status === 'FAILED' ? { errorMessage: 'All audit jobs failed' } : {}),
-    });
-    if (ended && status !== 'FAILED') {
-      await this.requestAiSummary(testRunId, run.configuration);
-    }
+    const aiSummary = status !== 'FAILED' && this.wantsAiSummary(run.configuration);
+    await this.end(
+      testRunId,
+      {
+        status,
+        completedAt: now,
+        summary: toJsonObject({
+          jobs: { total: jobs.length, ...counts },
+          scores,
+          ...(typeof snapshotAt === 'string' ? { storeSnapshotAt: snapshotAt } : {}),
+        }),
+        ...(status === 'FAILED' ? { errorMessage: 'All audit jobs failed' } : {}),
+        // Pending from here on, so the audit page knows one is on its way.
+        ...(aiSummary
+          ? { aiSummary: toJsonObject({ status: 'PENDING', requestedAt: now.toISOString() }) }
+          : {}),
+      },
+      aiSummary ? [OUTBOX_EVENTS.aiSummaryRequested] : [],
+    );
     await this.progress.publish(testRunId);
-    if (ended) {
-      // Audit emails (P6-05); the job id makes a retried finalize send them once.
-      await this.queues.get(QUEUES.notifications).add(
-        'audit.finished',
-        { testRunId },
-        {
-          jobId: `notify__${testRunId}`,
-          attempts: 3,
-          backoff: { type: 'exponential', delay: 10_000 },
-          removeOnComplete: true,
-        },
-      );
-    }
   }
 
   /**
-   * Ends the audit and meters what it used (P13-01) in one transaction, so it is counted exactly
-   * once. False when it had ended already: a cancellation that landed meanwhile wins.
+   * Ends the audit, meters what it used (P13-01) and asks for what follows it, its emails (P6-05) at
+   * least, in one transaction: each happens exactly once, whenever a worker dies. Nothing when it had
+   * ended already: a cancellation that landed meanwhile wins.
    */
-  private end(testRunId: string, data: Prisma.TestRunUpdateManyMutationInput): Promise<boolean> {
-    return this.prisma.$transaction(async (tx) => {
+  private async end(
+    testRunId: string,
+    data: Prisma.TestRunUpdateManyMutationInput,
+    then: readonly OutboxEventType[] = [],
+  ): Promise<void> {
+    await this.prisma.$transaction(async (tx) => {
       const { count } = await tx.testRun.updateMany({
         where: { id: testRunId, status: { notIn: [...TERMINAL_RUN_STATUSES] } },
         data,
       });
       if (count === 0) {
-        return false;
+        return;
       }
       await this.usage.recordAudit(tx, testRunId);
-      return true;
+      for (const event of [OUTBOX_EVENTS.testRunFinished, ...then]) {
+        await this.outbox.enqueue(tx, event, { testRunId });
+      }
     });
   }
 
-  /**
-   * Asks for the AI summary of a finished audit (P12-03): only with an AI provider and the audit's
-   * consent. Marked pending first, so the audit page knows one is on its way.
-   */
-  private async requestAiSummary(testRunId: string, configuration: unknown): Promise<void> {
+  /** A summary by AI (P12-03): only with a provider and the audit's consent. */
+  private wantsAiSummary(configuration: unknown): boolean {
     const parsed = auditConfigurationSchema.safeParse(configuration);
-    if (this.config.ai.apiKey === null || (parsed.success && !parsed.data.enableAiAnalysis)) {
-      return;
-    }
-    await this.prisma.testRun.update({
-      where: { id: testRunId },
-      data: {
-        aiSummary: toJsonObject({ status: 'PENDING', requestedAt: new Date().toISOString() }),
-      },
-    });
-    await this.queues.get(QUEUES.aiSummary).add(
-      'ai.summary',
-      { testRunId },
-      {
-        jobId: `ai-summary__${testRunId}`,
-        attempts: 2,
-        backoff: { type: 'exponential', delay: 10_000 },
-        removeOnComplete: true,
-      },
-    );
+    return this.config.ai.apiKey !== null && (!parsed.success || parsed.data.enableAiAnalysis);
   }
 }

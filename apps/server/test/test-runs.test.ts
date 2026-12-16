@@ -1,5 +1,5 @@
 import type { INestApplicationContext } from '@nestjs/common';
-import type { ApiErrorBody, ProjectDto, TestRunDetailDto } from '@qa/core';
+import { type ApiErrorBody, OUTBOX_EVENTS, type ProjectDto, type TestRunDetailDto } from '@qa/core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { OutboxDispatcher } from '../src/modules/outbox/outbox-dispatcher.service.js';
 import { startFixtureSite } from './helpers/fixture-network.js';
@@ -120,8 +120,10 @@ describe('test runs', () => {
     expect(contentReasons).toEqual(new Set(['NOT_CONNECTED']));
     expect(finished.startedAt).not.toBeNull();
     expect(finished.completedAt).not.toBeNull();
-    const event = await t.prisma.outboxEvent.findFirstOrThrow();
-    expect(event.status).toBe('DISPATCHED');
+    const [asked, ended] = await t.prisma.outboxEvent.findMany({ orderBy: { createdAt: 'asc' } });
+    expect(asked).toMatchObject({ type: OUTBOX_EVENTS.testRunRequested, status: 'DISPATCHED' });
+    // Asked for with the end itself, so that its emails go out whatever happens next.
+    expect(ended).toMatchObject({ type: OUTBOX_EVENTS.testRunFinished });
 
     // EventSource can't send headers, so the stream also accepts ?organizationId=.
     const progress = await user.agent

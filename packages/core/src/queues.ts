@@ -113,6 +113,10 @@ export type ModuleJobPayload = z.infer<typeof moduleJobPayloadSchema>;
 /** Outbox event types and the queue/job each one is dispatched to. */
 export const OUTBOX_EVENTS = {
   testRunRequested: 'test-run.requested',
+  /** Emails about it go out. */
+  testRunFinished: 'test-run.finished',
+  /** Its AI summary is written. */
+  aiSummaryRequested: 'ai-summary.requested',
 } as const;
 export type OutboxEventType = (typeof OUTBOX_EVENTS)[keyof typeof OUTBOX_EVENTS];
 

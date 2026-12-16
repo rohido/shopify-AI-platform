@@ -96,6 +96,34 @@ export class OutboxDispatcher implements OnApplicationBootstrap, OnApplicationSh
           .add(ORCHESTRATOR_JOBS.start, payload, { jobId: `outbox__${event.id}` });
         return;
       }
+      case OUTBOX_EVENTS.testRunFinished: {
+        const { testRunId } = runJobPayloadSchema.parse(event.payload);
+        await this.queues.get(QUEUES.notifications).add(
+          'audit.finished',
+          { testRunId },
+          {
+            jobId: `notify__${testRunId}`,
+            attempts: 3,
+            backoff: { type: 'exponential', delay: 10_000 },
+            removeOnComplete: true,
+          },
+        );
+        return;
+      }
+      case OUTBOX_EVENTS.aiSummaryRequested: {
+        const { testRunId } = runJobPayloadSchema.parse(event.payload);
+        await this.queues.get(QUEUES.aiSummary).add(
+          'ai.summary',
+          { testRunId },
+          {
+            jobId: `ai-summary__${testRunId}`,
+            attempts: 2,
+            backoff: { type: 'exponential', delay: 10_000 },
+            removeOnComplete: true,
+          },
+        );
+        return;
+      }
       default:
         throw new Error(`Unknown outbox event type "${event.type}"`);
     }
