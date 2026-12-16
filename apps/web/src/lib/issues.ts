@@ -1,4 +1,11 @@
-import type { FindingType, IssueStatus, ModuleState, Severity } from '@qa/core';
+import {
+  type FindingType,
+  type IssueStatus,
+  type ModuleState,
+  type ScoreBand,
+  type Severity,
+  scoreBand,
+} from '@qa/core';
 import type { Tone } from './tones';
 
 export const SEVERITY_META: Record<Severity, { label: string; tone: Tone }> = {
@@ -35,16 +42,10 @@ export const MODULE_STATE_META: Record<ModuleState, { label: string; tone: Tone 
   CANCELLED: { label: 'Cancelled', tone: 'muted' },
 };
 
-/** Health score colour: green ≥ 90, amber ≥ 50, red below. */
-export function scoreTone(score: number | null): Tone {
-  if (score === null) {
-    return 'muted';
-  }
-  if (score >= 90) {
-    return 'success';
-  }
-  return score >= 50 ? 'warning' : 'danger';
-}
+const BAND_TONES: Record<ScoreBand, Tone> = { GOOD: 'success', FAIR: 'warning', POOR: 'danger' };
+
+export const scoreTone = (score: number | null): Tone =>
+  score === null ? 'muted' : BAND_TONES[scoreBand(score)];
 
 export const SCORE_TEXT: Record<Tone, string> = {
   neutral: 'text-foreground',

@@ -18,6 +18,7 @@ export * from './plans.js';
 export * from './privacy.js';
 export * from './queues.js';
 export * from './schemas.js';
+export * from './scores.js';
 export * from './security-scan.js';
 export * from './store-models.js';
 export * from './structured-data.js';

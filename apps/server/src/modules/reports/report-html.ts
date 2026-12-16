@@ -1,4 +1,4 @@
-import { MODULE_NAMES, type ModuleFacts, type Severity } from '@qa/core';
+import { MODULE_NAMES, type ModuleFacts, type Severity, scoreBand } from '@qa/core';
 import { esc } from '../../common/html/escape.js';
 import type { ReportFinding, ReportModel } from './report-model.service.js';
 
@@ -27,7 +27,7 @@ const date = (iso: string | null) =>
       })} UTC`
     : '—';
 const scoreClass = (score: number | null) =>
-  score === null ? 'none' : score >= 90 ? 'good' : score >= 70 ? 'fair' : 'poor';
+  score === null ? 'none' : scoreBand(score).toLowerCase();
 const score = (value: number | null) =>
   `<span class="score ${scoreClass(value)}">${value === null ? '—' : esc(value)}</span>`;
 const badge = (severity: Severity) =>
