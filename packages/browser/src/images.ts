@@ -31,6 +31,17 @@ export async function toWebp(
   return { image: data, width: info.width, height: info.height };
 }
 
+/**
+ * How many pixels a picture unpacks to, from its header alone: a file of a few kilobytes can fill
+ * gigabytes. Null when it is no picture.
+ */
+export async function pixelCount(file: Buffer): Promise<number | null> {
+  const size = await sharp(file)
+    .metadata()
+    .catch(() => null);
+  return size && size.width * size.height;
+}
+
 /** Gallery thumbnail: the top of the page, `width` px wide. */
 export function thumbnail(png: Buffer, width = 360, height = 480): Promise<Buffer> {
   return sharp(png)

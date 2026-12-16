@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   HttpCode,
+  Inject,
   Param,
   Post,
   Put,
@@ -13,6 +14,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
+  DESIGN_IMAGE_TYPES,
   type DesignedPageType,
   type DesignScreenshotQuery,
   designedPageTypeSchema,
@@ -27,6 +29,8 @@ import {
 } from '@qa/core';
 import type { Request } from 'express';
 import { z } from 'zod';
+import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
+import { readBody } from '../../common/http/read-body.js';
 import {
   type AuthContext,
   CurrentAuth,
@@ -44,7 +48,10 @@ const variantSchema = z.enum(['full', 'thumb']);
 @Controller('projects/:projectId/design')
 @UseGuards(OrgGuard)
 export class DesignReferencesController {
-  constructor(private readonly references: DesignReferencesService) {}
+  constructor(
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
+    private readonly references: DesignReferencesService,
+  ) {}
 
   @Post('references/suggestions')
   @HttpCode(200)
@@ -78,7 +85,7 @@ export class DesignReferencesController {
   /** The picture itself is the body (PNG, JPEG or WebP). */
   @Put('references/:pageType/:viewport/screenshot')
   @MinRole('MEMBER')
-  setScreenshot(
+  async setScreenshot(
     @CurrentOrg() org: OrgContext,
     @CurrentAuth() auth: AuthContext,
     @Param('projectId', { schema: idParamSchema }) projectId: string,
@@ -92,7 +99,7 @@ export class DesignReferencesController {
       auth.userId,
       { projectId, pageType, viewport },
       query.name,
-      request.body,
+      await readBody(request, DESIGN_IMAGE_TYPES, this.config.designScreenshotMaxBytes),
     );
   }
 

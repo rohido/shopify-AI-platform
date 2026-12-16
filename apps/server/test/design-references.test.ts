@@ -186,6 +186,10 @@ describe('reference designs (P10-02)', () => {
     });
     expect((await refusal('HOME/mobile', picture(40, 40))).message).toContain('40 pixels wide');
     expect((await refusal('HOME/mobile', '{"a":1}', 'application/json')).message).toContain('PNG');
+    // A small file, but it would unpack to a quarter of a gigabyte.
+    expect((await refusal('HOME/mobile', picture(16_000, 4_000))).message).toContain(
+      '64 million pixels',
+    );
     const { designScreenshotMaxBytes } = t.app.get(APP_CONFIG);
     await upload('HOME/mobile', Buffer.alloc(designScreenshotMaxBytes + 1)).expect(413);
 

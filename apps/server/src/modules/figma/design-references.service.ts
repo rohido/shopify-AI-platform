@@ -1,5 +1,5 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
-import { thumbnail, toWebp } from '@qa/browser';
+import { pixelCount, thumbnail, toWebp } from '@qa/browser';
 import {
   type DesignedPageType,
   type DesignReferenceDto,
@@ -24,6 +24,8 @@ import { isDesignedPageType } from './designed-page-type.js';
 
 /** Narrower than this, nobody can tell a page from its screenshot. */
 const MIN_SCREENSHOT_WIDTH = 300;
+/** More than a full page at twice its size; unpacked, this many take 200 MB. */
+const MAX_SCREENSHOT_PIXELS = 50_000_000;
 
 const referenceSelect = {
   id: true,
@@ -166,10 +168,10 @@ export class DesignReferencesService {
     userId: string,
     place: DesignPlace,
     name: string,
-    body: unknown,
+    file: Buffer | null,
   ): Promise<ProjectDesignDto> {
     await this.assertPlace(organizationId, place);
-    const { full, thumb } = await this.readScreenshot(body);
+    const { full, thumb } = await this.readScreenshot(file);
     const { id } = await this.put(organizationId, place, { figmaFrameId: null, fileName: name });
     const imageKey = designUploadKey(place.projectId, id, 'full');
     const thumbKey = designUploadKey(place.projectId, id, 'thumb');
@@ -184,12 +186,19 @@ export class DesignReferencesService {
   }
 
   /** Read and written anew: what is stored is a plain picture, whatever was sent. */
-  private async readScreenshot(body: unknown) {
+  private async readScreenshot(file: Buffer | null) {
     const refuse = (message: string) => AppError.validation([{ path: 'file', message }], message);
-    if (!Buffer.isBuffer(body)) {
+    if (!file) {
       throw refuse('Upload a PNG, JPEG or WebP picture');
     }
-    const pictures = await Promise.all([toWebp(body), thumbnail(body)]).catch(() => null);
+    const pixels = await pixelCount(file);
+    if (pixels !== null && pixels > MAX_SCREENSHOT_PIXELS) {
+      throw refuse(
+        `The picture has ${Math.round(pixels / 1_000_000)} million pixels. ${MAX_SCREENSHOT_PIXELS / 1_000_000} million are the most.`,
+      );
+    }
+    const pictures =
+      pixels && (await Promise.all([toWebp(file), thumbnail(file)]).catch(() => null));
     if (!pictures) {
       throw refuse('This file can’t be read as a picture');
     }
