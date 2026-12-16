@@ -26,6 +26,8 @@ describe('host gate', () => {
     const gate = new HostGate({ challengeCooldownsMs: [120, 120] });
     expect(gate.closed(HOST)).toBeNull();
     expect(await gate.open(HOST)).toBe(true);
+    // The cool-down counts from here, however long this machine takes for the lines below.
+    const started = Date.now();
     gate.block(HOST, 'CHALLENGE');
     // The other refused requests of the same burst are the same block.
     gate.block(HOST, 'CHALLENGE');
@@ -35,7 +37,6 @@ describe('host gate', () => {
     // The store's other address is the same store.
     expect(gate.closed(`www.${HOST}`)).toBe('CHALLENGE');
     const waits: string[] = [];
-    const started = Date.now();
     const onWait = (until: Date, kind: string) => {
       waits.push(kind);
       expect(until.getTime()).toBeGreaterThan(started);
