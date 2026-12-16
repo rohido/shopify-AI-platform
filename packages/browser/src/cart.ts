@@ -209,6 +209,9 @@ async function cartDrawer(ctx: Ctx, page: Page, added: AddedItem): Promise<Outco
 
 /** Checkout initiation (P5-06): the cart's checkout button heads to checkout; we stop there. */
 async function checkoutReachable(ctx: Ctx, session: PageSession): Promise<Outcome> {
+  if (ctx.plan.checkoutOff) {
+    return skipped('A store that takes orders', ctx.plan.checkoutOff);
+  }
   const { page } = session;
   const cartUrl = `${ctx.plan.origin}/cart`;
   await open(ctx, page, cartUrl);

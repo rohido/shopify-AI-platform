@@ -52,6 +52,9 @@ export function cdnImageUrl(url: string, width: number): string {
   return parsed.href;
 }
 
+/** A paused store shows its pages but takes no orders: its checkout is off. */
+export const isPaused = (planName: string | null): boolean => planName?.toLowerCase() === 'paused';
+
 /** The numeric id storefront URLs use for a Shopify GID (`?variant=123`); null for other ids. */
 export function storefrontId(externalId: string): string | null {
   return /^gid:\/\/shopify\/[A-Za-z]+\/(\d+)/.exec(externalId)?.[1] ?? null;

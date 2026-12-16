@@ -37,6 +37,7 @@ import {
 import { SecretBoxService } from '../../common/crypto/secret-box.js';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import { RunLifecycleService } from '../orchestrator/run-lifecycle.service.js';
+import { isPausedStore } from '../store/store.mapper.js';
 import { BrowserPool } from './browser-pool.service.js';
 
 const MAX_BODY_BYTES = 20 * 1024 * 1024;
@@ -54,6 +55,8 @@ export interface StorefrontSession {
   sample: SampledPage[];
   /** False for a site without a shop (`hasShop`): a company's website, for example. */
   shop: boolean;
+  /** The store takes no orders for now, as its admin says. */
+  paused: boolean;
   /**
    * Chromium's only way out (D-046): an egress proxy for this session's allowed hosts — public
    * addresses, ports 80 and 443 — so the browser fetches with its own TLS and HTTP, like shoppers.
@@ -118,7 +121,7 @@ export class StorefrontSessionService {
           select: {
             ...crawlerAccessSelect,
             storefrontPasswordEncrypted: true,
-            integration: { select: { id: true } },
+            integration: { select: { shopInfo: true } },
           },
         },
       },
@@ -179,6 +182,7 @@ export class StorefrontSessionService {
       crawled,
       sample,
       shop,
+      paused: isPausedStore(run.project.integration?.shopInfo),
       proxyUrl: proxy.url,
       isAllowedHost,
       passwordProtected: passwordEncrypted !== null,

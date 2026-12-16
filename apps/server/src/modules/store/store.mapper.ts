@@ -1,5 +1,5 @@
 import type { ShopInfo, StoreConnectionDto, StoreDataCounts, SyncRunDto } from '@qa/core';
-import { missingScopes } from '@qa/shopify';
+import { isPaused, missingScopes } from '@qa/shopify';
 import { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
 
@@ -55,6 +55,16 @@ export const integrationSelect = {
 type SyncRunRow = Prisma.SyncRunGetPayload<{ select: typeof syncRunSelect }>;
 type IntegrationRow = Prisma.ProjectIntegrationGetPayload<{ select: typeof integrationSelect }>;
 
+/** What the admin last said about the store; null until it was read. */
+function parseShopInfo(value: unknown): ShopInfo | null {
+  const parsed = shopInfoSchema.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
+/** Going by what its admin last said: it shows its pages but takes no orders. */
+export const isPausedStore = (shopInfo: unknown): boolean =>
+  isPaused(parseShopInfo(shopInfo)?.planName ?? null);
+
 export function parseCounts(value: unknown): StoreDataCounts | null {
   const parsed = countsSchema.safeParse(value);
   return parsed.success ? parsed.data : null;
@@ -79,10 +89,10 @@ export function toConnectionDto(
   row: IntegrationRow,
   lastSync: SyncRunRow | null,
 ): StoreConnectionDto {
-  const shop = shopInfoSchema.safeParse(row.shopInfo);
+  const shop = parseShopInfo(row.shopInfo);
   let shopSummary: Omit<ShopInfo, 'externalId'> | null = null;
-  if (shop.success) {
-    const { externalId: _externalId, ...rest } = shop.data;
+  if (shop) {
+    const { externalId: _externalId, ...rest } = shop;
     shopSummary = rest;
   }
   return {

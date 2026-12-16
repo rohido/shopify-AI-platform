@@ -726,11 +726,12 @@ describe('UX Basic tests', () => {
     }
   });
 
-  it('adds the first sampled product that is in stock', async () => {
+  it('adds the first sampled product in stock, and leaves a checkout alone that is off', async () => {
     const results = await runUxTests(
       browser,
       {
         ...plan,
+        checkoutOff: 'The store is paused',
         // The first product page opens on a sold-out variant: its button is disabled.
         pages: [
           { url: `http://${HOST}/products/trail-sneaker?variant=82`, pageType: 'PRODUCT' },
@@ -745,6 +746,11 @@ describe('UX Basic tests', () => {
       pageUrl: `http://${HOST}/products/linen-shirt`,
       actual: 'item count 0 → 1; variants in cart: 41',
     });
+    expect(results.find((result) => result.testId === 'checkout.reachable')).toMatchObject({
+      status: 'SKIPPED',
+      actual: 'The store is paused',
+    });
+    expect(results.find((result) => result.testId === 'cart.remove')?.status).toBe('PASSED');
   });
 
   it('fails tests whose business outcome is wrong even when clicks succeed, with their video', async () => {

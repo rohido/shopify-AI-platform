@@ -310,7 +310,7 @@ export const designUnlike = defineRule<UiAuditInput>({
   title: 'Page has little in common with its reference design',
   description:
     'Hardly any text of the design is on the page, so a comparison would only list everything. The frame may show another page, another language or a version that was never built.',
-  recommendation: 'Choose the frame that shows this page on the project’s Design tab.',
+  recommendation: 'Choose the frame that shows this page, under Design.',
   evaluate(input) {
     if (!input.design) {
       return NOT_COMPARED;
@@ -366,7 +366,7 @@ export const designScreenshot = defineRule<UiAuditInput, { maxChangedPercent: nu
   confidence: 0.7,
   title: 'Page looks different from its reference screenshot',
   description:
-    'The share of differing pixels is above the tolerance. The page is laid over the screenshot row by row first, so content that moved down doesn’t count; carousels, videos and the project’s masks are left out. Other photos and texts do count.',
+    'The share of differing pixels is above the tolerance. The page is laid over the screenshot row by row first, so content that moved down doesn’t count; carousels, videos and the regions named in the settings are left out. Other photos and texts do count.',
   recommendation:
     'Open the comparison and look at what differs: fix the page, upload a newer screenshot, or raise the tolerance for pages with much changing content.',
   options: designScreenshotOptions,

@@ -81,6 +81,9 @@ export class UxAuditHandler implements QueueHandler {
           pages: session.sample.map((page) => ({ url: page.url, pageType: page.pageType })),
           searchTerm: searchTermFrom(session.crawled),
           shop: session.shop,
+          ...(session.paused
+            ? { checkoutOff: 'The store is paused in Shopify, which switches its checkout off' }
+            : {}),
           ...journeyViewports(session),
           variantProducts,
           menu: await this.menus.load(testRunId, session.projectId),

@@ -112,7 +112,7 @@ export const auditBlocked = unjudgedRule(
     description:
       'The store answered the audit’s browser with a bot check or a rate limit. The audit stopped asking, waited and tried again, but some shopping journeys stayed without a verdict. Issues found earlier on those journeys stay open; nothing about them is known from this audit.',
     recommendation:
-      'Authorize the audit: in the Shopify admin open Online Store → Preferences → Crawler access, create a signature for this domain and add it in the project settings. Without it the next audit tries again.',
+      'Authorize the audit: in the Shopify admin open Online Store → Preferences → Crawler access, create a signature for this domain and add it in the settings. Without it the next audit tries again.',
   },
   'ux:audit:blocked',
   (result) => result.blocked === true,

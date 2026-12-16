@@ -81,6 +81,8 @@ export interface UxPlan {
   searchTerm: string | null;
   /** False for a site without a shop: journeys through products and the cart have nowhere to go. */
   shop: boolean;
+  /** Why nobody can check out at the moment, e.g. the store is paused: no fault of the theme. */
+  checkoutOff?: string;
   desktop: ViewportSpec;
   mobile: ViewportSpec;
   /** Products whose variants are picked one by one (P9-01), with admin truth when connected. */
