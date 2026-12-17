@@ -8,7 +8,13 @@ import type { HostGate, WaitOptions } from './host-gate.js';
 import { inPage } from './page-tools.js';
 import { collectLayout, fileDimensions, type LayoutFacts } from './probe.js';
 import { emptyLog, openSession, type SessionLog, type ViewportSpec } from './session.js';
-import { DYNAMIC_SELECTORS, dismissOverlays, holdStill, stabilize } from './stabilize.js';
+import {
+  DYNAMIC_SELECTORS,
+  dismissOverlays,
+  holdStill,
+  SUGGESTED_SELECTORS,
+  stabilize,
+} from './stabilize.js';
 import { within } from './within.js';
 
 /** How long one capture may take. Loading has a limit of its own; a page that never lets go has none. */
@@ -17,9 +23,10 @@ const CAPTURE_MS = 2 * 60_000;
 /**
  * Goes up with every change that makes the picture of an unchanged page look different, or end somewhere
  * else: baselines from before are replaced then, instead of everything counting as changed. 2 since
- * pages that scroll inside an element are laid out in full and nothing is painted over (2026-12-17).
+ * pages that scroll inside an element are laid out in full and nothing is painted over, 3 since pages
+ * are scrolled back up step by step and held still (2026-12-17).
  */
-export const CAPTURE_VERSION = 2;
+export const CAPTURE_VERSION = 3;
 
 export interface CaptureOptions {
   url: string;
@@ -176,6 +183,7 @@ async function look(page: Page, options: CaptureOptions): Promise<Seen> {
   await holdStill(page);
   const measured = await inPage(page, collectLayout, {
     changing: [...DYNAMIC_SELECTORS, ...leftOut],
+    suggested: SUGGESTED_SELECTORS,
   });
   const files = await page.evaluate(
     fileDimensions,

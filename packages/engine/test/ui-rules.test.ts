@@ -44,6 +44,7 @@ function image(overrides: Partial<ImageFact> = {}): ImageFact {
     objectFit: 'fill',
     broken: false,
     hasDimensions: true,
+    suggested: false,
     overflowsContainer: false,
     ...overrides,
   };
@@ -221,6 +222,22 @@ describe('UI rules', () => {
     expect(run(U.imagesWithoutDimensions, data).findings).toHaveLength(1);
     expect(run(U.imagesOverflowContainer, data).findings).toHaveLength(1);
     expect(run(U.distortedImages, data, { tolerance: 0.5 }).findings).toEqual([]);
+  });
+
+  it('leaves the files of suggested products alone: the next visit shows others', () => {
+    const tiny = { naturalWidth: 100, naturalHeight: 100, suggested: true };
+    const huge = {
+      naturalWidth: 4000,
+      naturalHeight: 4000,
+      box: box(0, 0, 300, 300),
+      suggested: true,
+    };
+    const data = input(capture(layout({ images: [image(tiny), image(huge)] })));
+    expect(run(U.upscaledImages, data).findings).toEqual([]);
+    expect(run(U.imagesOversizedDelivery, data).findings).toEqual([]);
+    // One that doesn't load is worth knowing about wherever it is met.
+    const broken = input(capture(layout({ images: [image({ broken: true, suggested: true })] })));
+    expect(run(U.brokenImages, broken).findings).toHaveLength(1);
   });
 
   it('flags images downloaded far larger than their slot (P8-04)', () => {

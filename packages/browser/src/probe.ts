@@ -10,8 +10,8 @@ export type { Box, ElementFact, ImageFact, LayoutFacts };
  */
 export function collectLayout(
   { style, visible, shown, box, selectorOf }: PageTools,
-  /** What changes by itself, as selectors. */
-  { changing }: { changing: readonly string[] },
+  /** What changes by itself, as selectors, and which of it holds products that are others on every visit. */
+  { changing, suggested }: { changing: readonly string[]; suggested: readonly string[] },
 ): Omit<LayoutFacts, 'captureVersion'> {
   const MAX = 50;
   const MOBILE = window.innerWidth < 600;
@@ -314,6 +314,7 @@ export function collectLayout(
       objectFit: style(img).objectFit,
       broken: src !== '' && img.complete && img.naturalWidth === 0,
       hasDimensions: hasPlace(img),
+      suggested: img.closest(suggested.join(',')) !== null,
       overflowsContainer:
         parent !== null &&
         !!pr &&

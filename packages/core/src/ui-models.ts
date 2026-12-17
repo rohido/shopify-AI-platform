@@ -33,6 +33,8 @@ export const imageFactSchema = elementFactSchema.extend({
   broken: z.boolean(),
   /** The browser knows how much room it takes before the file has come. */
   hasDimensions: z.boolean(),
+  /** Of a product the store suggests on this visit; the next one suggests others. */
+  suggested: z.boolean().default(false),
   overflowsContainer: z.boolean(),
 });
 export type ImageFact = z.infer<typeof imageFactSchema>;

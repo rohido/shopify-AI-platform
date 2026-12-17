@@ -303,6 +303,10 @@ export const distortedImages = captureRule<{ tolerance: number }>({
   },
 });
 
+/** Without those of suggested products: gone on the next visit, they would count as fixed. */
+const ownImages = (capture: UiCapture) =>
+  (capture.layout?.images ?? []).filter(({ suggested }) => !suggested);
+
 export const upscaledImages = captureRule<{ tolerance: number }>({
   id: 'ui.image.upscaled',
   severity: 'LOW',
@@ -316,7 +320,7 @@ export const upscaledImages = captureRule<{ tolerance: number }>({
   options: z.object({ tolerance: z.number().min(0).max(1).default(0.33) }),
   check: (capture, { tolerance }) => {
     const dpr = capture.layout?.viewport.dpr ?? 1;
-    const list = (capture.layout?.images ?? []).filter((image) => {
+    const list = ownImages(capture).filter((image) => {
       if (image.broken || image.naturalWidth === 0 || isVector(image.src) || image.box.width < 64) {
         return false;
       }
@@ -356,7 +360,7 @@ export const imagesOversizedDelivery = captureRule({
   options: z.object({ factor: z.number().min(1.5).max(10).default(2) }),
   check: (capture, { factor }) => {
     const dpr = capture.layout?.viewport.dpr ?? 1;
-    const list = (capture.layout?.images ?? []).filter((image) => {
+    const list = ownImages(capture).filter((image) => {
       // Responsive images offer smaller files: the browser picked (or reused a cached) bigger one.
       if (
         image.broken ||

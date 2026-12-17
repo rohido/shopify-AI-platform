@@ -244,10 +244,22 @@ describe('websites that aren’t a theme', () => {
 
   it('suggest other products every time, which is no change of the page', async () => {
     const { layout } = await capture(
-      `${HEADER}${MAIN}<product-recommendations style="display:block;height:120px">You may also like</product-recommendations><section class="recently-viewed" style="height:80px">Seen before</section>`,
+      `${HEADER}${MAIN}<img alt="" width="90" height="90" src="data:,"><product-recommendations style="display:block;height:120px">You may also like <img alt="" width="90" height="90" src="data:,"></product-recommendations><section class="recently-viewed" style="height:80px">Seen before</section>`,
     );
     expect(layout?.masks.map(({ height }) => height).sort()).toEqual([120, 80]);
+    expect(layout?.images.map(({ suggested }) => suggested)).toEqual([false, true]);
     expect(layout?.captureVersion).toBe(CAPTURE_VERSION);
+  });
+
+  it('show a bar only while its button is out of sight above: back at the top, it is gone', async () => {
+    const { layout } = await capture(
+      `${HEADER}<main style="height:1500px"></main><button id="buy">Buy now</button><div style="height:3000px"></div>
+<div id="bar" style="position:fixed;bottom:0;width:100%;visibility:hidden"><img id="barred" alt="" width="90" height="40" src="data:,"></div>
+<script>new IntersectionObserver(([entry]) => {
+  bar.style.visibility = !entry.isIntersecting && entry.boundingClientRect.top < 0 ? 'visible' : 'hidden';
+}).observe(buy);</script>`,
+    );
+    expect(layout?.images.map(({ selector }) => selector)).not.toContain('#barred');
   });
 
   it('show their carousels in pictures, with a note that they change by themselves', async () => {

@@ -209,9 +209,17 @@ export async function stabilize(
     async ({ scroller }, { limit }) => {
       const target = scroller();
       const step = Math.max(200, Math.floor(window.innerHeight * 0.8));
-      for (let y = 0; y < Math.min(target.scrollHeight, limit); y += step) {
+      const go = async (y: number, ms: number) => {
         target.scrollTo(0, y);
-        await new Promise((resolve) => setTimeout(resolve, 60));
+        await new Promise((resolve) => setTimeout(resolve, ms));
+      };
+      let y = 0;
+      for (; y < Math.min(target.scrollHeight, limit); y += step) {
+        await go(y, 60);
+      }
+      // Back up like a shopper, too: a bar that shows while something is out of sight misses a jump over it.
+      for (; y > 0; y -= step) {
+        await go(y, 30);
       }
       target.scrollTo(0, 0);
     },
@@ -318,17 +326,22 @@ export async function dismissOverlays(
   return dismissed;
 }
 
-/**
- * Regions whose pixels change between runs by design: carousels, timers, embeds, video, and the products a
- * store suggests, which are others on every visit (`product-recommendations` is Shopify's own element).
- */
-export const DYNAMIC_SELECTORS = [
-  'iframe',
-  'video',
+/** Products a store suggests: others on every visit (`product-recommendations` is Shopify's own element). */
+export const SUGGESTED_SELECTORS = [
   'product-recommendations',
   '[class*="recommendation" i]',
   '[class*="recently-viewed" i]',
   '[class*="recently_viewed" i]',
+];
+
+/**
+ * Regions whose pixels change between runs by design: carousels, timers, embeds, video, and the products a
+ * store suggests.
+ */
+export const DYNAMIC_SELECTORS = [
+  'iframe',
+  'video',
+  ...SUGGESTED_SELECTORS,
   '[class*="carousel" i]',
   '[class*="slideshow" i]',
   '[class*="slider" i]',
