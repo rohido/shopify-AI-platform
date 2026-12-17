@@ -23,6 +23,7 @@ function layout(overrides: Partial<LayoutFacts> = {}, width = 1440): LayoutFacts
     scrollHeight: 2000,
     overflowing: [],
     obscuredControls: [],
+    masks: [],
     clippedText: [],
     smallTargets: [],
     smallText: [],
@@ -188,6 +189,13 @@ describe('UI rules', () => {
                 src: '/icon.svg',
                 naturalWidth: 24,
                 naturalHeight: 24,
+                box: box(0, 0, 300, 300),
+              }),
+              // Four fifths of the pixels the screen could draw: nobody sees the difference.
+              image({
+                selector: 'img.nearly',
+                naturalWidth: 480,
+                naturalHeight: 480,
                 box: box(0, 0, 300, 300),
               }),
               image({ selector: 'img.nodims', hasDimensions: false }),

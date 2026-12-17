@@ -1,6 +1,7 @@
-import type { RowBand } from '@qa/core';
+import type { Box, RowBand } from '@qa/core';
 import pixelmatch from 'pixelmatch';
 import sharp, { type Sharp } from 'sharp';
+import { pixelsIn } from './images.js';
 import { isMask } from './stabilize.js';
 
 /**
@@ -77,6 +78,8 @@ export async function compareWithReference(
   reference: ReferencePicture,
   /** The page's width in CSS px: screenshots of phones have two or three pixels for each. */
   width: number,
+  /** Where the page changes by itself (CSS px): not compared. */
+  masks: readonly Box[] = [],
 ): Promise<ReferenceComparison> {
   const page = await pixelsOf(sharp(screenshot).resize({ width }));
   const design = await asWideAs(width, reference);
@@ -94,6 +97,9 @@ export async function compareWithReference(
     .toBuffer();
 
   // What isn't compared is made the same on both sides.
+  for (const at of pixelsIn(masks, width, page.height)) {
+    over[at + 3] = 0;
+  }
   let compared = 0;
   for (let at = 0; at < over.length; at += CHANNELS) {
     if (over[at + 3] === 0 || isMask(page.data, at)) {

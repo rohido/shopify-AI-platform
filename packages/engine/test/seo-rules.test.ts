@@ -304,6 +304,9 @@ describe('images, template and URLs', () => {
       'looks like a duplicated item ("-copy")',
       'ID-like handle',
     ]);
+    // The platform makes the address of a tag page, from the tag: nothing to edit there.
+    const tagPage = page('/collections/all/mood_calm', { pageType: 'COLLECTION' });
+    expect(run(rules.handleQuality, input({ pages: [tagPage] })).findings).toEqual([]);
     expect(
       run(rules.handleQuality, input({ pages: [page('/products/organic-tee')] }), { maxLength: 20 })
         .findings,

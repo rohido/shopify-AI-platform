@@ -1,4 +1,5 @@
-import type { BrowserContext, Locator, Page, Request } from 'playwright-core';
+import type { BrowserContext, Page, Request } from 'playwright-core';
+import { inPage } from './page-tools.js';
 
 const FREEZE_CSS = `*,*::before,*::after{animation-duration:0s!important;animation-delay:0s!important;
 animation-iteration-count:1!important;transition-duration:0s!important;transition-delay:0s!important;
@@ -145,11 +146,51 @@ export async function waitForFirstScreen(
 }
 
 /**
+ * Gives a page its full height that keeps it in an element as tall as the window and scrolls that: a
+ * screenshot, and whatever is measured, would end with the first screen. The element and everything
+ * around it grow with what is in them, like a page on any other site.
+ */
+async function unroll(page: Page): Promise<void> {
+  await inPage(
+    page,
+    ({ scroller, style }) => {
+      const inner = scroller();
+      if (inner === (document.scrollingElement ?? document.documentElement)) {
+        return;
+      }
+      for (let el: Element | null = inner; el; el = el.parentElement) {
+        const { overflowX, position } = style(el);
+        const set = (name: string, value: string) =>
+          (el as HTMLElement).style.setProperty(name, value, 'important');
+        set('height', 'auto');
+        set('max-height', 'none');
+        set('overflow-x', ['hidden', 'clip'].includes(overflowX) ? 'clip' : 'visible');
+        set('overflow-y', 'visible');
+        if (position === 'fixed' || position === 'absolute') {
+          set('position', 'relative');
+          set('inset', 'auto');
+        }
+      }
+    },
+    null,
+  ).catch(() => undefined);
+}
+
+export interface StabilizeOptions {
+  maxScrollPx?: number;
+  /** Lay a page out in full that scrolls inside an element (`unroll`): to look at it, not to use it. */
+  unrolled?: boolean;
+}
+
+/**
  * Makes a page deterministic before it is measured: no animations or transitions, web fonts
  * loaded, past its loading screen, lazy content triggered by scrolling to the bottom, network
  * settled, back at the top.
  */
-export async function stabilize(page: Page, maxScrollPx = 15_000): Promise<void> {
+export async function stabilize(
+  page: Page,
+  { maxScrollPx = 15_000, unrolled = false }: StabilizeOptions = {},
+): Promise<void> {
   await page.addStyleTag({ content: FREEZE_CSS }).catch(() => undefined);
   await page
     .evaluate(() =>
@@ -160,16 +201,22 @@ export async function stabilize(page: Page, maxScrollPx = 15_000): Promise<void>
     )
     .catch(() => undefined);
   await waitForFirstScreen(page);
-  await page
-    .evaluate(async (limit) => {
+  if (unrolled) {
+    await unroll(page);
+  }
+  await inPage(
+    page,
+    async ({ scroller }, { limit }) => {
+      const target = scroller();
       const step = Math.max(200, Math.floor(window.innerHeight * 0.8));
-      for (let y = 0; y < Math.min(document.documentElement.scrollHeight, limit); y += step) {
-        window.scrollTo(0, y);
+      for (let y = 0; y < Math.min(target.scrollHeight, limit); y += step) {
+        target.scrollTo(0, y);
         await new Promise((resolve) => setTimeout(resolve, 60));
       }
-      window.scrollTo(0, 0);
-    }, maxScrollPx)
-    .catch(() => undefined);
+      target.scrollTo(0, 0);
+    },
+    { limit: maxScrollPx },
+  ).catch(() => undefined);
   await waitForQuietNetwork(page);
 }
 
@@ -227,7 +274,7 @@ export async function dismissOverlays(
 }
 
 /** Regions whose pixels change between runs by design (carousels, timers, embeds, video). */
-const DYNAMIC_SELECTORS = [
+export const DYNAMIC_SELECTORS = [
   'iframe',
   'video',
   '[class*="carousel" i]',
@@ -238,13 +285,9 @@ const DYNAMIC_SELECTORS = [
   '[class*="timer" i]',
 ];
 
-/** What masked regions are painted with in screenshots. */
+/** What such regions were painted with in screenshots until 2026-12-17; baselines may still be of that kind. */
 export const MASK_COLOR = '#FF00FF';
 
 /** Whether an RGBA pixel is of `MASK_COLOR`, give or take what scaling and compression do to it. */
 export const isMask = (pixels: Buffer, at: number): boolean =>
   (pixels[at] ?? 0) > 235 && (pixels[at + 1] ?? 0) < 40 && (pixels[at + 2] ?? 0) > 235;
-
-export function dynamicRegions(page: Page, extraSelectors: readonly string[] = []): Locator[] {
-  return [...DYNAMIC_SELECTORS, ...extraSelectors].map((selector) => page.locator(selector));
-}

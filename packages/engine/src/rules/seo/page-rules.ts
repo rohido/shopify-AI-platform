@@ -11,6 +11,7 @@ import {
   pathOf,
   sameUrl,
 } from '../helpers.js';
+import { isFilteredListing } from './shopify-rules.js';
 
 const seo = { module: 'SEO', category: 'SEO' } as const;
 const always = (): boolean => true;
@@ -477,7 +478,7 @@ export const handleQuality = pageRule({
   description: 'Short, lowercase, hyphenated URLs are easier to read, share and trust.',
   recommendation: 'Edit the URL handle in Shopify admin (keep "Create a URL redirect" ticked).',
   options: z.object({ maxLength: z.number().int().min(20).max(500).default(75) }),
-  appliesTo: isIndexablePage,
+  appliesTo: (page) => isIndexablePage(page) && !isFilteredListing(documentUrl(page)),
   check: (page, _input, { maxLength }) => {
     const path = new URL(documentUrl(page)).pathname;
     const handle = path.split('/').filter(Boolean).at(-1) ?? '';

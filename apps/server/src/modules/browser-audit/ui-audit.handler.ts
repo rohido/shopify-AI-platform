@@ -326,7 +326,7 @@ export class UiAuditHandler implements QueueHandler {
     }
     const reference = await this.prisma.uiCapture.findUnique({
       where: { id: baseline.captureId },
-      select: { testRunId: true, screenshotKey: true },
+      select: { testRunId: true, screenshotKey: true, layout: true },
     });
     const image = reference?.screenshotKey ? await this.storage.get(reference.screenshotKey) : null;
     if (!reference || !image) {
@@ -337,7 +337,18 @@ export class UiAuditHandler implements QueueHandler {
       });
       return null;
     }
-    const comparison = await compareScreenshots(image, webp);
+    // Compared at device resolution; boxes are kept in CSS px like every other box.
+    const dpr = result.layout?.viewport.dpr ?? 1;
+    const before = layoutFactsSchema.safeParse(reference.layout);
+    const masks = [...(result.layout?.masks ?? []), ...(before.success ? before.data.masks : [])];
+    const comparison = await compareScreenshots(image, webp, {
+      masks: masks.map(({ x, y, width, height }) => ({
+        x: x * dpr,
+        y: y * dpr,
+        width: width * dpr,
+        height: height * dpr,
+      })),
+    });
     const diffKey =
       comparison.changedRatio > DIFF_FLOOR
         ? captureKey({ projectId, testRunId }, captureId, 'diff')
@@ -345,8 +356,6 @@ export class UiAuditHandler implements QueueHandler {
     if (diffKey) {
       await this.storage.put(diffKey, comparison.diff, 'image/webp');
     }
-    // Compared at device resolution; boxes are kept in CSS px like every other box.
-    const dpr = result.layout?.viewport.dpr ?? 1;
     const regions: VisualRegion[] = comparison.regions.map((region) => ({
       x: Math.round(region.x / dpr),
       y: Math.round(region.y / dpr),

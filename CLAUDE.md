@@ -241,6 +241,11 @@ docs/           PLAN.md (status), DECISIONS.md (why), guides, API reference (gen
   no finding. A picture goes through `pixelCount` before anything decodes it.
 - Every Chromium starts in `packages/browser/src/launch.ts`, with its sandbox. In a container that needs
   `infra/server/chromium-seccomp.json`; “No usable sandbox” means that profile is missing, not that the sandbox should go.
+- Some sites keep the page in an element as tall as the window and scroll that (S-021): whatever scrolls a page asks
+  `scroller()` of the page tools, never `window`. A capture lays such a page out in full first (`stabilize` with `unrolled`);
+  journeys use it as it is.
+- Screenshots show the page as shoppers see it. What changes by itself is kept as boxes next to it (`layout.masks`) and left
+  out of every comparison; baselines from before 2026-12-17 have it painted over (`isMask`).
 - “In stock” and “for sale” are two things (S-020). Shopify names the places of fulfilment services only when
   asked for “legacy” locations, and a store sells stock only where it ships: its page (`shownOffers`, from the
   structured data) goes before anything worked out from locations. A location the data doesn't mention counts as open.

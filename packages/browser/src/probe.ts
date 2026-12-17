@@ -8,7 +8,11 @@ export type { Box, ElementFact, ImageFact, LayoutFacts };
  * Runs in the page (see `inPage`): must stay self-contained — no imports, no closures over Node
  * values. Lists are capped so evidence stays small.
  */
-export function collectLayout({ style, visible, shown, box, selectorOf }: PageTools): LayoutFacts {
+export function collectLayout(
+  { style, visible, shown, box, selectorOf }: PageTools,
+  /** What changes by itself, as selectors. */
+  { changing }: { changing: readonly string[] },
+): LayoutFacts {
   const MAX = 50;
   const MOBILE = window.innerWidth < 600;
   const vw = document.documentElement.clientWidth;
@@ -93,6 +97,31 @@ export function collectLayout({ style, visible, shown, box, selectorOf }: PageTo
     return hit !== null && el.contains(hit);
   };
   const area = (r: DOMRect) => r.width * r.height;
+  /** The layer an element is pinned to the screen with, if any: a bar, a bubble, a sheet. */
+  const layerOf = (el: Element): Element | null => {
+    for (let node: Element | null = el; node; node = node.parentElement) {
+      if (['fixed', 'sticky'].includes(style(node).position)) {
+        return node;
+      }
+    }
+    return null;
+  };
+  /**
+   * One bar in the place of another, like “Buy now” over the menu at the bottom of a product page: meant,
+   * when the whole bar goes. A chat bubble on a bar hides a piece of it.
+   */
+  const takesThePlaceOf = (above: Element, below: Element): boolean => {
+    const [upper, lower] = [layerOf(above), layerOf(below)];
+    if (!upper || !lower || upper.contains(lower) || lower.contains(upper)) {
+      return false;
+    }
+    const u = upper.getBoundingClientRect();
+    const l = lower.getBoundingClientRect();
+    const shared =
+      Math.max(0, Math.min(u.right, l.right) - Math.max(u.left, l.left)) *
+      Math.max(0, Math.min(u.bottom, l.bottom) - Math.max(u.top, l.top));
+    return shared >= area(l) * 0.9;
+  };
   for (let i = 0; i < controls.length && obscuredControls.length < MAX; i += 1) {
     for (let j = i + 1; j < controls.length && obscuredControls.length < MAX; j += 1) {
       const a = controls[i];
@@ -116,6 +145,7 @@ export function collectLayout({ style, visible, shown, box, selectorOf }: PageTo
         hit &&
         !small.contains(hit) &&
         (big === hit || big.contains(hit)) &&
+        !takesThePlaceOf(big, small) &&
         !isUncoveredBelow(small)
       ) {
         obscuredControls.push({ control: fact(small), coveredBy: fact(big) });
@@ -239,6 +269,28 @@ export function collectLayout({ style, visible, shown, box, selectorOf }: PageTo
       );
     });
   };
+  /**
+   * Whether the browser knows the room an image takes before its file has come: by its attributes, or by a box
+   * that is out of the flow or has a height of its own. Otherwise the page jumps when it arrives.
+   */
+  const hasPlace = (img: Element): boolean => {
+    if (img.hasAttribute('width') && img.hasAttribute('height')) {
+      return true;
+    }
+    for (let el: Element | null = img; el && el !== document.body; el = el.parentElement) {
+      const { aspectRatio, position } = style(el);
+      if (!aspectRatio.startsWith('auto') || position === 'absolute' || position === 'fixed') {
+        return true;
+      }
+      // As the style sheet says it: `getComputedStyle` tells the height it came to.
+      const height = String(el.computedStyleMap().get('height'));
+      if (!height.includes('%')) {
+        return height !== 'auto';
+      }
+      // A share of whatever holds it.
+    }
+    return false;
+  };
   const images: ImageFact[] = [];
   for (const img of [...document.images].slice(0, 300)) {
     if (images.length >= 150 || !visible(img)) {
@@ -257,9 +309,7 @@ export function collectLayout({ style, visible, shown, box, selectorOf }: PageTo
       responsive: img.hasAttribute('srcset') || parent?.tagName === 'PICTURE',
       objectFit: style(img).objectFit,
       broken: src !== '' && img.complete && img.naturalWidth === 0,
-      hasDimensions:
-        (img.hasAttribute('width') && img.hasAttribute('height')) ||
-        !style(img).aspectRatio.startsWith('auto'),
+      hasDimensions: hasPlace(img),
       overflowsContainer:
         parent !== null &&
         !!pr &&
@@ -270,6 +320,25 @@ export function collectLayout({ style, visible, shown, box, selectorOf }: PageTo
         shown(img) &&
         coversNeighbours(img, parent),
     });
+  }
+
+  // ---- what changes by itself ----
+  const masks: Box[] = [];
+  for (const el of document.querySelectorAll(changing.join(','))) {
+    const b = box(el.getBoundingClientRect());
+    const inside = (outer: Box) =>
+      b.x >= outer.x &&
+      b.y >= outer.y &&
+      b.x + b.width <= outer.x + outer.width &&
+      b.y + b.height <= outer.y + outer.height;
+    if (
+      b.width > 1 &&
+      b.height > 1 &&
+      el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) &&
+      !masks.some(inside)
+    ) {
+      masks.push(b);
+    }
   }
 
   return {
@@ -286,6 +355,7 @@ export function collectLayout({ style, visible, shown, box, selectorOf }: PageTo
     smallTargets,
     smallText,
     images,
+    masks: masks.slice(0, 200),
   };
 }
 

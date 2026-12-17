@@ -312,7 +312,8 @@ export const upscaledImages = captureRule<{ tolerance: number }>({
   description:
     'The image file has fewer pixels than the screen draws (device pixel ratio included), so it looks soft or pixelated.',
   recommendation: 'Serve larger images (or a srcset with bigger candidates) for this placement.',
-  options: z.object({ tolerance: z.number().min(0).max(1).default(0.1) }),
+  // Nobody sees that a picture has three quarters of the pixels a screen could draw (Lighthouse's limit, too).
+  options: z.object({ tolerance: z.number().min(0).max(1).default(0.33) }),
   check: (capture, { tolerance }) => {
     const dpr = capture.layout?.viewport.dpr ?? 1;
     const list = (capture.layout?.images ?? []).filter((image) => {
@@ -394,7 +395,7 @@ export const imagesWithoutDimensions = captureRule({
   findingType: 'RECOMMENDATION',
   title: 'Images without width and height',
   description:
-    'Without width/height (or an aspect-ratio) the browser can’t reserve space, so content jumps while images load (layout shift).',
+    'Without width/height, an aspect-ratio or a box of their own size the browser can’t reserve space, so content jumps while images load (layout shift).',
   recommendation: 'Add width and height attributes (or CSS aspect-ratio) to the images.',
   check: (capture) => {
     const list = (capture.layout?.images ?? []).filter(

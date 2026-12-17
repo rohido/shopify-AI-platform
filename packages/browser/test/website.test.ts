@@ -149,6 +149,97 @@ describe('websites that aren’t a theme', () => {
     });
   });
 
+  describe('that scroll inside an element', () => {
+    /** The window is the frame, an element in it is the page: seen on a real store's home page. */
+    const SHELL =
+      'html,body{height:100%;overflow:hidden}.shell{height:100%;overflow:auto}.bar{position:sticky;top:0;height:60px;background:#fff}';
+    const shell = (rest: string) =>
+      `<div class="shell"><div class="bar">${HEADER}</div>${MAIN}<div style="height:2400px"></div>${rest}</div>`;
+
+    it('are seen to their end, not only as far as the window', async () => {
+      const result = await capture(
+        shell(
+          `<p id="late" hidden>Came when somebody got here</p><div id="end" style="width:1500px;height:40px">Wide</div><script>new IntersectionObserver(([end]) => { if (end.isIntersecting) document.getElementById('late').hidden = false; }).observe(document.getElementById('end'));</script>`,
+        ),
+        SHELL,
+      );
+      expect(result.fullHeight).toBeGreaterThan(2_500);
+      const { height } = await sharp(result.screenshot ?? Buffer.alloc(0)).metadata();
+      expect(height).toBe(result.fullHeight);
+      expect(result.layout?.overflowing.map(({ selector }) => selector)).toEqual(['#end']);
+      // What waits for somebody to scroll there has come.
+      expect(result.fullHeight).toBeGreaterThan(2_400 + 60 + 40 + 40);
+    });
+
+    it('are left alone when the window scrolls, whatever else does', async () => {
+      const { layout } = await capture(
+        `${HEADER}${MAIN}<div style="height:600px;overflow:auto;border:1px solid"><div style="height:5000px">Terms</div></div><div style="height:900px"></div>`,
+      );
+      expect(layout?.scrollHeight).toBeLessThan(2_500);
+    });
+
+    it('have a header that stays, and links that jump below it or not', async () => {
+      const step = async (style: string) => {
+        pages['/'] = page(
+          shell('<h2 id="team">The team</h2><div style="height:900px"></div>').replace(
+            '<main',
+            '<a href="#team">Team</a><main',
+          ),
+          SHELL + style,
+        );
+        const results = await runUxTests(browser, plan, options());
+        return results.find(({ testId }) => testId === 'nav.sticky_header');
+      };
+      expect(await step('')).toMatchObject({ status: 'FAILED' });
+      expect(await step('#team{scroll-margin-top:80px}')).toMatchObject({ status: 'PASSED' });
+    });
+  });
+
+  it('may put one bar in the place of another, but not a bubble on a button', async () => {
+    const menu =
+      '<nav style="position:fixed;left:0;bottom:0;width:100%;height:64px;display:flex;background:#eee"><a href="/" style="flex:1">Home</a><a href="/cart" style="flex:1">Cart</a></nav>';
+    const over = (style: string) =>
+      capture(
+        `${HEADER}${MAIN}${menu}<div style="position:fixed;z-index:9;${style}"><button style="width:100%;height:100%">Buy now</button></div>`,
+        '',
+        MOBILE,
+      );
+    const bar = await over('left:0;bottom:0;width:100%;height:70px;background:#fff');
+    expect(bar.layout?.obscuredControls).toEqual([]);
+    const bubble = await over('right:0;bottom:0;width:220px;height:64px');
+    expect(bubble.layout?.obscuredControls[0]?.control.text).toBe('Cart');
+  });
+
+  it('keep the room for a picture by its attributes, or by a box of its own', async () => {
+    const dot =
+      'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="400" height="200"/%3E';
+    const { layout } = await capture(
+      `${HEADER}<img id="sized" src='${dot}' width="400" height="200" alt="">
+<div class="hero"><img id="hero" src='${dot}' alt=""></div>
+<div style="position:relative;height:200px"><img id="laid" style="position:absolute;inset:0" src='${dot}' alt=""></div>
+<div><img id="share" style="width:100%;height:100%" src='${dot}' alt=""></div>
+<img id="jumps" style="width:100%;height:auto;object-fit:cover" src='${dot}' alt="">`,
+      '.hero{height:300px}.hero img{width:100%;height:100%;object-fit:cover}',
+    );
+    expect(
+      layout?.images.filter((image) => !image.hasDimensions).map(({ selector }) => selector),
+    ).toEqual(['#share', '#jumps']);
+  });
+
+  it('show their carousels in pictures, with a note that they change by themselves', async () => {
+    const { layout, screenshot } = await capture(
+      `${HEADER}<div class="slideshow" style="height:200px;background:#0a7d4b"><div class="slideshow-track" style="height:100px">One</div></div>
+<div class="popup-slider" style="position:fixed;inset:0;visibility:hidden">Later</div>${MAIN}`,
+    );
+    expect(layout?.masks).toEqual([expect.objectContaining({ x: 0, width: 1280, height: 200 })]);
+    const { y = 0 } = layout?.masks[0] ?? {};
+    const { data } = await sharp(screenshot ?? Buffer.alloc(0))
+      .extract({ left: 640, top: y + 150, width: 1, height: 1 })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    expect([...data].slice(0, 3)).toEqual([10, 125, 75]);
+  });
+
   it('have no shop: its journeys aren’t walked, and nothing about them is broken', async () => {
     pages['/'] = page(`${HEADER}${MAIN}`);
     const results = await runUxTests(browser, plan, options());

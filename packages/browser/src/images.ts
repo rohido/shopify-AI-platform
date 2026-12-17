@@ -1,3 +1,4 @@
+import type { Box } from '@qa/core';
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
 import { isMask } from './stabilize.js';
@@ -155,6 +156,29 @@ export function changedRegions(output: Buffer, width: number, height: number): D
   return regions.sort((a, b) => b.changedPixels - a.changedPixels).slice(0, MAX_REGIONS);
 }
 
+export interface CompareOptions {
+  /** What either screenshot's page changes by itself there, in the pixels of the images: not compared. */
+  masks?: readonly Box[];
+  threshold?: number;
+}
+
+/** Every pixel of `masks` in an image `width` × `height`, by its place in the RGBA data. */
+export function* pixelsIn(
+  masks: readonly Box[],
+  width: number,
+  height: number,
+): Generator<number, void> {
+  for (const mask of masks) {
+    const right = Math.min(width, Math.ceil(mask.x + mask.width));
+    const bottom = Math.min(height, Math.ceil(mask.y + mask.height));
+    for (let y = Math.max(0, Math.floor(mask.y)); y < bottom; y += 1) {
+      for (let x = Math.max(0, Math.floor(mask.x)); x < right; x += 1) {
+        yield (y * width + x) * 4;
+      }
+    }
+  }
+}
+
 /**
  * Pixel comparison of two screenshots (P5-05) with an anti-aliasing tolerant threshold. Rows that
  * exist in only one image (the page got taller or shorter) count as changed; what is masked in
@@ -163,7 +187,7 @@ export function changedRegions(output: Buffer, width: number, height: number): D
 export async function compareScreenshots(
   baseline: Buffer,
   current: Buffer,
-  threshold = 0.1,
+  { masks = [], threshold = 0.1 }: CompareOptions = {},
 ): Promise<VisualDiff> {
   const [base, next] = await Promise.all([
     sharp(baseline).ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
@@ -186,6 +210,9 @@ export async function compareScreenshots(
     if (isMask(a, at) || isMask(b, at)) {
       b.copy(a, at, at, at + 4);
     }
+  }
+  for (const at of pixelsIn(masks, width, height)) {
+    b.copy(a, at, at, at + 4);
   }
   const output = Buffer.alloc(width * height * 4);
   const changedPixels = pixelmatch(a, b, output, width, height, {

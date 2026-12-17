@@ -202,6 +202,17 @@ describe('visual diff regions (P12-03)', () => {
     expect(diff.changedRatio).toBeLessThan(0.005);
   });
 
+  it('leaves out what either page changes by itself', async () => {
+    const [before, after] = [await page([banner]), await page([price])];
+    const diff = await compareScreenshots(before, after, { masks: [banner] });
+    expect(diff.regions).toHaveLength(1);
+    expect(diff.regions[0] && inside(diff.regions[0], price)).toBe(true);
+    // A mask may reach beyond the picture, or lie outside of it.
+    const off = { x: -50, y: 590, width: 9_000, height: 9_000 };
+    const all = await compareScreenshots(before, after, { masks: [banner, price, off] });
+    expect(all).toMatchObject({ changedPixels: 0, regions: [] });
+  });
+
   it('reports a page that got taller', async () => {
     const diff = await compareScreenshots(await page([]), await page([], 700));
     expect(diff.heightChange).toBe(100);

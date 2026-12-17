@@ -22,6 +22,7 @@ const layout = (width: number): LayoutFacts => ({
   scrollHeight: 2000,
   overflowing: [],
   obscuredControls: [],
+  masks: [],
   clippedText: [],
   smallTargets: [],
   smallText: [],

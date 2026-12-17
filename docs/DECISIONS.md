@@ -1924,7 +1924,7 @@ site's, and Shopify stores can have the same habits:
   to roll in. A footer fixed behind the page isn't covered when the page scrolls off it, and a picture larger than
   its box is a finding only when it lies on something else.
 
-### D-087 · Fixes shared with the Shopify app (S-017 to S-020) · 2026-12-17
+### D-087 · Fixes shared with the Shopify app (S-017 to S-021) · 2026-12-17
 
 The app for Shopify's App Store is a copy of this platform (2026-12-16) and was reviewed for its release, then tried on a
 real store. What its reviews found in the shared parts is fixed here as well; its own decisions explain each at length
@@ -1947,3 +1947,7 @@ real store. What its reviews found in the shared parts is fixed here as well; it
   when asked for “legacy” locations. Stock the store's own page calls sold out is reported as that: in stock, but not for sale. Pictures are
   blurry by the width of their crispest edges, not by how few they have; gift cards aren't judged as goods; and nobody has
   to link “Home page”, the collection every store starts with.
+- **A page is looked at as a shopper sees it, to its end (S-021).** Found with this platform: a client's store takes no app while it is a client
+  transfer store, and here its address and its storefront password were enough. Pages that scroll inside an element are laid out in full
+  before they are captured; screenshots show carousels and videos instead of pink blocks, whose places are kept and left out
+  of comparisons; and four findings about screens ask for less.

@@ -8,7 +8,7 @@ import type { HostGate, WaitOptions } from './host-gate.js';
 import { inPage } from './page-tools.js';
 import { collectLayout, fileDimensions, type LayoutFacts } from './probe.js';
 import { emptyLog, openSession, type SessionLog, type ViewportSpec } from './session.js';
-import { dismissOverlays, dynamicRegions, MASK_COLOR, stabilize } from './stabilize.js';
+import { DYNAMIC_SELECTORS, dismissOverlays, stabilize } from './stabilize.js';
 import { within } from './within.js';
 
 /** How long one capture may take. Loading has a limit of its own; a page that never lets go has none. */
@@ -24,7 +24,7 @@ export interface CaptureOptions {
   cookies?: { name: string; value: string; url: string }[];
   /** Extra cookie-banner/popup selectors to click away (project setting). */
   dismissSelectors?: readonly string[];
-  /** Extra dynamic regions to mask in screenshots (project setting); invalid ones are skipped. */
+  /** Extra regions to leave out of comparisons (project setting); invalid selectors are skipped. */
   maskSelectors?: readonly string[];
   /** Also read how texts, boxes and pictures look, for a comparison with a design (P10-03). */
   appearance?: boolean;
@@ -51,9 +51,9 @@ export interface CaptureResult {
   status: number | null;
   viewport: ViewportSpec;
   layout: LayoutFacts | null;
-  /** When asked for; what lies in a masked region is left out. */
+  /** When asked for; what lies in a region left out is missing. */
   appearance: PageAppearance | null;
-  /** Full-page PNG (masked dynamic regions), cut at `maxHeight`. */
+  /** Full-page PNG, cut at `maxHeight`; `layout.masks` says what changes in it by itself. */
   screenshot: Buffer | null;
   fullHeight: number | null;
   log: SessionLog;
@@ -157,15 +157,18 @@ async function captureOnce(browser: Browser, options: CaptureOptions): Promise<C
   }
 }
 
-/** Loads the page, closes popups, stabilizes, measures the layout and takes the masked screenshot. */
+/** Loads the page, closes popups, stabilizes, measures the layout and takes the screenshot. */
 async function look(page: Page, options: CaptureOptions): Promise<Seen> {
   const maxHeight = options.maxHeight ?? 8_000;
   page.setDefaultTimeout(options.timeoutMs ?? 30_000);
   const response = await gotoUnblocked(page, options.url, options.gate);
   await dismissOverlays(page, options.dismissSelectors);
-  await stabilize(page);
+  await stabilize(page, { unrolled: true });
   await dismissOverlays(page, options.dismissSelectors);
-  const measured = await inPage(page, collectLayout, null);
+  const leftOut = await page.evaluate(usableSelectors, [...(options.maskSelectors ?? [])]);
+  const measured = await inPage(page, collectLayout, {
+    changing: [...DYNAMIC_SELECTORS, ...leftOut],
+  });
   const files = await page.evaluate(
     fileDimensions,
     measured.images.flatMap((image) => (image.broken || image.src === '' ? [] : [image.src])),
@@ -178,9 +181,8 @@ async function look(page: Page, options: CaptureOptions): Promise<Seen> {
       return file ? { ...image, naturalWidth: file[0], naturalHeight: file[1] } : image;
     }),
   };
-  const masks = await page.evaluate(usableSelectors, [...(options.maskSelectors ?? [])]);
   const appearance = options.appearance
-    ? await inPage(page, collectAppearance, { ignore: masks })
+    ? await inPage(page, collectAppearance, { ignore: leftOut })
     : null;
   const fullHeight = layout.scrollHeight;
   const screenshot = await page.screenshot({
@@ -194,8 +196,6 @@ async function look(page: Page, options: CaptureOptions): Promise<Seen> {
     },
     animations: 'disabled',
     caret: 'hide',
-    mask: dynamicRegions(page, masks),
-    maskColor: MASK_COLOR,
   });
   return {
     finalUrl: page.url(),

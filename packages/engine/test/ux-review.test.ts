@@ -30,6 +30,7 @@ function screen(
     scrollHeight: 2000,
     overflowing: [],
     obscuredControls: [],
+    masks: [],
     clippedText: [],
     smallTargets: [],
     smallText: [],

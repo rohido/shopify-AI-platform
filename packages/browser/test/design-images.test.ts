@@ -113,6 +113,17 @@ describe('a page laid over its reference design (P10-03)', () => {
     expect(result.comparedRatio).toBeCloseTo(320 / 620, 1);
   });
 
+  it('leaves out what the page says changes by itself', async () => {
+    const result = await compareWithReference(
+      await picture([HEADER, { ...PHOTO, fill: '#123456' }, TEXT], 2),
+      { image: await picture([HEADER, PHOTO, TEXT]), bands: [{ top: 0, height: 620, from: 0 }] },
+      WIDTH,
+      [{ x: 0, y: HEADER.height, width: WIDTH, height: PHOTO.height }],
+    );
+    expect(result.changedRatio).toBeLessThan(0.01);
+    expect(result.comparedRatio).toBeCloseTo(320 / 620, 1);
+  });
+
   it('copes with pictures that have nothing in common', async () => {
     const result = await compareWithReference(
       await picture([{ height: 500, fill: '#000000' }]),

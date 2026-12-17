@@ -31,6 +31,7 @@ export const imageFactSchema = elementFactSchema.extend({
   responsive: z.boolean().default(false),
   objectFit: z.string(),
   broken: z.boolean(),
+  /** The browser knows how much room it takes before the file has come. */
   hasDimensions: z.boolean(),
   overflowsContainer: z.boolean(),
 });
@@ -53,5 +54,10 @@ export const layoutFactsSchema = z.object({
   /** Mobile viewports only: visible text under 12 px. */
   smallText: z.array(elementFactSchema.extend({ fontSize: z.number() })),
   images: z.array(imageFactSchema),
+  /**
+   * Where the page changes by itself (carousels, timers, videos, and what the project leaves out): no
+   * comparison looks there. Pictures from before this was kept have those places painted over.
+   */
+  masks: z.array(boxSchema).default([]),
 });
 export type LayoutFacts = z.infer<typeof layoutFactsSchema>;

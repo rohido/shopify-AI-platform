@@ -12,6 +12,8 @@ export interface PageTools {
   box(rect: DOMRect): Box;
   /** A short CSS path: id, or a chain of tags with classes. */
   selectorOf(el: Element): string;
+  /** What scrolls the page: the document, or on some sites an element in it that fills the window. */
+  scroller(): Element;
 }
 
 /**
@@ -120,5 +122,21 @@ export function pageTools(): PageTools {
     }
     return parts.join(' > ');
   };
-  return { style, visible, shown, box, selectorOf };
+  const scroller = (): Element => {
+    const root = document.scrollingElement ?? document.documentElement;
+    const scrolls = (el: Element) => el.scrollHeight - el.clientHeight > window.innerHeight * 0.1;
+    if (scrolls(root)) {
+      return root;
+    }
+    const inner = [...document.body.querySelectorAll('*')].find((el) => {
+      if (!['auto', 'scroll'].includes(style(el).overflowY) || !scrolls(el)) {
+        return false;
+      }
+      const r = el.getBoundingClientRect();
+      const fills = r.width >= window.innerWidth * 0.9 && r.height >= window.innerHeight * 0.5;
+      return fills && el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+    });
+    return inner ?? root;
+  };
+  return { style, visible, shown, box, selectorOf, scroller };
 }

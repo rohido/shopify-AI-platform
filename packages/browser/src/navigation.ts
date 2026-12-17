@@ -1,5 +1,6 @@
 import type { Locator, Page } from 'playwright-core';
 import { StoreBlockedError } from './blocked.js';
+import { inPage } from './page-tools.js';
 import { PAGE_FETCH_MS, waitForQuietNetwork } from './stabilize.js';
 import {
   type Ctx,
@@ -805,12 +806,15 @@ function contentTop(page: Page, id: string): Promise<{ top: number; text: string
   }, id);
 }
 
+const scrollPageTo = (page: Page, top: number): Promise<void> =>
+  inPage(page, ({ scroller }, { y }) => scroller().scrollTo(0, y), { y: top });
+
 /**
  * Sticky header vs jump targets (P9-04): a header that stays on screen must leave room for where
  * in-page links land (`scroll-margin-top`/`scroll-padding-top`), or it covers their start.
  */
 async function stickyStep(page: Page): Promise<Outcome> {
-  await page.evaluate(() => window.scrollTo(0, 800));
+  await scrollPageTo(page, 800);
   await page.waitForTimeout(400);
   if (!(await stickyBar(page))) {
     return skipped('Home page at desktop width', 'The header scrolls away with the page');
@@ -821,15 +825,15 @@ async function stickyStep(page: Page): Promise<Outcome> {
   }
   const covered: string[] = [];
   for (const target of targets) {
+    await scrollPageTo(page, 0);
     await page.evaluate((id) => {
-      window.scrollTo(0, 0);
       location.hash = id;
     }, target.id);
     // Let a smooth scroll finish.
     let last = -1;
     for (let wait = 0; wait < 20; wait += 1) {
       await page.waitForTimeout(100);
-      const now = await page.evaluate(() => window.scrollY);
+      const now = await inPage(page, ({ scroller }) => scroller().scrollTop, null);
       if (now === last) {
         break;
       }

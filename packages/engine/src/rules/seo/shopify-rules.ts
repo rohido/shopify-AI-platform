@@ -179,6 +179,19 @@ export const paginationCanonical = pageRule({
   },
 });
 
+/** A collection filtered by a tag or a parameter: its address is made by the platform, not written by anybody. */
+export function isFilteredListing(url: string): boolean {
+  const parsed = parse(url);
+  if (!parsed) {
+    return false;
+  }
+  const tag = COLLECTION_TAG.exec(parsed.pathname);
+  return (
+    (tag !== null && tag[2]?.toLowerCase() !== 'products') ||
+    [...parsed.searchParams.keys()].some((key) => FACET_PARAM.test(key))
+  );
+}
+
 export const facetedUrlIndexable = pageRule({
   ...seo,
   id: 'seo.shopify.faceted_url_indexable',
@@ -189,16 +202,7 @@ export const facetedUrlIndexable = pageRule({
     'Tag pages (`/collections/<handle>/<tag>`) and filter/sort parameters create many near-duplicate listings. Indexing them wastes crawl budget unless a tag page is a deliberate landing page.',
   recommendation:
     'Canonicalize filtered/sorted views to the collection, or noindex them; keep only the tag pages you deliberately optimize.',
-  appliesTo: (page) => {
-    const url = parse(documentUrl(page));
-    if (!url || !isIndexablePage(page)) {
-      return false;
-    }
-    const tag = COLLECTION_TAG.exec(url.pathname);
-    const isTagPage = tag !== null && tag[2]?.toLowerCase() !== 'products';
-    const faceted = [...url.searchParams.keys()].some((key) => FACET_PARAM.test(key));
-    return isTagPage || faceted;
-  },
+  appliesTo: (page) => isIndexablePage(page) && isFilteredListing(documentUrl(page)),
   check: (page) => {
     const url = parse(documentUrl(page));
     const params = url ? [...url.searchParams.keys()].filter((key) => FACET_PARAM.test(key)) : [];

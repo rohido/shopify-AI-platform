@@ -67,7 +67,7 @@ async function pageHealth(ctx: Ctx): Promise<UxTestResult[]> {
             throw error;
           }
         });
-        await stabilize(session.page, 4_000);
+        await stabilize(session.page, { maxScrollPx: 4_000 });
         await scanned(session.page, ctx.plan.desktop.name, scans);
         if (entry === pages[0]) {
           await scannedAtPhoneWidth(ctx, session.page, scans);

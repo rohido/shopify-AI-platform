@@ -164,6 +164,7 @@ export class DesignComparisonService {
       screenshot,
       layers?.alike ? { image, bands: layers.matching.alignment.bands } : { image },
       capture.viewport.width,
+      capture.layout?.masks,
     );
     await Promise.all([
       this.storage.put(captureKey(audit, capture.id, 'design'), aligned, 'image/webp'),
