@@ -1,6 +1,7 @@
 import { gunzipSync } from 'node:zlib';
 import { Inject, Injectable } from '@nestjs/common';
 import { type SecretMatch, scanForSecrets } from '@qa/engine';
+import { publicTokensIn } from '@qa/shopify';
 import { ARTIFACT_STORAGE, type ArtifactStorage } from '../../common/storage/artifact-storage.js';
 
 /**
@@ -16,13 +17,9 @@ export class SecretScannerService {
     for (const document of documents) {
       const body = await this.storage.get(document.htmlKey);
       if (body) {
-        matches.push(
-          ...scanForSecrets(gunzipSync(body).toString('utf8'), {
-            via: 'PAGE',
-            url: document.url,
-            file: null,
-          }),
-        );
+        const html = gunzipSync(body).toString('utf8');
+        const location = { via: 'PAGE', url: document.url, file: null } as const;
+        matches.push(...scanForSecrets(html, location, publicTokensIn(html)));
       }
     }
     return matches;

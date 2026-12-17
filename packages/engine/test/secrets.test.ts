@@ -22,6 +22,13 @@ const scan = (source: string) => scanForSecrets(source, PAGE);
 const types = (source: string) => scan(source).map((match) => [match.type, match.severity]);
 
 describe('scanForSecrets', () => {
+  it('leaves alone what the platform shows everybody, wherever it stands', () => {
+    const [token, other] = [randomish(32, HEX), randomish(32, HEX).split('').reverse().join('')];
+    const page = `{"accessToken":"${token}"} <buy-now access-token="${token}"> {"authToken":"${other}"}`;
+    expect(scanForSecrets(page, PAGE)).toHaveLength(2);
+    expect(scanForSecrets(page, PAGE, [token])).toMatchObject([{ redacted: 'authToken = …' }]);
+  });
+
   it('finds a Shopify Admin token, says where, and keeps only its prefix and a hash', () => {
     const token = fake('shp', 'at_', randomish(32, HEX));
     const [match, ...rest] = scan(`<script>var t = "${token}";</script>`);

@@ -145,21 +145,27 @@ function productOf(node: Node, source: StructuredSource, pageUrl: string): Struc
   const own = offersOf(node.offers, pageUrl, text(node.sku));
   const offers = [...own.offers];
   let priceRange = own.priceRange;
-  // ProductGroup (current Shopify themes): every variant is a Product with its own offers.
-  for (const variant of toArray(node.hasVariant).filter(isNode)) {
+  // ProductGroup (what Shopify prints for a product with variants): every variant is a Product with its
+  // own offers and picture, often also what identifies it. The group itself may have neither.
+  const variants = toArray(node.hasVariant).filter(isNode);
+  for (const variant of variants) {
     const nested = offersOf(variant.offers, pageUrl, text(variant.sku));
     offers.push(...nested.offers);
     priceRange ??= nested.priceRange;
   }
+  const pictures = variants.map((variant) => imageCount(variant.image));
+  const allPictured = pictures.length > 0 && pictures.every((count) => count > 0);
   return {
     source,
     type: types.includes('ProductGroup') ? 'ProductGroup' : 'Product',
     name: text(node.name),
-    imageCount: imageCount(node.image),
-    hasDescription: text(node.description) !== null,
+    imageCount:
+      imageCount(node.image) +
+      (allPictured ? pictures.reduce((total, count) => total + count, 0) : 0),
+    hasDescription: [node, ...variants].some((each) => text(each.description) !== null),
     sku: text(node.sku),
-    gtin: gtinOf(node),
-    brand: nameOf(node.brand),
+    gtin: [node, ...variants].map(gtinOf).find((gtin) => gtin !== null) ?? null,
+    brand: nameOf(node.brand) ?? nameOf(variants[0]?.brand),
     offers: offers.slice(0, MAX_OFFERS),
     priceRange,
     rating: ratingOf(node.aggregateRating),

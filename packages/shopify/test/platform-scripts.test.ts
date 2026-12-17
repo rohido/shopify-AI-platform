@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isShopifyPlatformScript } from '../src/index.js';
+import { isShopifyPlatformScript, publicTokensIn } from '../src/index.js';
 
 const STORE = 'https://demo-store.com';
 
@@ -19,5 +19,21 @@ describe('isShopifyPlatformScript', () => {
     ]) {
       expect(isShopifyPlatformScript(new URL(`${STORE}${path}`))).toBe(false);
     }
+  });
+});
+
+describe('publicTokensIn', () => {
+  const page = (features: string) =>
+    `<head><script id="shopify-features" type="application/json">${features}</script></head>`;
+
+  it('reads the token Shopify prints on every storefront page', () => {
+    const features = '{"accessToken":"0f1e2d3c4b5a69788796a5b4c3d2e1f0","betas":[],"shopId":1}';
+    expect(publicTokensIn(page(features))).toEqual(['0f1e2d3c4b5a69788796a5b4c3d2e1f0']);
+  });
+
+  it('finds none on other pages, or in a broken one', () => {
+    expect(publicTokensIn('<head></head>')).toEqual([]);
+    expect(publicTokensIn(page('{"betas":[]}'))).toEqual([]);
+    expect(publicTokensIn(page('{"accessToken":'))).toEqual([]);
   });
 });

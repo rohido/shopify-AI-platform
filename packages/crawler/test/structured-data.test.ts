@@ -60,7 +60,7 @@ describe('structured data extraction (P7-01)', () => {
         imageCount: 2,
         hasDescription: true,
         sku: null,
-        gtin: null,
+        gtin: '4006381333931',
         brand: 'Acme',
         offers: [
           {
@@ -83,6 +83,25 @@ describe('structured data extraction (P7-01)', () => {
         reviews: 2,
       },
     ]);
+  });
+
+  it('finds the pictures of a ProductGroup with its variants, as Shopify prints them', () => {
+    const group = (...images: (string | null)[]) =>
+      extract(
+        ld({
+          '@context': SCHEMA_ORG,
+          '@type': 'ProductGroup',
+          name: 'Snowboard',
+          hasVariant: images.map((image) => ({
+            '@type': 'Product',
+            ...(image ? { image } : {}),
+            offers: { '@type': 'Offer', price: '10.00', priceCurrency: 'EUR' },
+          })),
+        }),
+      ).products[0]?.imageCount;
+    expect(group(`${CDN}/ice.jpg`, `${CDN}/dawn.jpg`)).toBe(2);
+    // Each variant is a listing of its own, so one without a picture leaves the product incomplete.
+    expect(group(`${CDN}/ice.jpg`, null)).toBe(0);
   });
 
   it('flattens @graph, reads breadcrumbs, organizations, articles and aggregate offers', () => {

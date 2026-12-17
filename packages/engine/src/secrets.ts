@@ -331,10 +331,17 @@ function assignedSecrets(source: string): { name: string; value: string; start: 
 
 const hashOf = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 16);
 
-/** Finds and judges credential-shaped strings. The raw value never leaves this function. */
-export function scanForSecrets(source: string, location: SecretLocation): SecretMatch[] {
+/**
+ * Finds and judges credential-shaped strings. The raw value never leaves this function. `publicValues` are
+ * those the hosting platform prints for browsers to use, as its adapter reads them off the page.
+ */
+export function scanForSecrets(
+  source: string,
+  location: SecretLocation,
+  publicValues: readonly string[] = [],
+): SecretMatch[] {
   const matches: SecretMatch[] = [];
-  const seen = new Set<string>();
+  const seen = new Set(publicValues.map(hashOf));
   for (const detector of DETECTORS) {
     for (const match of source.matchAll(detector.pattern)) {
       const verdict = detector.judge(match, source);

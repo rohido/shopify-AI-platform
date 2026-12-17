@@ -31,7 +31,7 @@ export interface StructuredRating {
 
 export interface StructuredProduct {
   source: StructuredSource;
-  /** `Product` or `ProductGroup` (variants folded into `offers`). */
+  /** `Product` or `ProductGroup`: what its variants say is folded in, pictures only if each has one. */
   type: string;
   name: string | null;
   imageCount: number;
