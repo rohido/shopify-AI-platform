@@ -216,6 +216,21 @@ describe('Figma designs, normalized', () => {
     ]);
   });
 
+  it('takes a boolean layer for one shape, whatever it is made of', () => {
+    const shape = (id: string, type: string, children?: Json[]): Json => ({
+      id,
+      name: id,
+      type,
+      ...box(200, 100, 24, 24),
+      fills: solid('#111111'),
+      ...(children ? { children } : {}),
+    });
+    const nodes = layersOf([
+      shape('Icon', 'BOOLEAN_OPERATION', [shape('Circle', 'ELLIPSE'), shape('Bar', 'RECTANGLE')]),
+    ]);
+    expect(nodes.map(({ name, kind }) => [name, kind])).toEqual([['Icon', 'SHAPE']]);
+  });
+
   it('takes a border at one side for a line, not for a box', () => {
     const bordered = (name: string, weights: [number, number, number, number]): Json => ({
       id: name,

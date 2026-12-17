@@ -106,8 +106,11 @@ function collectLayers(
     }
     out.push(...linesOf(node, bounds, origin, opacity));
   }
-  const clips = node.clipsContent && bounds ? [...around.clips, bounds] : around.clips;
-  collectInside(node, origin, { opacity, clips }, out);
+  // The shapes a boolean layer is made of aren't drawn: it is.
+  if (node.type !== 'BOOLEAN_OPERATION') {
+    const clips = node.clipsContent && bounds ? [...around.clips, bounds] : around.clips;
+    collectInside(node, origin, { opacity, clips }, out);
+  }
 }
 
 function collectInside(
