@@ -259,5 +259,14 @@ describe('visual regression (P5-05)', () => {
         .filter(([path]) => path !== '/')
         .every(([, status]) => status === 'OPEN'),
     ).toBe(true);
-  });
+
+    // Baselines from a time when pages were photographed in another way say nothing about the store:
+    // they make room for what it looks like now.
+    for (const { id, layout } of await t.prisma.uiCapture.findMany()) {
+      const { captureVersion: _, ...older } = layout as object & { captureVersion: number };
+      await t.prisma.uiCapture.update({ where: { id }, data: { layout: older } });
+    }
+    const anew = await captures(await audit(project.id));
+    expect(anew.every((capture) => capture.isBaseline && capture.visual === null)).toBe(true);
+  }, 240_000);
 });

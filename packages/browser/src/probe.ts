@@ -12,7 +12,7 @@ export function collectLayout(
   { style, visible, shown, box, selectorOf }: PageTools,
   /** What changes by itself, as selectors. */
   { changing }: { changing: readonly string[] },
-): LayoutFacts {
+): Omit<LayoutFacts, 'captureVersion'> {
   const MAX = 50;
   const MOBILE = window.innerWidth < 600;
   const vw = document.documentElement.clientWidth;
@@ -278,9 +278,13 @@ export function collectLayout(
       return true;
     }
     for (let el: Element | null = img; el && el !== document.body; el = el.parentElement) {
-      const { aspectRatio, position } = style(el);
+      const { aspectRatio, display, position } = style(el);
       if (!aspectRatio.startsWith('auto') || position === 'absolute' || position === 'fixed') {
         return true;
+      }
+      if (el !== img && ['inline', 'contents'].includes(display)) {
+        // `<picture>`, a link around it: no box a share could be of.
+        continue;
       }
       // As the style sheet says it: `getComputedStyle` tells the height it came to.
       const height = String(el.computedStyleMap().get('height'));

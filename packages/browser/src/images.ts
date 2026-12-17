@@ -1,7 +1,6 @@
 import type { Box } from '@qa/core';
 import pixelmatch from 'pixelmatch';
 import sharp from 'sharp';
-import { isMask } from './stabilize.js';
 
 /** The longest side a WebP image can have (the format's own limit). */
 export const WEBP_MAX_SIDE = 16_383;
@@ -157,7 +156,7 @@ export function changedRegions(output: Buffer, width: number, height: number): D
 }
 
 export interface CompareOptions {
-  /** What either screenshot's page changes by itself there, in the pixels of the images: not compared. */
+  /** Where either page changes by itself, in the pixels of the images: not compared. */
   masks?: readonly Box[];
   threshold?: number;
 }
@@ -181,8 +180,8 @@ export function* pixelsIn(
 
 /**
  * Pixel comparison of two screenshots (P5-05) with an anti-aliasing tolerant threshold. Rows that
- * exist in only one image (the page got taller or shorter) count as changed; what is masked in
- * either doesn't, as a project may have added the mask since the baseline was taken.
+ * exist in only one image (the page got taller or shorter) count as changed; what `masks` cover
+ * doesn't.
  */
 export async function compareScreenshots(
   baseline: Buffer,
@@ -206,11 +205,6 @@ export async function compareScreenshots(
     crop(base.data, base.info.width),
     crop(next.data, next.info.width),
   ]);
-  for (let at = 0; at < a.length; at += 4) {
-    if (isMask(a, at) || isMask(b, at)) {
-      b.copy(a, at, at, at + 4);
-    }
-  }
   for (const at of pixelsIn(masks, width, height)) {
     b.copy(a, at, at, at + 4);
   }

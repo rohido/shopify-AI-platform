@@ -23,6 +23,7 @@ const layout = (width: number): LayoutFacts => ({
   overflowing: [],
   obscuredControls: [],
   masks: [],
+  captureVersion: 1,
   clippedText: [],
   smallTargets: [],
   smallText: [],

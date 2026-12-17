@@ -2,7 +2,6 @@ import type { Box, RowBand } from '@qa/core';
 import pixelmatch from 'pixelmatch';
 import sharp, { type Sharp } from 'sharp';
 import { pixelsIn } from './images.js';
-import { isMask } from './stabilize.js';
 
 /**
  * A page's screenshot next to the picture of its reference design (P10-03): the design is laid over
@@ -102,7 +101,7 @@ export async function compareWithReference(
   }
   let compared = 0;
   for (let at = 0; at < over.length; at += CHANNELS) {
-    if (over[at + 3] === 0 || isMask(page.data, at)) {
+    if (over[at + 3] === 0) {
       page.data.copy(over, at, at, at + CHANNELS);
     } else {
       compared += 1;

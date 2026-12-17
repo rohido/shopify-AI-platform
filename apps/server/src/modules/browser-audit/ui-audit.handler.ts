@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   AssetCache,
+  CAPTURE_VERSION,
   type CaptureResult,
   capturePage,
   compareScreenshots,
@@ -329,8 +330,10 @@ export class UiAuditHandler implements QueueHandler {
       select: { testRunId: true, screenshotKey: true, layout: true },
     });
     const image = reference?.screenshotKey ? await this.storage.get(reference.screenshotKey) : null;
-    if (!reference || !image) {
-      // The baseline's files expired: start over from this capture.
+    const before = layoutFactsSchema.safeParse(reference?.layout);
+    if (!reference || !image || !before.success || before.data.captureVersion !== CAPTURE_VERSION) {
+      // The baseline's files expired, or we photographed pages in another way then: start over from
+      // this capture. What changes wouldn't be the store.
       await this.prisma.visualBaseline.update({
         where: { projectId_pageKey_viewport: key },
         data: { captureId, acceptedById: null, acceptedAt: new Date() },
@@ -339,8 +342,7 @@ export class UiAuditHandler implements QueueHandler {
     }
     // Compared at device resolution; boxes are kept in CSS px like every other box.
     const dpr = result.layout?.viewport.dpr ?? 1;
-    const before = layoutFactsSchema.safeParse(reference.layout);
-    const masks = [...(result.layout?.masks ?? []), ...(before.success ? before.data.masks : [])];
+    const masks = [...(result.layout?.masks ?? []), ...before.data.masks];
     const comparison = await compareScreenshots(image, webp, {
       masks: masks.map(({ x, y, width, height }) => ({
         x: x * dpr,

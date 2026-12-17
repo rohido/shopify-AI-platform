@@ -784,26 +784,35 @@ function anchors(page: Page): Promise<{ id: string; label: string }[]> {
   });
 }
 
-/** Where the target's content starts on screen after the jump (its first text, else itself). */
+/**
+ * Where the target's content starts on screen after the jump: its first words that can be read, else itself.
+ * Labels for screen readers alone often stand at the very start, and nobody sees them covered.
+ */
 function contentTop(page: Page, id: string): Promise<{ top: number; text: string } | null> {
-  return page.evaluate((target) => {
-    const element = document.getElementById(target);
-    if (!element) {
-      return null;
-    }
-    const first =
-      [element, ...element.querySelectorAll('*')].find(
-        (node) =>
-          node.getBoundingClientRect().height > 0 &&
-          [...node.childNodes].some(
-            (child) => child.nodeType === Node.TEXT_NODE && (child.textContent ?? '').trim() !== '',
-          ),
-      ) ?? element;
-    return {
-      top: first.getBoundingClientRect().top,
-      text: (first.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 40),
-    };
-  }, id);
+  return inPage(
+    page,
+    ({ visible }, { target }) => {
+      const element = document.getElementById(target);
+      if (!element) {
+        return null;
+      }
+      const words = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      while (words.nextNode()) {
+        const text = (words.currentNode.textContent ?? '').replace(/\s+/g, ' ').trim();
+        if (
+          text !== '' &&
+          words.currentNode.parentElement &&
+          visible(words.currentNode.parentElement)
+        ) {
+          const range = document.createRange();
+          range.selectNodeContents(words.currentNode);
+          return { top: range.getBoundingClientRect().top, text: text.slice(0, 40) };
+        }
+      }
+      return { top: element.getBoundingClientRect().top, text: '' };
+    },
+    { target: id },
+  );
 }
 
 const scrollPageTo = (page: Page, top: number): Promise<void> =>

@@ -283,6 +283,7 @@ export const canonicalNon200 = pageRule({
     'A canonical that returns an error asks search engines to index a broken page instead.',
   recommendation: 'Point the canonical at the live version of this page.',
   appliesTo: (page, input) => canonicalTarget(page, input) !== null,
+  undecided: (page, input) => canonicalOf(page) !== null && canonicalTarget(page, input) === null,
   check: (page, input) => {
     const target = canonicalTarget(page, input);
     if (!target || (target.status !== null && target.status < 400)) {
@@ -310,6 +311,7 @@ export const canonicalToRedirect = pageRule({
   description: 'Canonicals should name the final URL; a redirecting canonical sends mixed signals.',
   recommendation: 'Use the redirect’s destination as the canonical URL.',
   appliesTo: (page, input) => canonicalTarget(page, input) !== null,
+  undecided: (page, input) => canonicalOf(page) !== null && canonicalTarget(page, input) === null,
   check: (page, input) => {
     const hops = canonicalTarget(page, input)?.redirects ?? [];
     return hops.length > 0

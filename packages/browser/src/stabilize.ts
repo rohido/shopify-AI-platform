@@ -273,10 +273,17 @@ export async function dismissOverlays(
   return dismissed;
 }
 
-/** Regions whose pixels change between runs by design (carousels, timers, embeds, video). */
+/**
+ * Regions whose pixels change between runs by design: carousels, timers, embeds, video, and the products a
+ * store suggests, which are others on every visit (`product-recommendations` is Shopify's own element).
+ */
 export const DYNAMIC_SELECTORS = [
   'iframe',
   'video',
+  'product-recommendations',
+  '[class*="recommendation" i]',
+  '[class*="recently-viewed" i]',
+  '[class*="recently_viewed" i]',
   '[class*="carousel" i]',
   '[class*="slideshow" i]',
   '[class*="slider" i]',
@@ -284,10 +291,3 @@ export const DYNAMIC_SELECTORS = [
   '[class*="countdown" i]',
   '[class*="timer" i]',
 ];
-
-/** What such regions were painted with in screenshots until 2026-12-17; baselines may still be of that kind. */
-export const MASK_COLOR = '#FF00FF';
-
-/** Whether an RGBA pixel is of `MASK_COLOR`, give or take what scaling and compression do to it. */
-export const isMask = (pixels: Buffer, at: number): boolean =>
-  (pixels[at] ?? 0) > 235 && (pixels[at + 1] ?? 0) < 40 && (pixels[at + 2] ?? 0) > 235;

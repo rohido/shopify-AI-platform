@@ -4,7 +4,6 @@ import {
   compareScreenshots,
   cropImage,
   imageSignals,
-  MASK_COLOR,
   toWebp,
   WEBP_MAX_SIDE,
 } from '../src/index.js';
@@ -183,23 +182,6 @@ describe('visual diff regions (P12-03)', () => {
       diff.regions[0] && inside(diff.regions[0], { x: 40, y: 200, width: 300, height: 56 }),
     ).toBe(true);
     expect((await compareScreenshots(await page([]), await page([]))).regions).toEqual([]);
-  });
-
-  it('leaves out what is masked in either screenshot', async () => {
-    // The region was masked after the baseline was taken, and is stored as WebP like any capture.
-    const masked = await sharp(await page([price]))
-      .composite([
-        {
-          input: { create: { width: 100, height: 60, channels: 3, background: MASK_COLOR } },
-          left: banner.x,
-          top: banner.y,
-        },
-      ])
-      .png()
-      .toBuffer();
-    const before = (await toWebp(await page([banner, price]))).image;
-    const diff = await compareScreenshots(before, (await toWebp(masked)).image);
-    expect(diff.changedRatio).toBeLessThan(0.005);
   });
 
   it('leaves out what either page changes by itself', async () => {

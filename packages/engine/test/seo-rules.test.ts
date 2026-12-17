@@ -223,6 +223,22 @@ describe('canonical & indexability', () => {
     expect(run(rules.canonicalNon200, data).execution.status).toBe('NOT_APPLICABLE');
   });
 
+  it('closes what no longer applies to a page, but not what this crawl can’t decide', () => {
+    // A title can't be too long once the page is out of the index, or has no title.
+    const data = input({
+      pages: [
+        page('/hidden', {}, { metaRobots: 'noindex' }),
+        page('/untitled', {}, { title: '', titleCount: 0 }),
+        page('/a', {}, { canonicals: [url('/elsewhere')] }),
+      ],
+    });
+    const lookedAt = (rule: typeof rules.titleLength) =>
+      [...run(rule, data).execution.checked].sort();
+    expect(lookedAt(rules.titleLength)).toEqual([url('/a'), url('/hidden'), url('/untitled')]);
+    // Where `/elsewhere` leads, this crawl didn't see.
+    expect(lookedAt(rules.canonicalNon200)).toEqual([url('/hidden'), url('/untitled')]);
+  });
+
   it('flags cross-domain canonicals but accepts the www variant', () => {
     const pages = [
       page('/a', {}, { canonicals: ['https://other.com/a'] }),

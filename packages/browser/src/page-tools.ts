@@ -125,16 +125,26 @@ export function pageTools(): PageTools {
   const scroller = (): Element => {
     const root = document.scrollingElement ?? document.documentElement;
     const scrolls = (el: Element) => el.scrollHeight - el.clientHeight > window.innerHeight * 0.1;
-    if (scrolls(root)) {
+    const held = [document.documentElement, document.body].some((el) =>
+      ['hidden', 'clip'].includes(style(el).overflowY),
+    );
+    // Held back, the window may still have more than it shows: labels for screen readers are laid out there.
+    if (scrolls(root) && !held) {
       return root;
     }
+    // A dialog over a page that is held back scrolls, too, but it isn't the page.
+    const main = document.querySelector('main, [role="main"], h1');
     const inner = [...document.body.querySelectorAll('*')].find((el) => {
       if (!['auto', 'scroll'].includes(style(el).overflowY) || !scrolls(el)) {
         return false;
       }
       const r = el.getBoundingClientRect();
       const fills = r.width >= window.innerWidth * 0.9 && r.height >= window.innerHeight * 0.5;
-      return fills && el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+      return (
+        fills &&
+        (main === null || el.contains(main)) &&
+        el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
+      );
     });
     return inner ?? root;
   };

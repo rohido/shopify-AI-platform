@@ -54,10 +54,9 @@ export const layoutFactsSchema = z.object({
   /** Mobile viewports only: visible text under 12 px. */
   smallText: z.array(elementFactSchema.extend({ fontSize: z.number() })),
   images: z.array(imageFactSchema),
-  /**
-   * Where the page changes by itself (carousels, timers, videos, and what the project leaves out): no
-   * comparison looks there. Pictures from before this was kept have those places painted over.
-   */
+  /** Where the page changes by itself (carousels, timers, videos, what the project leaves out): not compared. */
   masks: z.array(boxSchema).default([]),
+  /** The way the page was laid out and photographed; pictures taken in different ways don't compare. */
+  captureVersion: z.number().int().default(1),
 });
 export type LayoutFacts = z.infer<typeof layoutFactsSchema>;

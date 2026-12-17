@@ -17,15 +17,18 @@ type FactoryMeta<Options> = Omit<RuleMeta, 'scope'> & { options?: z.ZodType<Opti
 
 /**
  * A rule judged document by document: one issue per failing page, keyed by the URL the content
- * was served from. Every evaluated page is reported as checked, so fixes verify per page.
+ * was served from. Every page it saw is reported as checked, so fixes verify per page: also one the
+ * rule has nothing to say about any more (a title that is gone can't be too long).
  */
 export function pageRule<Options = undefined>(
   spec: FactoryMeta<Options> & {
     appliesTo: (page: AuditPage, input: CrawlAuditInput) => boolean;
+    /** Pages this crawl can't decide, because what they point to wasn't read: their issues stay. */
+    undecided?: (page: AuditPage, input: CrawlAuditInput) => boolean;
     check: (page: AuditPage, input: CrawlAuditInput, options: Options) => PageCheckResult;
   },
 ): Rule<CrawlAuditInput> {
-  const { appliesTo, check, ...meta } = spec;
+  const { appliesTo, undecided = () => false, check, ...meta } = spec;
   return defineRule<CrawlAuditInput, Options>({
     ...meta,
     scope: 'PAGE',
@@ -43,7 +46,8 @@ export function pageRule<Options = undefined>(
           });
         }
       }
-      return { applicable: pages.length, findings, checked: pages.map(documentUrl) };
+      const checked = documents(input).filter((page) => !undecided(page, input));
+      return { applicable: pages.length, findings, checked: checked.map(documentUrl) };
     },
   });
 }

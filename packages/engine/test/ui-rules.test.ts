@@ -24,6 +24,7 @@ function layout(overrides: Partial<LayoutFacts> = {}, width = 1440): LayoutFacts
     overflowing: [],
     obscuredControls: [],
     masks: [],
+    captureVersion: 1,
     clippedText: [],
     smallTargets: [],
     smallText: [],

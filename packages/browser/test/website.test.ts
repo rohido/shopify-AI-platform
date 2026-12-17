@@ -4,6 +4,7 @@ import type { Browser } from 'playwright-core';
 import sharp from 'sharp';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
+  CAPTURE_VERSION,
   type CaptureResult,
   capturePage,
   type EgressProxy,
@@ -171,6 +172,16 @@ describe('websites that aren’t a theme', () => {
       expect(result.fullHeight).toBeGreaterThan(2_400 + 60 + 40 + 40);
     });
 
+    it('are told from a dialog that holds the page back', async () => {
+      const { layout, fullHeight } = await capture(
+        `${HEADER}${MAIN}<div style="height:1500px"></div><div style="position:fixed;inset:0;overflow:auto;background:#fff"><p style="height:6000px">Our terms have changed</p></div>`,
+        'body{overflow:hidden}',
+      );
+      expect(layout?.captureVersion).toBe(CAPTURE_VERSION);
+      expect(fullHeight).toBeGreaterThan(1_500);
+      expect(fullHeight).toBeLessThan(2_500);
+    });
+
     it('are left alone when the window scrolls, whatever else does', async () => {
       const { layout } = await capture(
         `${HEADER}${MAIN}<div style="height:600px;overflow:auto;border:1px solid"><div style="height:5000px">Terms</div></div><div style="height:900px"></div>`,
@@ -181,17 +192,21 @@ describe('websites that aren’t a theme', () => {
     it('have a header that stays, and links that jump below it or not', async () => {
       const step = async (style: string) => {
         pages['/'] = page(
-          shell('<h2 id="team">The team</h2><div style="height:900px"></div>').replace(
-            '<main',
-            '<a href="#team">Team</a><main',
-          ),
-          SHELL + style,
+          shell(
+            '<section id="team"><b class="label">Section</b><h2 id="title">The team</h2></section><div style="height:900px"></div>',
+          ).replace('<main', '<a href="#team">Team</a><main'),
+          `${SHELL}.label{position:absolute;width:1px;height:1px;overflow:hidden}h2{margin:0}${style}`,
         );
         const results = await runUxTests(browser, plan, options());
         return results.find(({ testId }) => testId === 'nav.sticky_header');
       };
-      expect(await step('')).toMatchObject({ status: 'FAILED' });
+      expect(await step('')).toMatchObject({
+        status: 'FAILED',
+        details: [expect.stringContaining('of “The team” is under the header')],
+      });
       expect(await step('#team{scroll-margin-top:80px}')).toMatchObject({ status: 'PASSED' });
+      // A label only screen readers read is the first thing there: nobody misses it.
+      expect(await step('#title{padding-top:90px}')).toMatchObject({ status: 'PASSED' });
     });
   });
 
@@ -216,6 +231,7 @@ describe('websites that aren’t a theme', () => {
     const { layout } = await capture(
       `${HEADER}<img id="sized" src='${dot}' width="400" height="200" alt="">
 <div class="hero"><img id="hero" src='${dot}' alt=""></div>
+<div class="hero"><picture><img id="art" src='${dot}' alt=""></picture></div>
 <div style="position:relative;height:200px"><img id="laid" style="position:absolute;inset:0" src='${dot}' alt=""></div>
 <div><img id="share" style="width:100%;height:100%" src='${dot}' alt=""></div>
 <img id="jumps" style="width:100%;height:auto;object-fit:cover" src='${dot}' alt="">`,
@@ -224,6 +240,14 @@ describe('websites that aren’t a theme', () => {
     expect(
       layout?.images.filter((image) => !image.hasDimensions).map(({ selector }) => selector),
     ).toEqual(['#share', '#jumps']);
+  });
+
+  it('suggest other products every time, which is no change of the page', async () => {
+    const { layout } = await capture(
+      `${HEADER}${MAIN}<product-recommendations style="display:block;height:120px">You may also like</product-recommendations><section class="recently-viewed" style="height:80px">Seen before</section>`,
+    );
+    expect(layout?.masks.map(({ height }) => height).sort()).toEqual([120, 80]);
+    expect(layout?.captureVersion).toBe(CAPTURE_VERSION);
   });
 
   it('show their carousels in pictures, with a note that they change by themselves', async () => {

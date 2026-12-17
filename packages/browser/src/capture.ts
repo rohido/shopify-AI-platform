@@ -14,6 +14,13 @@ import { within } from './within.js';
 /** How long one capture may take. Loading has a limit of its own; a page that never lets go has none. */
 const CAPTURE_MS = 2 * 60_000;
 
+/**
+ * Goes up with every change that makes the picture of an unchanged page look different, or end somewhere
+ * else: baselines from before are replaced then, instead of everything counting as changed. 2 since
+ * pages that scroll inside an element are laid out in full and nothing is painted over (2026-12-17).
+ */
+export const CAPTURE_VERSION = 2;
+
 export interface CaptureOptions {
   url: string;
   viewport: ViewportSpec;
@@ -176,6 +183,7 @@ async function look(page: Page, options: CaptureOptions): Promise<Seen> {
   // Rules compare file pixels with the drawn size; srcset images report CSS-scaled values.
   const layout = {
     ...measured,
+    captureVersion: CAPTURE_VERSION,
     images: measured.images.map((image) => {
       const file = files[image.src];
       return file ? { ...image, naturalWidth: file[0], naturalHeight: file[1] } : image;

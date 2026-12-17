@@ -1,6 +1,6 @@
 import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
-import { compareWithReference, MASK_COLOR } from '../src/index.js';
+import { compareWithReference } from '../src/index.js';
 
 const WIDTH = 600;
 
@@ -100,17 +100,6 @@ describe('a page laid over its reference design (P10-03)', () => {
     expect((await colorAt(result.aligned, 5, 200))[3]).toBe(0);
     expect((await colorAt(result.aligned, 300, 50))[3]).toBe(0);
     expect((await colorAt(result.aligned, 560, 110))[3]).toBe(255);
-  });
-
-  it('leaves masked regions out', async () => {
-    const page = [HEADER, { ...PHOTO, fill: MASK_COLOR }, TEXT];
-    const result = await compareWithReference(
-      await picture(page, 2),
-      { image: await picture([HEADER, PHOTO, TEXT]), bands: [{ top: 0, height: 620, from: 0 }] },
-      WIDTH,
-    );
-    expect(result.changedRatio).toBeLessThan(0.01);
-    expect(result.comparedRatio).toBeCloseTo(320 / 620, 1);
   });
 
   it('leaves out what the page says changes by itself', async () => {
