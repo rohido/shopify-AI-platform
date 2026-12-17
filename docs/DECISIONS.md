@@ -1954,3 +1954,33 @@ real store. What its reviews found in the shared parts is fixed here as well; it
   an update of ours isn't a change of every site, and the products a store suggests are no change either.
 - **What no longer applies is over.** An issue closes when its rule has looked at the page and has nothing to say about it any more, also when the
   crawl didn't reach every page (D-022 left those open).
+
+### D-088 · The comparison with a design, tried on a real store · 2026-12-17
+
+D-085 had only met a mock design and the fixture shop. Without a design file at hand, the pages of a client's store were drawn as
+Figma files by a converter of our own that shares no code with the page reader, and compared with the store: a page next to
+its own likeness must show nothing. At first every page showed something. Eight kinds of pages at five widths
+later, what is left are two effects of that store. Then known differences were put into those files, one at a
+time: 2,564 of 2,842 were found, fonts, sizes, colors, corners and borders without exception; what isn't found
+is left out on purpose (the words of content pages, pictures a frame crops anyway). And drawn the way people draw, some pixels
+off, with stand-ins for products and a column of links in one layer, the pages still show nothing new.
+
+- **The eye decides what is on a page, not what screen readers are told.** Themes hide an animated heading's letters and labels on
+  photos from those, and write the heading once more for them. What lies under something else stays left out.
+- **What lies behind a text is asked of the browser,** at the text's place (`elementsFromPoint`). Shopify's current themes paint a
+  section on a layer of its own that is sent behind the page, so going from the text through its parents ended at the page's color on
+  every page. The same question finds buttons whose color is a layer, and a thin line or an icon in an element's back
+  is none of it.
+- **Links are underlined in many ways:** text decoration, a border, a picture one pixel high, a layer. All of them are an underline,
+  and none makes the link a button. A line drawn under a text in the design may be its underline; it isn't demanded.
+- **Frames, masks and groups count.** What a frame or a mask cuts off isn't in the design, a picture is as large as its frame shows
+  it, on the page as well, and a group fades its layers. A border at one side only is a line, not a box.
+- **A page is looked at as wide as its design.** Designs are often drawn 1920 or 375 px wide, audits look at 1440 and 390. A page with a
+  frame is captured at the frame's width (up to half as wide again), all checks of that screen included; the design page
+  says so. A baseline of another width starts over.
+- **A page holds still while it is measured and photographed** (`holdStill`). Sliders go on by themselves, and the picture showed another
+  moment than the one measured: marks lay beside their elements.
+- **What nobody sees isn't said:** a channel of a color that is off by up to three, which design files in another color space are
+  anyway, a border as good as invisible, a button that is fully round at another height, the place of a running line,
+  the height of a picture that fills the first screen.
+- Left as it is: the screen is one that asks for less motion (D-029), so an effect that only ends by scrolling may show its beginning.

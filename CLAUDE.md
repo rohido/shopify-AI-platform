@@ -156,6 +156,11 @@ docs/           PLAN.md (status), DECISIONS.md (why), guides, API reference (gen
   `ASPECTS` in `ui/design-rules.ts` and both have it. To see what it says about a real page, compare the
   fixture shop with its own mock design (`shopFileLink` of `@qa/figma/testing`), whose deviations are
   listed in `fixture-shop-design.ts`; a change of that shop's look needs a look at `design-comparison.test.ts`.
+- The page reader of that comparison (`appearance.ts`, D-088) goes by what the eye sees: what lies under a text comes from
+  `elementsFromPoint`, never from the text's parents, and `aria-hidden` says nothing about it. Both sides cut pictures by
+  the same rule (`cropped` in `page-tools.ts`, `croppedSide` in `figma/src/normalize.ts`): change both or none.
+- A capture is held still before it is measured (`holdStill`): from there on the page has no timers and no animation
+  frames. A probe that runs later and waits with `setTimeout` waits for ever; use `AbortSignal.timeout`, or wait in Node.
 - A page is judged once its first screen can be used (`waitForFirstScreen`, D-086): `stabilize` and the journeys'
   `open` wait for it. A journey that navigates by itself does the same, or it sees a loading screen.
 - Journeys through a shop run only where there is one (`hasShop`, `plan.shop`). A new one goes into `SHOP_STEPS`
