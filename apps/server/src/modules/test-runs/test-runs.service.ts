@@ -67,7 +67,8 @@ export class TestRunsService {
 
   /**
    * Creates a run and its outbox event atomically. The project row is locked so two concurrent
-   * requests can't both start a run (one active run per project keeps cost and noise down). What
+   * requests can't both start a run (one active run per project keeps cost and noise down), in a way that
+   * lets others go on naming it in theirs: “FOR UPDATE” would make them wait, and us for them. What
    * the workspace's plan covers (D-073) and the security scan level (D-057) are settled here, once
    * for the whole audit; consent to active tests is recorded with the run.
    */
@@ -87,7 +88,7 @@ export class TestRunsService {
         WHERE id = ${projectId}::uuid
           AND organization_id = ${org.organizationId}::uuid
           AND deleted_at IS NULL
-        FOR UPDATE`;
+        FOR NO KEY UPDATE`;
       if (!project) {
         throw AppError.notFound('Project');
       }

@@ -43,12 +43,13 @@ export class AiBudgetService {
     now = new Date(),
   ): Promise<string | null> {
     return this.prisma.$transaction(async (tx) => {
-      // The workspace row stays locked until commit: one reservation at a time per workspace.
+      // The workspace row stays locked until commit: one reservation at a time per workspace. A lock
+      // that lets others name the row: an audit that starts meanwhile holds its store and does so.
       const [org] = await tx.$queryRaw<
         { plan: string | null; aiMonthlyBudgetCents: number | null }[]
       >`
         SELECT plan, ai_monthly_budget_cents AS "aiMonthlyBudgetCents" FROM organizations
-        WHERE id = ${scope.organizationId}::uuid FOR UPDATE`;
+        WHERE id = ${scope.organizationId}::uuid FOR NO KEY UPDATE`;
       if (!org) {
         return null;
       }

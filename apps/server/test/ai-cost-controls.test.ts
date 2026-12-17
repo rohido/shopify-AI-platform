@@ -242,6 +242,24 @@ describe('AI cost controls (P12-02)', () => {
     });
   });
 
+  it('doesn’t stand in the way of an audit that starts at the same moment', async () => {
+    // Both lock a row and then write one that names the other's: the wrong lock ends one with an error.
+    const budgets = budgetsOf(testConfig(), t);
+    for (let round = 0; round < 12; round += 1) {
+      const [started] = await Promise.all([
+        owner.agent
+          .post(`${API}/projects/${project.id}/test-runs`)
+          .set('x-organization-id', owner.orgId)
+          .send({ modules: ['SEO'] }),
+        ...Array.from({ length: 3 }, () =>
+          budgets.reserve(scope(), 'CONTENT_QUALITY', 'qwen3.7-flash', 1),
+        ),
+      ]);
+      expect(started.status).toBe(202);
+      await t.prisma.testRun.deleteMany({ where: { projectId: project.id } });
+    }
+  });
+
   it('caps each audit on its own', async () => {
     const run = await owner.agent
       .post(`${API}/projects/${project.id}/test-runs`)
