@@ -67,7 +67,7 @@ export interface DesignNode {
   name: string;
   kind: DesignNodeKind;
   box: DesignBox;
-  /** Below 1 when the layer itself is translucent. */
+  /** Below 1 when the layer, or a group it is in, is translucent. */
   opacity: number;
   /** Solid fills, bottom to top. */
   fills: string[];

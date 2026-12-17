@@ -62,9 +62,17 @@ const node = z.object({
   type: z.string(),
   visible: z.boolean().optional(),
   absoluteBoundingBox: rectangle.nullish(),
+  /** Cuts off what its layers have outside of it. */
+  clipsContent: z.boolean().optional(),
+  /** Isn't drawn itself: the layers in front of it show only where it is. */
+  isMask: z.boolean().optional(),
   fills: z.array(paint).optional(),
   strokes: z.array(paint).optional(),
   strokeWeight: z.number().optional(),
+  /** Only there when the sides differ. */
+  individualStrokeWeights: z
+    .object({ top: z.number(), right: z.number(), bottom: z.number(), left: z.number() })
+    .optional(),
   cornerRadius: z.number().optional(),
   rectangleCornerRadii: z.array(z.number()).optional(),
   effects: z.array(effect).optional(),

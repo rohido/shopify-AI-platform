@@ -25,10 +25,18 @@ const SHAPE_TYPES = new Set([
 
 type Rectangle = NonNullable<FigmaNode['absoluteBoundingBox']>;
 
+/** What the groups and frames around a layer leave to see of it. */
+interface Surroundings {
+  opacity: number;
+  /** Cut off what lies outside of them, the innermost last: the screen, frames and masks. */
+  clips: readonly Rectangle[];
+}
+
 /**
  * Every screen of a Figma file, normalized (D-056): top-level frames and components of each page,
  * those in sections included, with the visible layers that paint something. Boxes are relative to
- * the screen; hidden layers and pages are left out with everything in them.
+ * the screen; hidden layers and pages are left out with everything in them, and so is what a frame
+ * or a mask cuts off.
  */
 export function designFramesOf(file: FigmaFile): DesignFrame[] {
   const frames: DesignFrame[] = [];
@@ -65,9 +73,7 @@ function frameOf(
   section: string | null,
 ): DesignFrame {
   const nodes: DesignNode[] = [];
-  for (const child of node.children ?? []) {
-    collectLayers(child, origin, nodes);
-  }
+  collectInside(node, origin, { opacity: 1, clips: [origin] }, nodes);
   return {
     id: node.id,
     name: node.name,
@@ -81,23 +87,90 @@ function frameOf(
 }
 
 /** Depth first, in paint order (bottom to top), like the design tool draws them. */
-function collectLayers(node: FigmaNode, origin: Rectangle, out: DesignNode[]): void {
-  if (node.visible === false) {
+function collectLayers(
+  node: FigmaNode,
+  origin: Rectangle,
+  around: Surroundings,
+  out: DesignNode[],
+): void {
+  const opacity = round(around.opacity * (node.opacity ?? 1), 3);
+  if (node.visible === false || opacity === 0) {
     return;
   }
-  const kind = kindOf(node);
-  if (kind && node.absoluteBoundingBox) {
-    out.push(layerOf(node, kind, boxIn(node.absoluteBoundingBox, origin)));
+  const bounds = node.absoluteBoundingBox;
+  if (bounds && isSeen(bounds, around.clips)) {
+    const kind = kindOf(node);
+    if (kind) {
+      const size = kind === 'IMAGE' ? around.clips.reduceRight(cropped, bounds) : bounds;
+      out.push(layerOf(node, kind, boxIn(size, origin), opacity));
+    }
+    out.push(...linesOf(node, bounds, origin, opacity));
   }
+  const clips = node.clipsContent && bounds ? [...around.clips, bounds] : around.clips;
+  collectInside(node, origin, { opacity, clips }, out);
+}
+
+function collectInside(
+  node: FigmaNode,
+  origin: Rectangle,
+  around: Surroundings,
+  out: DesignNode[],
+): void {
+  let inside = around;
   for (const child of node.children ?? []) {
-    collectLayers(child, origin, out);
+    if (child.isMask && child.visible !== false && child.absoluteBoundingBox) {
+      inside = { ...around, clips: [...around.clips, child.absoluteBoundingBox] };
+    } else {
+      collectLayers(child, origin, inside, out);
+    }
   }
+}
+
+const rightOf = ({ x, width }: Rectangle) => x + width;
+const bottomOf = ({ y, height }: Rectangle) => y + height;
+
+function isSeen(bounds: Rectangle, clips: readonly Rectangle[]): boolean {
+  const left = Math.max(bounds.x, ...clips.map(({ x }) => x));
+  const top = Math.max(bounds.y, ...clips.map(({ y }) => y));
+  const width = Math.min(rightOf(bounds), ...clips.map(rightOf)) - left;
+  const height = Math.min(bottomOf(bounds), ...clips.map(bottomOf)) - top;
+  // A line has no height of its own.
+  return (
+    (width > 0 || (width === 0 && bounds.width === 0)) &&
+    (height > 0 || (height === 0 && bounds.height === 0))
+  );
+}
+
+/**
+ * The size a frame gives a picture that is larger than it. One that only leaves the frame at one side,
+ * like the last card of a row, keeps its own.
+ */
+function cropped(picture: Rectangle, frame: Rectangle): Rectangle {
+  const [x, width] = croppedSide([picture.x, picture.width], [frame.x, frame.width]);
+  const [y, height] = croppedSide([picture.y, picture.height], [frame.y, frame.height]);
+  return { x, y, width, height };
+}
+
+type Side = readonly [from: number, size: number];
+
+function croppedSide([from, size]: Side, [frameFrom, frameSize]: Side): Side {
+  const [to, frameTo] = [from + size, frameFrom + frameSize];
+  const [before, after] = [frameFrom - from, to - frameTo];
+  if ((before < -1 && after > 1) || (before > 1 && after < -1)) {
+    return [from, size];
+  }
+  const start = Math.max(from, frameFrom);
+  return [start, Math.min(to, frameTo) - start];
 }
 
 /** What the layer is, or null when it only holds others and paints nothing itself. */
 function kindOf(node: FigmaNode): DesignNodeKind | null {
   if (node.type === 'TEXT') {
     return 'TEXT';
+  }
+  if (node.type === 'TEXT_PATH') {
+    // Words along a curve: a drawing, which a store has as a picture.
+    return null;
   }
   const fills = visible(node.fills);
   if (fills.some((paint) => paint.type === 'IMAGE')) {
@@ -110,13 +183,18 @@ function kindOf(node: FigmaNode): DesignNodeKind | null {
   return SHAPE_TYPES.has(node.type) ? 'SHAPE' : 'CONTAINER';
 }
 
-function layerOf(node: FigmaNode, kind: DesignNodeKind, box: DesignBox): DesignNode {
+function layerOf(
+  node: FigmaNode,
+  kind: DesignNodeKind,
+  box: DesignBox,
+  opacity: number,
+): DesignNode {
   return {
     id: node.id,
     name: node.name,
     kind,
     box,
-    opacity: round(node.opacity ?? 1, 3),
+    opacity,
     // A text's fill is the color of its letters: that is in its style.
     fills: kind === 'TEXT' ? [] : solidFills(node.fills),
     gradient: visible(node.fills).some((paint) => paint.type.startsWith('GRADIENT_')),
@@ -172,10 +250,49 @@ function solidFills(paints: readonly FigmaPaint[] | undefined): string[] {
   );
 }
 
+/** A border around the layer. One at one or two sides only separates (`linesOf`). */
 function stroke(node: FigmaNode): DesignNode['stroke'] {
-  const weight = node.strokeWeight ?? 0;
+  const sides = Object.values(node.individualStrokeWeights ?? {}).filter((weight) => weight > 0);
+  const weight = node.individualStrokeWeights
+    ? sides.length > 2
+      ? Math.max(...sides)
+      : 0
+    : (node.strokeWeight ?? 0);
   const color = solidFills(node.strokes).at(-1);
   return color && weight > 0 ? { color, weight: round(weight) } : null;
+}
+
+/** The line a layer has at its top or bottom alone, as the drawn line it looks like. */
+function linesOf(
+  node: FigmaNode,
+  { x, y, width, height }: Rectangle,
+  origin: Rectangle,
+  opacity: number,
+): DesignNode[] {
+  const color = solidFills(node.strokes).at(-1);
+  const sides = node.individualStrokeWeights;
+  if (!color || !sides || stroke(node)) {
+    return [];
+  }
+  const line = (side: 'top' | 'bottom', at: number): DesignNode[] =>
+    sides[side] > 0
+      ? [
+          {
+            id: `${node.id}/${side}`,
+            name: node.name,
+            kind: 'SHAPE',
+            box: boxIn({ x, y: at, width, height: sides[side] }, origin),
+            opacity,
+            fills: [color],
+            gradient: false,
+            stroke: null,
+            radius: null,
+            shadows: [],
+            text: null,
+          },
+        ]
+      : [];
+  return [...line('top', y), ...line('bottom', y + height - sides.bottom)];
 }
 
 function radiusOf(node: FigmaNode): DesignNode['radius'] {
