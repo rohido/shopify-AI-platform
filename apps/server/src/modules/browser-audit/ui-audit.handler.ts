@@ -10,6 +10,7 @@ import {
 } from '@qa/browser';
 import {
   type AuditConfiguration,
+  type LayoutFacts,
   layoutFactsSchema,
   namedViewports,
   QUEUES,
@@ -351,14 +352,15 @@ export class UiAuditHandler implements QueueHandler {
     }
     // Compared at device resolution; boxes are kept in CSS px like every other box.
     const dpr = result.layout?.viewport.dpr ?? 1;
-    const masks = [...(result.layout?.masks ?? []), ...before.data.masks];
-    const comparison = await compareScreenshots(image, webp, {
-      masks: masks.map(({ x, y, width, height }) => ({
+    const inPixels = (masks: LayoutFacts['masks']) =>
+      masks.map(({ x, y, width, height }) => ({
         x: x * dpr,
         y: y * dpr,
         width: width * dpr,
         height: height * dpr,
-      })),
+      }));
+    const comparison = await compareScreenshots(image, webp, {
+      masks: { before: inPixels(before.data.masks), now: inPixels(result.layout?.masks ?? []) },
     });
     const diffKey =
       comparison.changedRatio > DIFF_FLOOR

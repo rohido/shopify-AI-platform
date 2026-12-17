@@ -1980,6 +1980,9 @@ off, with stand-ins for products and a column of links in one layer, the pages s
   says so. A baseline of another width starts over.
 - **A page holds still while it is measured and photographed** (`holdStill`). Sliders go on by themselves, and the picture showed another
   moment than the one measured: marks lay beside their elements.
+- **What changes by itself also changes in height.** One audit later a page “looked different” again: among the suggested products, which are
+  left out, was one with a shorter name, and the footer stood 18 px higher. The pictures are compared as if what follows such a
+  place had moved along, when that fits better.
 - **What nobody sees isn't said:** a channel of a color that is off by up to three, which design files in another color space are
   anyway, a border as good as invisible, a button that is fully round at another height, the place of a running line,
   the height of a picture that fills the first screen.

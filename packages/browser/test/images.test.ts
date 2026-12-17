@@ -186,13 +186,70 @@ describe('visual diff regions (P12-03)', () => {
 
   it('leaves out what either page changes by itself', async () => {
     const [before, after] = [await page([banner]), await page([price])];
-    const diff = await compareScreenshots(before, after, { masks: [banner] });
+    const diff = await compareScreenshots(before, after, { masks: { before: [], now: [banner] } });
     expect(diff.regions).toHaveLength(1);
     expect(diff.regions[0] && inside(diff.regions[0], price)).toBe(true);
     // A mask may reach beyond the picture, or lie outside of it.
     const off = { x: -50, y: 590, width: 9_000, height: 9_000 };
-    const all = await compareScreenshots(before, after, { masks: [banner, price, off] });
+    const all = await compareScreenshots(before, after, {
+      masks: { before: [banner, off], now: [price] },
+    });
     expect(all).toMatchObject({ changedPixels: 0, regions: [] });
+  });
+
+  describe('below what changes by itself', () => {
+    /** Suggested products of this height, and a footer under them. */
+    const shop = (height: number, footer = { x: 40, width: 120 }) => {
+      const suggested = { x: 0, y: 100, width: 400, height };
+      const top = suggested.y + height;
+      return {
+        region: suggested,
+        picture: page(
+          [
+            { x: 20, y: 20, width: 80, height: 20 },
+            { x: 30 + height / 10, y: 120, width: 60, height: height - 40 },
+            { ...footer, y: top + 60, height: 40 },
+            { x: 300, y: top + 90, width: 60, height: 12 },
+          ],
+          top + 200,
+        ),
+      };
+    };
+    const compare = async (before: ReturnType<typeof shop>, now: ReturnType<typeof shop>) =>
+      compareScreenshots(await before.picture, await now.picture, {
+        masks: { before: [before.region], now: [now.region] },
+      });
+
+    it('doesn’t take a footer that moved along for a change', async () => {
+      for (const [before, now] of [
+        [shop(318), shop(300)],
+        [shop(300), shop(318)],
+      ] as const) {
+        expect(await compare(before, now)).toMatchObject({ changedPixels: 0, regions: [] });
+      }
+    });
+
+    it('still finds what changed down there, and only that', async () => {
+      const diff = await compare(shop(318), shop(300, { x: 40, width: 200 }));
+      expect(diff.regions).toHaveLength(1);
+      expect(
+        diff.regions[0] && inside(diff.regions[0], { x: 160, y: 460, width: 80, height: 40 }),
+      ).toBe(true);
+      expect(diff.changedPixels).toBe(80 * 40);
+    });
+
+    it('leaves the page where it is when the region only lies over it', async () => {
+      const bar = (height: number) => ({ x: 0, y: 0, width: 400, height });
+      const same = [await page([price]), await page([price])] as const;
+      const diff = await compareScreenshots(...same, {
+        masks: { before: [bar(40)], now: [bar(60)] },
+      });
+      expect(diff.changedPixels).toBe(0);
+      const changed = await compareScreenshots(same[0], await page([{ ...price, width: 60 }]), {
+        masks: { before: [bar(40)], now: [bar(60)] },
+      });
+      expect(changed.changedPixels).toBe(60 * price.height);
+    });
   });
 
   it('reports a page that got taller', async () => {

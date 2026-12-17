@@ -156,9 +156,42 @@ export function changedRegions(output: Buffer, width: number, height: number): D
 }
 
 export interface CompareOptions {
-  /** Where either page changes by itself, in the pixels of the images: not compared. */
-  masks?: readonly Box[];
+  /** Where the page changed by itself before, and where it does now, in the images' pixels: not compared. */
+  masks?: { before: readonly Box[]; now: readonly Box[] };
   threshold?: number;
+}
+
+/** From a row of the current picture on, the baseline has the same `by` rows further up. */
+interface Move {
+  from: number;
+  by: number;
+}
+
+/** A region is in the same place when its edges are this close: they are rounded (px). */
+const SAME_PLACE = 4;
+
+/**
+ * What changes by itself may be higher or lower the next time, like a row of suggested products with
+ * shorter names. Everything below it moves along, and that is no change of the page's either.
+ */
+function movesOf(before: readonly Box[], now: readonly Box[]): Move[] {
+  const near = (a: number, b: number) => Math.abs(a - b) <= SAME_PLACE;
+  const fromTop = (a: Box, b: Box) => a.y - b.y;
+  const open = [...before].sort(fromTop);
+  const moves: Move[] = [];
+  let by = 0;
+  for (const region of [...now].sort(fromTop)) {
+    const at = open.findIndex(
+      (old) => near(old.x, region.x) && near(old.width, region.width) && near(old.y + by, region.y),
+    );
+    const [old] = at === -1 ? [] : open.splice(at, 1);
+    const end = region.y + region.height;
+    if (old && end - old.y - old.height !== by) {
+      by = end - old.y - old.height;
+      moves.push({ from: end, by });
+    }
+  }
+  return moves;
 }
 
 /** Every pixel of `masks` in an image `width` × `height`, by its place in the RGBA data. */
@@ -181,12 +214,12 @@ export function* pixelsIn(
 /**
  * Pixel comparison of two screenshots (P5-05) with an anti-aliasing tolerant threshold. Rows that
  * exist in only one image (the page got taller or shorter) count as changed; what `masks` cover
- * doesn't.
+ * doesn't, nor that its height moved the rest of the page.
  */
 export async function compareScreenshots(
   baseline: Buffer,
   current: Buffer,
-  { masks = [], threshold = 0.1 }: CompareOptions = {},
+  { masks = { before: [], now: [] }, threshold = 0.1 }: CompareOptions = {},
 ): Promise<VisualDiff> {
   const [base, next] = await Promise.all([
     sharp(baseline).ensureAlpha().raw().toBuffer({ resolveWithObject: true }),
@@ -194,41 +227,65 @@ export async function compareScreenshots(
   ]);
   const width = Math.min(base.info.width, next.info.width);
   const height = Math.min(base.info.height, next.info.height);
-  const crop = async (source: Buffer, w: number) =>
-    w === width
-      ? source.subarray(0, width * height * 4)
-      : sharp(source, { raw: { width: w, height: source.length / (w * 4), channels: 4 } })
-          .extract({ left: 0, top: 0, width, height })
-          .raw()
-          .toBuffer();
-  const [a, b] = await Promise.all([
-    crop(base.data, base.info.width),
-    crop(next.data, next.info.width),
-  ]);
-  for (const at of pixelsIn(masks, width, height)) {
-    b.copy(a, at, at, at + 4);
-  }
-  const output = Buffer.alloc(width * height * 4);
-  const changedPixels = pixelmatch(a, b, output, width, height, {
-    threshold,
-    includeAA: false,
-    alpha: 0.2,
-    diffColor: DIFF_COLOR,
-  });
-  const tallest =
-    Math.max(base.info.height, next.info.height) * Math.max(base.info.width, next.info.width);
-  const extra = tallest - width * height;
+  /** What both pictures share, each row taken from where `rowOf` says; `rest` fills in what isn't there. */
+  const laidOut = (source: typeof base, rowOf: (y: number) => number, rest?: Buffer): Buffer => {
+    const rows = rest ? Buffer.from(rest) : Buffer.alloc(width * height * 4);
+    const stride = source.info.width * 4;
+    for (let y = 0; y < height; y += 1) {
+      const from = rowOf(y);
+      if (from >= 0 && from < source.info.height) {
+        source.data.copy(rows, y * width * 4, from * stride, from * stride + width * 4);
+      }
+    }
+    return rows;
+  };
+  const now = laidOut(next, (y) => y);
+  const compare = (moves: readonly Move[]) => {
+    const before = laidOut(
+      base,
+      (y) => y - (moves.findLast(({ from }) => y >= from)?.by ?? 0),
+      // Rows the baseline doesn't have say nothing about a change.
+      now,
+    );
+    const moved = masks.before.map((mask) => ({
+      ...mask,
+      y: mask.y + (moves.findLast(({ from, by }) => mask.y >= from - by)?.by ?? 0),
+    }));
+    for (const at of pixelsIn([...masks.now, ...moved], width, height)) {
+      now.copy(before, at, at, at + 4);
+    }
+    const output = Buffer.alloc(width * height * 4);
+    const changed = pixelmatch(before, now, output, width, height, {
+      threshold,
+      includeAA: false,
+      alpha: 0.2,
+      diffColor: DIFF_COLOR,
+    });
+    return { output, changed, taller: moves.at(-1)?.by ?? 0 };
+  };
+  const asItIs = compare([]);
+  const moves = asItIs.changed === 0 ? [] : movesOf(masks.before, masks.now);
+  const movedAlong = moves.length === 0 ? null : compare(moves);
+  // A region may lie over the page and grow without moving anything: the closer picture is right.
+  const { output, changed, taller } =
+    movedAlong && movedAlong.changed < asItIs.changed ? movedAlong : asItIs;
+  const heightChange = next.info.height - base.info.height;
+  const explained =
+    Math.abs(heightChange) - Math.min(Math.abs(heightChange), Math.abs(heightChange - taller));
+  const widest = Math.max(base.info.width, next.info.width);
+  const tallest = Math.max(base.info.height, next.info.height) * widest;
+  const extra = tallest - width * height - explained * widest;
   const diff = await sharp(output, { raw: { width, height, channels: 4 } })
     .webp({ quality: 70 })
     .toBuffer();
   return {
     width,
     height,
-    changedPixels: changedPixels + extra,
-    changedRatio: tallest === 0 ? 0 : (changedPixels + extra) / tallest,
+    changedPixels: changed + extra,
+    changedRatio: tallest === 0 ? 0 : (changed + extra) / tallest,
     diff,
-    regions: changedPixels === 0 ? [] : changedRegions(output, width, height),
-    heightChange: next.info.height - base.info.height,
+    regions: changed === 0 ? [] : changedRegions(output, width, height),
+    heightChange,
   };
 }
 
