@@ -1982,7 +1982,10 @@ off, with stand-ins for products and a column of links in one layer, the pages s
   moment than the one measured: marks lay beside their elements.
 - **What changes by itself also changes in height.** One audit later a page “looked different” again: among the suggested products, which are
   left out, was one with a shorter name, and the footer stood 18 px higher. The pictures are compared as if what follows such a
-  place had moved along, when that fits better.
+  place had moved along, when that fits better. Their pictures' files aren't judged either: a blurry one counted as fixed as soon as the
+  next visit suggested others.
+- **A page is scrolled back up like a shopper does it.** The audit jumped from the end to the top, past the button whose sight hides
+  a bar at the bottom, so the bar was in some pictures and not in others. Three audits in a row came out the same after that, rule by rule.
 - **What nobody sees isn't said:** a channel of a color that is off by up to three, which design files in another color space are
   anyway, a border as good as invisible, a button that is fully round at another height, the place of a running line,
   the height of a picture that fills the first screen.
