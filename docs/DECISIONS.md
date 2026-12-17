@@ -1950,4 +1950,7 @@ real store. What its reviews found in the shared parts is fixed here as well; it
 - **A page is looked at as a shopper sees it, to its end (S-021).** Found with this platform: a client's store takes no app while it is a client
   transfer store, and here its address and its storefront password were enough. Pages that scroll inside an element are laid out in full
   before they are captured; screenshots show carousels and videos instead of pink blocks, whose places are kept and left out
-  of comparisons; and four findings about screens ask for less.
+  of comparisons; and four findings about screens ask for less. A picture says how it was taken (`CAPTURE_VERSION`), so that
+  an update of ours isn't a change of every site, and the products a store suggests are no change either.
+- **What no longer applies is over.** An issue closes when its rule has looked at the page and has nothing to say about it any more, also when the
+  crawl didn't reach every page (D-022 left those open).
