@@ -159,8 +159,18 @@ export function ScreenshotPair({
   return (
     <Scroller shots={[page, other]} highlight={highlight} maxHeight={maxHeight}>
       <div className="grid grid-cols-2 items-start gap-2">
-        <Picture shot={page} highlight={highlight} />
-        <Picture shot={other} highlight={highlight} />
+        {[
+          { name: 'Page', shot: page },
+          { name: other.alt, shot: other },
+        ].map(({ name, shot }) => (
+          <figure key={name}>
+            {/* Stays in sight: far down a page, the two can look alike. */}
+            <figcaption className="sticky top-0 z-10 bg-background/90 px-2 py-1 text-xs font-medium backdrop-blur-sm">
+              {name}
+            </figcaption>
+            <Picture shot={shot} highlight={highlight} />
+          </figure>
+        ))}
       </div>
     </Scroller>
   );
