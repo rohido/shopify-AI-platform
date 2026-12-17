@@ -83,5 +83,11 @@ export function labDistance([l1, a1, b1]: Lab, [l2, a2, b2]: Lab): number {
   return Math.sqrt(lightness ** 2 + chroma ** 2 + turn ** 2 + rotation * chroma * turn);
 }
 
-/** How different two opaque colors look, see `labDistance`. */
-export const colorDistance = (a: string, b: string): number => labDistance(labOf(a), labOf(b));
+/** Rounding, and design files kept in another color space (Display P3), move a channel by as much. */
+const ROUNDING = 3;
+
+/** How different two opaque colors look, see `labDistance`; 0 when only rounding sets them apart. */
+export const colorDistance = (a: string, b: string): number =>
+  [1, 3, 5].every((at) => Math.abs(channel(a, at) - channel(b, at)) <= ROUNDING)
+    ? 0
+    : labDistance(labOf(a), labOf(b));

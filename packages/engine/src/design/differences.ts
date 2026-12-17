@@ -140,7 +140,8 @@ export function typographyDifferences(
           !wanted.textCase.startsWith('SMALL_CAPS') &&
           cases[0] !== cases[1] && { property: 'Letter case', design: cases[0], page: cases[1] },
         !design.mixed &&
-          wanted.decoration !== shown.decoration && {
+          wanted.decoration !== shown.decoration &&
+          !(design.lined && shown.decoration === 'UNDERLINE') && {
             property: 'Line',
             design: decorationName(wanted.decoration),
             page: decorationName(shown.decoration),
@@ -234,6 +235,8 @@ const FLUID_SHARE = 0.6;
 /** Buttons and fields are this high at most (px); a higher box is as high as its content. */
 const MAX_CONTROL_HEIGHT = 80;
 const INVISIBLE = 2;
+/** From here on the eye finds a line without looking for it. */
+const CLEAR = 4;
 
 function cornersOf({ radius, box }: PaintedBox): number[] {
   const most = Math.min(box.width, box.height) / 2;
@@ -253,14 +256,14 @@ function cornerName(painted: PaintedBox): string {
     : `${corners.map((corner) => Math.round(corner)).join(' / ')} px`;
 }
 
-/** A line in the color of what it lies on isn't one. */
-function borderOf(painted: PaintedBox, background: string | null): PaintedBox['stroke'] {
-  const { stroke, fill } = painted;
+/** A line in the color of what it lies on isn't one; `contrast` says how clearly it shows. */
+function borderOf({ stroke, fill }: PaintedBox, background: string | null) {
   if (!stroke) {
     return null;
   }
   const below = fill && alphaOf(fill) === 1 ? fill : background;
-  return below && colorDistance(flatten(stroke.color, below), below) < INVISIBLE ? null : stroke;
+  const contrast = below ? colorDistance(flatten(stroke.color, below), below) : CLEAR;
+  return contrast < INVISIBLE ? null : { ...stroke, contrast };
 }
 
 const shadowOf = ({ shadows }: PaintedBox) =>
@@ -279,6 +282,7 @@ function boxChanges(
   const corners = cornersOf(design.box).map((corner, index) =>
     Math.abs(corner - (cornersOf(page.box)[index] ?? 0)),
   );
+  const cornerNames = [cornerName(design.box), cornerName(page.box)] as const;
   const borders = [
     borderOf(design.box, design.background),
     borderOf(page.box, page.background),
@@ -304,13 +308,16 @@ function boxChanges(
         design: px(wanted.width),
         page: px(shown.width),
       },
-    Math.max(...corners) > tolerance.radiusPx && {
-      property: 'Corners',
-      design: cornerName(design.box),
-      page: cornerName(page.box),
-    },
-    ((borders[0] === null) !== (borders[1] === null) ||
-      Math.abs((borders[0]?.weight ?? 0) - (borders[1]?.weight ?? 0)) >= 1) && {
+    // A fully round box has other corners when it is higher, and looks the same.
+    Math.max(...corners) > tolerance.radiusPx &&
+      cornerNames[0] !== cornerNames[1] && {
+        property: 'Corners',
+        design: cornerNames[0],
+        page: cornerNames[1],
+      },
+    (borders[0] && borders[1]
+      ? Math.abs(borders[0].weight - borders[1].weight) >= 1
+      : (borders[0] ?? borders[1] ?? { contrast: 0 }).contrast >= CLEAR) && {
       property: 'Border',
       design: borderName(borders[0]),
       page: borderName(borders[1]),
@@ -438,6 +445,10 @@ function rows(pairs: readonly TextPair[]): TextPair[][] {
   return result;
 }
 
+/** What a side of the screen cuts off, like a running line or a row's last card, has no place of its own. */
+const isWhole = ({ x, width }: DesignBox, screen: { width: number }) =>
+  x >= -1 && x + width <= screen.width + 1;
+
 function shifted(facts: DesignFacts, shiftPx: number): DesignDifference[] {
   const { design, page, matching } = facts;
   const aside = (page.width - design.width) / 2;
@@ -448,7 +459,11 @@ function shifted(facts: DesignFacts, shiftPx: number): DesignDifference[] {
       ? { design: boxes[0], page: boxes[1] }
       : { design: pair.design.box, page: pair.page.box };
   };
-  const moves = rows(matching.pairs.filter(({ by }) => by !== 'PART')).flatMap((row) => {
+  const placed = matching.pairs.filter(
+    (pair) =>
+      pair.by !== 'PART' && isWhole(pair.design.box, design) && isWhole(pair.page.box, page),
+  );
+  const moves = rows(placed).flatMap((row) => {
     const shown = row.map((pair) => pair.page.box);
     const level = shown.every(
       (box) => Math.abs(centreY(box) - centreY(shown[0] as DesignBox)) <= ROW.down * 2,
@@ -458,13 +473,16 @@ function shifted(facts: DesignFacts, shiftPx: number): DesignDifference[] {
     return units.flatMap((unit) => {
       const wanted = around(unit.map((pair) => places(pair).design));
       const drawn = around(unit.map((pair) => places(pair).page));
-      // Kept to the left, the middle or the right: a frame and a screen rarely are equally wide.
-      const [least = 0] = [0, aside, aside * 2]
-        .map((offset) => shiftBetween({ ...wanted, x: wanted.x + offset }, drawn))
-        .sort((a, b) => Math.abs(a) - Math.abs(b));
+      // Of a centred text only the middle is certain: its layer may be wider than the words.
       const isCentred = unit.length === 1 && unit[0]?.design.style.align === 'CENTER';
-      const shift = isCentred ? centreX(drawn) - centreX(wanted) - aside : least;
-      return Math.abs(least) > shiftPx ? unit.map((pair) => ({ pair, shift })) : [];
+      const between = isCentred
+        ? (from: DesignBox, to: DesignBox) => centreX(to) - centreX(from)
+        : shiftBetween;
+      // Kept to the left, the middle or the right: a frame and a screen rarely are equally wide.
+      const [shift = 0] = [aside, 0, aside * 2]
+        .map((offset) => between({ ...wanted, x: wanted.x + offset }, drawn))
+        .sort((a, b) => Math.abs(a) - Math.abs(b));
+      return Math.abs(shift) > shiftPx ? unit.map((pair) => ({ pair, shift })) : [];
     });
   });
   const together: { pair: TextPair; shift: number }[][] = [];
@@ -635,7 +653,13 @@ export function pictureDifferences(
       // Edge to edge, a picture is as wide as the screen, whatever the frame's width.
       const isWide = design.box.width >= facts.design.width * 0.95;
       const width = isWide ? facts.page.width : design.box.width;
-      const changed = differs(width, page.box.width) || differs(design.box.height, page.box.height);
+      // One that fills the first screen is as high as that: a frame can be of any height.
+      const isScreen =
+        page.box.y < facts.screen.height / 3 &&
+        Math.abs(bottomOf(page.box) - facts.screen.height) <= 2;
+      const changed =
+        differs(width, page.box.width) ||
+        (!isScreen && differs(design.box.height, page.box.height));
       return {
         element: {
           label: `Picture ${quoted(design.name)}`,

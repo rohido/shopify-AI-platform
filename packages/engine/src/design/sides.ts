@@ -8,7 +8,7 @@ import type {
   PageText,
   PaintedBox,
 } from '@qa/core';
-import { areaOf, cardTexts, centreX, centreY, holds } from './boxes.js';
+import { areaOf, bottomOf, cardTexts, centreX, centreY, holds } from './boxes.js';
 import { alphaOf, flatten } from './colors.js';
 import { keyOf, standsIn } from './words.js';
 
@@ -24,6 +24,8 @@ export interface DesignText {
   style: DesignTextStyle;
   /** Parts of it are styled differently. */
   mixed: boolean;
+  /** A line lies right under it: its underline, or the border of what follows. */
+  lined: boolean;
   /** The color behind it; null over a picture or a gradient. */
   background: string | null;
   /** The painted box around it; null when it stands on the page or a section of it. */
@@ -71,14 +73,26 @@ const MIN_PICTURE_SIDE = 40;
 const MIN_STAND_IN_SIDE = 100;
 /** A box as wide as the screen is a section of the page. */
 const SECTION_SHARE = 0.95;
+const UNDERLINE = { maxHeight: 4, maxGap: 8 };
 const BUTTON = { minHeight: 20, maxHeight: 80, maxWidth: 480, maxLetters: 40, offCentre: 0.2 };
 
 /** Letters are about this wide, in parts of their size: a bit more than most texts need. */
 const LETTER_WIDTH = 0.6;
 
+const widthOf = (text: string, style: DesignTextStyle): number =>
+  text.length * (style.fontSize * LETTER_WIDTH + style.letterSpacing);
+
+/** A text layer may be drawn higher than its words need: what fits on a line is on one. */
+function linesOf(rows: readonly string[], box: DesignBox, style: DesignTextStyle): number {
+  const lineHeight = style.lineHeight ?? style.fontSize * AUTO_LINE_HEIGHT;
+  return rows.every((row) => widthOf(row.trim(), style) <= box.width)
+    ? Math.max(rows.length, 1)
+    : Math.max(rows.length, Math.round(box.height / Math.max(1, lineHeight)), 1);
+}
+
 /** Around the words, as a browser measures them: a text layer may be drawn far wider. */
 function wordsBox(text: string, box: DesignBox, lines: number, style: DesignTextStyle): DesignBox {
-  const width = text.length * (style.fontSize * LETTER_WIDTH + style.letterSpacing);
+  const width = widthOf(text, style);
   if (lines > 1 || width * 1.2 >= box.width) {
     return box;
   }
@@ -190,6 +204,20 @@ function boxAround(frame: DesignFrame, index: number, text: DesignBox): DesignNo
   return smallest && smallest.box.width < frame.width * SECTION_SHARE ? smallest : null;
 }
 
+/** Whether a line as wide as the text is drawn right under it. */
+function hasLine(frame: DesignFrame, text: DesignBox): boolean {
+  const reach = text.width * 0.1 + 4;
+  return frame.nodes.some(
+    ({ kind, box, opacity }) =>
+      kind === 'SHAPE' &&
+      opacity > 0 &&
+      box.height <= UNDERLINE.maxHeight &&
+      Math.abs(box.y - bottomOf(text)) <= UNDERLINE.maxGap &&
+      Math.abs(centreX(box) - centreX(text)) <= reach &&
+      Math.abs(box.width - text.width) <= reach * 2,
+  );
+}
+
 /** A frame of the design, read for a comparison with a page. */
 export function readDesign(frame: DesignFrame): DesignSide {
   const layers = frame.nodes.flatMap((node, index) => {
@@ -219,10 +247,9 @@ export function readDesign(frame: DesignFrame): DesignSide {
     height: frame.height,
     pictures,
     texts: layers.map(({ node, index, style, mixed, drawn }, place) => {
-      const lineHeight = style.lineHeight ?? style.fontSize * AUTO_LINE_HEIGHT;
       const text = drawn.replace(/\s+/g, ' ').trim();
       const rows = drawn.split(/[\n\r\u2028\u2029]+/).filter((row) => /\S/.test(row));
-      const lines = Math.max(rows.length, Math.round(node.box.height / Math.max(1, lineHeight)), 1);
+      const lines = linesOf(rows, node.box, style);
       const box = wordsBox(text, node.box, lines, style);
       const holder = boxAround(frame, index, box);
       const around = holder ? paintOf(holder) : null;
@@ -234,6 +261,7 @@ export function readDesign(frame: DesignFrame): DesignSide {
         lines,
         style: { ...style, color: style.color ? faded(style.color, node.opacity) : null },
         mixed,
+        lined: hasLine(frame, box),
         background: backgroundAt(frame, index, centreX(box), centreY(box)),
         around,
         button: isButton(around?.box ?? null, { text, box, lines }),

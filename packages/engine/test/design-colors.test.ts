@@ -24,6 +24,9 @@ describe('colors of designs and pages (P10-03)', () => {
     expect(colorDistance('#111111', '#111111')).toBe(0);
     expect(colorDistance('#111111', '#131313')).toBeLessThan(1);
     expect(colorDistance('#111111', '#333333')).toBeGreaterThan(5);
+    // Rounding, and files in another color space: nobody sees that. A pale grey next to white shows.
+    expect(colorDistance('#f3ebe1', '#f2ece0')).toBe(0);
+    expect(colorDistance('#ffffff', '#f5f5f5')).toBeGreaterThan(1.5);
     expect(colorDistance('#1f6feb', '#2563eb')).toBeGreaterThan(3);
     expect(colorDistance('#ffffff', '#000000')).toBeCloseTo(100, 0);
   });

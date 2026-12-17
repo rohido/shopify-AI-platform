@@ -1,4 +1,4 @@
-import type { DesignDifference, DesignedPageType, DesignFrame } from '@qa/core';
+import type { DesignDifference, DesignedPageType, DesignFrame, DesignNode } from '@qa/core';
 import { describe, expect, it } from 'vitest';
 import { designDifferences, factsOf } from '../src/index.js';
 import {
@@ -87,6 +87,25 @@ describe('a page next to its design (P10-03)', () => {
     expect(judge(page, { frame })).toEqual([]);
   });
 
+  it('accepts a line drawn under a text as its underline, and doesn’t demand one', () => {
+    const frame = designOf(HOME);
+    const [x, y, width] = [40, 1785, 100];
+    const line = {
+      ...(frame.nodes[0] as DesignNode),
+      id: '9:1',
+      name: 'Line',
+      kind: 'SHAPE' as const,
+      box: { x, y, width, height: 1 },
+      fills: ['#111111'],
+      text: null,
+    };
+    const lined = { ...frame, nodes: [...frame.nodes, line] };
+    const underlined = changed(STORE, 'Free returns', restyled({ decoration: 'UNDERLINE' }));
+    expect(judge(underlined, { frame: lined })).toEqual([]);
+    expect(judge(STORE, { frame: lined })).toEqual([]);
+    expect(judge(underlined)).toEqual(['TYPOGRAPHY “Free returns”: Line none → underline']);
+  });
+
   it('compares colors of letters and of what they stand on', () => {
     let page = changed(STORE, 'Best sellers', restyled({ color: '#1f6feb' }));
     page = changed(page, 'band', (piece) => ({ ...piece, fill: '#ffffff' }) as Piece);
@@ -119,6 +138,46 @@ describe('a page next to its design (P10-03)', () => {
     expect(judge(page)).toEqual([
       'BOXES “SHOP NOW”: Height 48 px → 38 px; Corners 8 px → 0 px; Shadow 0 4 12 #00000026 → none',
       'BOXES “Our story”: Border 1 px #111111 → 3 px #111111',
+    ]);
+  });
+
+  it('doesn’t mind a fully round button that is higher, or a label drawn as high as its button', () => {
+    const round = (pieces: readonly Piece[], height: number) =>
+      changed(
+        pieces,
+        'button',
+        (piece) => ({ ...piece, box: [620, 400, 200, height], radius: height / 2 }) as Piece,
+      );
+    expect(judge(round(STORE, 60), { frame: designOf(round(HOME, 48)) })).toEqual([
+      'BOXES “SHOP NOW”: Height 48 px → 60 px',
+    ]);
+    const tall = changed(
+      HOME,
+      'Shop now',
+      (piece) => ({ ...piece, box: [680, 400, 80, 48] }) as Piece,
+    );
+    expect(judge(STORE, { frame: designOf(tall) })).toEqual([]);
+  });
+
+  it('doesn’t quarrel over a border that can hardly be seen', () => {
+    const bordered = (color: string) =>
+      changed(
+        STORE,
+        'outline',
+        (piece) => ({ ...piece, fill: '#faf6f0', stroke: { color, weight: 1 } }) as Piece,
+      );
+    const frame = (color: string) =>
+      designOf(
+        changed(
+          HOME,
+          'outline',
+          (piece) => ({ ...piece, fill: '#faf6f0', stroke: { color, weight: 1 } }) as Piece,
+        ),
+      );
+    // As good as the fill's color on the page, a shade darker in the design.
+    expect(judge(bordered('#f9f4ee'), { frame: frame('#f3ebe1') })).toEqual([]);
+    expect(judge(bordered('#f9f4ee'), { frame: frame('#b9a88f') })).toEqual([
+      'BOXES “Our story”: Border 1 px #b9a88f → none',
     ]);
   });
 
@@ -160,6 +219,33 @@ describe('a page next to its design (P10-03)', () => {
     expect(judge(menu)).toEqual([
       'PLACEMENT “Shop”, “About”, “Contact”: Position in its place → 400 px further right',
     ]);
+  });
+
+  it('judges a centred text by its middle: its layer is wider than its words', () => {
+    const quote = (box: [number, number, number, number]): Piece[] => [
+      ...changed(STORE, 'Summer collection', () => null),
+      {
+        kind: 'text',
+        text: 'Objects with stories. Art with soul.',
+        box,
+        style: { fontSize: 48, lineHeight: 56, align: 'CENTER', color: '#ffffff' },
+        heading: 1,
+      },
+    ];
+    const frame = designOf(quote([420, 200, 600, 112]));
+    expect(judge(quote([500, 200, 440, 112]), { frame })).toEqual([]);
+    expect(judge(quote([440, 200, 440, 112]), { frame })).toEqual([
+      'PLACEMENT “Objects with stories. Art with soul.”: Position in its place → 60 px further left',
+    ]);
+  });
+
+  it('doesn’t ask for the place of what the screen cuts off, like a running line', () => {
+    const words = 'Free shipping on all orders, and returns within thirty days';
+    const line = (x: number): Piece[] => [
+      ...STORE,
+      { kind: 'text', text: words, box: [x, 1900, 1600, 24] },
+    ];
+    expect(judge(line(-300), { frame: designOf([...HOME, ...line(40).slice(-1)]) })).toEqual([]);
   });
 
   it('takes a screen a little wider than the frame in its stride', () => {
@@ -227,6 +313,15 @@ describe('a page next to its design (P10-03)', () => {
     ]);
   });
 
+  it('lets a picture that fills the first screen be as high as that', () => {
+    const page = changed(
+      STORE,
+      'hero',
+      (piece) => ({ ...piece, box: [0, 80, 1440, SCREEN.height - 80] }) as Piece,
+    );
+    expect(judge(page)).toEqual([]);
+  });
+
   it('lists what is missing and what came instead', () => {
     let page = changed(STORE, 'Our story', (piece) => ({ ...piece, text: 'Discover' }) as Piece);
     page = changed(page, 'Size guide', () => null);
@@ -251,6 +346,15 @@ describe('a page next to its design (P10-03)', () => {
     );
     // What came instead isn't additional as well.
     expect(facts.additional).toEqual([]);
+  });
+
+  it('takes the store’s own words for a placeholder', () => {
+    const featured = (text: string): Piece[] => [
+      ...STORE,
+      { kind: 'text', text, box: [700, 1448, 220, 40], style: { fontSize: 24 }, heading: 3 },
+    ];
+    const frame = designOf([...HOME, ...featured('Product name').slice(-1)]);
+    expect(judge(featured('Linen shirt'), { frame })).toEqual([]);
   });
 
   it('lists headings and buttons the design doesn’t have', () => {

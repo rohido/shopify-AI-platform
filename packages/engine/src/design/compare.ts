@@ -26,6 +26,8 @@ export interface PicturePair {
 /** A page next to its reference design: what stands for what, before anything is judged. */
 export interface DesignFacts {
   pageType: DesignedPageType;
+  /** The window the page was looked at in. */
+  screen: { width: number; height: number };
   design: DesignSide;
   page: PageSide;
   matching: Matching;
@@ -88,7 +90,7 @@ export function factsOf(input: {
   const alike =
     found >= Math.min(MIN_FOUND, texts.of) && found > 0 && found >= texts.of * MIN_FOUND_SHARE;
 
-  const { missing, replaced } = replacements(own, matching, pageType);
+  const { missing, replaced } = replacements(matching.missing, matching, pageType);
   const reach = design.height > 0 ? lowestRow(matching, design, page) : 0;
   const additional = matching.extra.filter(
     (text) =>
@@ -105,6 +107,7 @@ export function factsOf(input: {
   const { pictures, missingPictures } = matchPictures(placed, page, screen);
   return {
     pageType,
+    screen,
     design,
     page,
     matching,
@@ -117,7 +120,10 @@ export function factsOf(input: {
   };
 }
 
-/** Finds what stands where a text of the design should be, and drops what is only other content. */
+/**
+ * Finds what stands where a text of the design should be, and drops what is only other content. What
+ * stands in for a placeholder is no news either: neither is missing, nor is the other additional.
+ */
 function replacements(
   texts: readonly DesignText[],
   { extra, alignment }: Matching,
@@ -146,6 +152,9 @@ function replacements(
       );
     if (instead) {
       replaced.add(instead);
+    }
+    if (design.sample) {
+      return [];
     }
     const isCopy = design.text.length > MAX_LABEL_LETTERS;
     const isContent = showsContent(pageType) && (instead !== null || isCopy);
