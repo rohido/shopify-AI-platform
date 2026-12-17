@@ -47,7 +47,13 @@ export async function runBulkQuery(
 ): Promise<string | null> {
   const sleep = options.sleep ?? defaultSleep;
   const started = runResultSchema.parse(
-    await client.request(RUN_BULK_QUERY_MUTATION, { query, groupObjects: true }, options),
+    await client
+      .request(RUN_BULK_QUERY_MUTATION, { query, groupObjects: true }, options)
+      .catch((error: unknown) => {
+        throw error instanceof ShopifyApiError && error.code === 'ACCESS_DENIED'
+          ? new ShopifyApiError(bulkFailureMessage(error.code), error.status, error.code)
+          : error;
+      }),
   ).bulkOperationRunQuery;
   const operation = started.bulkOperation;
   if (!operation || started.userErrors.length > 0) {
@@ -91,7 +97,7 @@ export async function runBulkQuery(
 function bulkFailureMessage(code: string | null): string {
   switch (code) {
     case 'ACCESS_DENIED':
-      return 'Bulk query denied: check the app’s scopes, and for merchant custom apps enable bulk operations in the Dev Dashboard settings';
+      return 'Shopify doesn’t let the app read stores: bulk queries are switched off for it. Whoever runs the app switches them on in the Dev Dashboard, under Settings → Access requests';
     case 'TIMEOUT':
       return 'Shopify timed out running the bulk query';
     default:
