@@ -53,13 +53,34 @@ const colorGap = (a: number[], b: number[]) => {
 };
 
 describe('image signals (P8-04)', () => {
-  it('score a blurred copy far less sharp than the original', async () => {
-    const original = await scene(1);
-    const blurred = await sharp(original).blur(6).jpeg({ quality: 90 }).toBuffer();
-    const [crisp, soft] = await Promise.all([imageSignals(original), imageSignals(blurred)]);
-    expect(crisp).toMatchObject({ width: 800, height: 800, format: 'jpeg' });
-    expect(crisp.sharpness).toBeGreaterThan(50);
-    expect(soft.sharpness).toBeLessThan((crisp.sharpness ?? 0) * 0.25);
+  /** A plain product on a backdrop that gets darker towards the floor: few edges, all of them crisp. */
+  const studio = () =>
+    sharp(
+      Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1600"><defs><linearGradient id="floor" x2="0" y2="1"><stop offset="0.3" stop-color="#fff"/><stop offset="1" stop-color="#b8b8b8"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#floor)"/><rect x="450" y="560" width="700" height="480" rx="20" fill="#d0a020"/></svg>`,
+      ),
+    )
+      .jpeg({ quality: 85 })
+      .toBuffer();
+
+  it('tell soft edges from crisp ones, however few there are', async () => {
+    const width = async (picture: Buffer) => (await imageSignals(picture)).edgeWidth ?? 0;
+    for (const picture of [await scene(1), await studio()]) {
+      const { width: size = 0 } = await sharp(picture).metadata();
+      expect(await width(picture)).toBeLessThan(2);
+      // Out of focus by two pixels in a copy 512 px wide, and by more.
+      const blurred = (by: number) =>
+        sharp(picture)
+          .blur((by * size) / 512)
+          .jpeg({ quality: 85 })
+          .toBuffer();
+      expect(await width(await blurred(2))).toBeGreaterThan(3.5);
+      expect(await width(await blurred(4))).toBeGreaterThan(7);
+      // A thumbnail stretched up to the size of a photo.
+      const thumbnail = await sharp(picture).resize({ width: 100 }).toBuffer();
+      const stretched = await sharp(thumbnail).resize({ width: size }).toBuffer();
+      expect(await width(stretched)).toBeGreaterThan(3.5);
+    }
   });
 
   it('give re-encoded and resized copies the same hash, other pictures a different one', async () => {
@@ -84,7 +105,7 @@ describe('image signals (P8-04)', () => {
     expect(colorGap(navy.colors, red.colors)).toBeGreaterThan(48);
   });
 
-  it('report flat images by contrast and leave small ones unscored', async () => {
+  it('say nothing about the sharpness of flat pictures and of small ones', async () => {
     const flat = await sharp({
       create: { width: 600, height: 600, channels: 3, background: '#f2f2f2' },
     })
@@ -94,8 +115,8 @@ describe('image signals (P8-04)', () => {
       .resize(300)
       .toBuffer();
     const [blank, tiny] = await Promise.all([imageSignals(flat), imageSignals(small)]);
-    expect(blank.contrast).toBeLessThan(1);
-    expect(tiny).toMatchObject({ width: 300, sharpness: null });
+    expect(blank.edgeWidth).toBeNull();
+    expect(tiny).toMatchObject({ width: 300, edgeWidth: null });
   });
 });
 

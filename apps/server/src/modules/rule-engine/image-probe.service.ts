@@ -30,7 +30,7 @@ export const SHOPIFY_MEDIA_CDN: MediaCdn = { hosts: SHOPIFY_CDN_HOSTS, protocols
 
 /**
  * Measures original image file sizes with HEAD requests (P4-07) and downloads small copies to
- * analyse them (P8-04: sharpness, perceptual hash, colours). Only the store platform's own image
+ * analyse them (P8-04: how crisp the edges are, perceptual hash, colours). Only the store platform's own image
  * CDN is contacted — never arbitrary hosts — and always through the SSRF-guarded fetcher.
  * Failures just leave an image unmeasured.
  */
@@ -69,10 +69,7 @@ export class ImageProbeService {
           if (response.status !== 200 || !response.body || response.bodyTruncated) {
             return;
           }
-          const { width, height, format, sharpness, contrast, hash, colors } = await imageSignals(
-            response.body,
-          );
-          results[url] = { width, height, format, sharpness, contrast, hash, colors };
+          results[url] = await imageSignals(response.body);
         } catch (error) {
           this.logger.debug({ err: error, url }, 'Image analysis failed');
         }

@@ -244,7 +244,7 @@ export async function cropImage(
   return { data, width: info.width, height: info.height };
 }
 
-/** Width the sharpness of an image is measured at, so scores of different images compare. */
+/** Width the edges of an image are measured at, so that what is found in different images compares. */
 export const ANALYSIS_WIDTH = 512;
 
 /** What P8-04 measures on a downloaded image (pure numbers; rules judge them). */
@@ -254,12 +254,11 @@ export interface ImageSignals {
   height: number;
   format: string | null;
   /**
-   * Variance of the Laplacian of the grey image at ANALYSIS_WIDTH px wide: few crisp edges give a
-   * low value. Null when the file is narrower than that (scores wouldn't compare).
+   * How many pixels its crispest edges take from light to dark, in a copy ANALYSIS_WIDTH px wide: one
+   * or two in a sharp picture, whatever it shows. Null when the file is narrower than that, or has too
+   * few edges to say.
    */
-  sharpness: number | null;
-  /** Standard deviation of grey levels (0–255); near 0 is a flat, empty-looking image. */
-  contrast: number;
+  edgeWidth: number | null;
   /** 64-bit difference hash (16 hex digits): near-identical pictures differ in few bits. */
   hash: string;
   /**
@@ -272,48 +271,82 @@ export interface ImageSignals {
 /** Transparent areas show on the page background, assumed white like most storefronts. */
 const BACKGROUND = { r: 255, g: 255, b: 255 };
 
-function laplacianVariance(grey: Buffer, width: number, height: number): number {
-  let sum = 0;
-  let squares = 0;
-  let count = 0;
-  for (let y = 1; y < height - 1; y += 1) {
-    for (let x = 1; x < width - 1; x += 1) {
-      const i = y * width + x;
-      const value =
-        (grey[i - width] ?? 0) +
-        (grey[i + width] ?? 0) +
-        (grey[i - 1] ?? 0) +
-        (grey[i + 1] ?? 0) -
-        4 * (grey[i] ?? 0);
-      sum += value;
-      squares += value * value;
-      count += 1;
+/** An edge: the brightness (0–255) goes up or down by at least this much without turning back… */
+const EDGE_RISE = 40;
+/** …within this many pixels: what takes longer is shading, like the backdrop of a studio photo. */
+const EDGE_REACH = 48;
+/** Fewer crossings of an edge than this (both sides of something 25 px high, twice) say nothing. */
+const EDGES_NEEDED = 100;
+/** The crispest tenth speaks for the picture: much of it may be out of focus on purpose. */
+const CRISPEST = 0.1;
+
+/** Where, between two neighbouring pixels, the brightness passes `level`. */
+const crossing = (index: number, before: number, after: number, level: number): number =>
+  index - 1 + (after === before ? 0 : (level - before) / (after - before));
+
+/**
+ * The widths of the edges along one line of pixels: from a tenth to nine tenths of each rise or fall.
+ * Counting edges would call a plain product on a white backdrop blurry; their width doesn't depend on
+ * how many there are, or on how strong they are.
+ */
+function edgesAlong(at: (index: number) => number, length: number, widths: number[]): void {
+  let from = 0;
+  let direction = 0;
+  const close = (to: number) => {
+    const start = at(from);
+    const change = at(to) - start;
+    if (Math.abs(change) < EDGE_RISE) {
+      return;
+    }
+    const risen = (index: number) => Math.abs(at(index) - start);
+    const low = Math.abs(change) * 0.1;
+    const high = Math.abs(change) * 0.9;
+    let begin: number | null = null;
+    for (let index = from + 1; index <= to; index += 1) {
+      const [before, after] = [risen(index - 1), risen(index)];
+      if (begin === null && after >= low) {
+        begin = crossing(index, before, after, low);
+      }
+      if (begin !== null && after >= high) {
+        const width = crossing(index, before, after, high) - begin;
+        if (width <= EDGE_REACH) {
+          widths.push(width);
+        }
+        return;
+      }
+    }
+  };
+  for (let index = 1; index < length; index += 1) {
+    const step = Math.sign(at(index) - at(index - 1));
+    if (step !== 0 && step !== direction) {
+      if (direction !== 0) {
+        close(index - 1);
+      }
+      from = index - 1;
+      direction = step;
     }
   }
-  if (count === 0) {
-    return 0;
+  if (direction !== 0) {
+    close(length - 1);
   }
-  const mean = sum / count;
-  return squares / count - mean * mean;
 }
 
-function standardDeviation(values: Buffer): number {
-  if (values.length === 0) {
-    return 0;
+function edgeWidthOf(grey: Buffer, width: number, height: number): number | null {
+  const widths: number[] = [];
+  for (let y = 0; y < height; y += 1) {
+    edgesAlong((x) => grey[y * width + x] ?? 0, width, widths);
   }
-  let sum = 0;
-  for (const value of values) {
-    sum += value;
+  for (let x = 0; x < width; x += 1) {
+    edgesAlong((y) => grey[y * width + x] ?? 0, height, widths);
   }
-  const mean = sum / values.length;
-  let squares = 0;
-  for (const value of values) {
-    squares += (value - mean) ** 2;
+  if (widths.length < EDGES_NEEDED) {
+    return null;
   }
-  return Math.sqrt(squares / values.length);
+  widths.sort((a, b) => a - b);
+  return widths[Math.floor(widths.length * CRISPEST)] ?? null;
 }
 
-/** Sharpness, contrast, a perceptual hash and the average colour of an image file. */
+/** How sharp an image file is, what it shows (as a perceptual hash) and in which colours. */
 export async function imageSignals(file: Buffer): Promise<ImageSignals> {
   const source = sharp(file, { limitInputPixels: 50_000_000 })
     .rotate()
@@ -343,8 +376,7 @@ export async function imageSignals(file: Buffer): Promise<ImageSignals> {
     width: metadata.autoOrient?.width ?? metadata.width ?? width,
     height: metadata.autoOrient?.height ?? metadata.height ?? height,
     format: metadata.format ?? null,
-    sharpness: width >= ANALYSIS_WIDTH ? laplacianVariance(grey.data, width, height) : null,
-    contrast: standardDeviation(grey.data),
+    edgeWidth: width >= ANALYSIS_WIDTH ? edgeWidthOf(grey.data, width, height) : null,
     hash: bits.toString(16).padStart(16, '0'),
     colors: [...swatch],
   };

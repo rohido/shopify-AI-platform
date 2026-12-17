@@ -171,7 +171,7 @@ describe('downloaded image analysis (P8-04)', () => {
       ['content.media.blurry', gid('MediaImage', 20)],
       ['content.media.duplicate_across_products', `duplicate-image:${gid('MediaImage', 60)}`],
     ]);
-    expect(issues[0]?.detail).toMatch(/^Sharpness \d+ \(store median \d+\)$/);
+    expect(issues[0]?.detail).toMatch(/^Its crispest edges are \d+\.\d px wide/);
     expect(issues[1]?.detail).toBe('The same picture on 2 products');
 
     const results = (

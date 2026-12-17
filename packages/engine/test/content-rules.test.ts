@@ -728,8 +728,7 @@ describe('media rules', () => {
       width: 512,
       height: 512,
       format: 'jpeg',
-      sharpness: 400,
-      contrast: 40,
+      edgeWidth: 1.5,
       hash: '0f0f0f0f0f0f0f0f',
       colors: Array.from({ length: 48 }, () => 128),
       ...overrides,
@@ -751,32 +750,28 @@ describe('media rules', () => {
       expect(imagesToAnalyse(data, 2)).toHaveLength(2);
     });
 
-    it('call an image blurry far below the store’s typical sharpness', () => {
-      const products = Array.from({ length: 10 }, () => product({ media: [image()] }));
-      const scores = [400, 380, 420, 390, 410, 395, 405, 385, 40, 5];
-      const measured = Object.fromEntries(
-        products.map((item, index) => [
-          item.media[0]?.url ?? '',
-          // The last one is a flat placeholder: no edges to judge.
-          signals({
-            sharpness: scores[index] ?? 0,
-            contrast: index === 9 ? 2 : 40,
-            hash: distinct(index),
-          }),
-        ]),
-      );
-      const data = storeInput({ products, imageSignals: measured });
-      const { findings, execution } = runContent(M.imageBlurry, data);
-      expect(findings.map((finding) => finding.detail)).toEqual([
-        'Sharpness 40 (store median 395)',
-      ]);
-      expect(execution?.applicable).toBe(9);
-      // With too few images there is no median: only clearly blurry ones are flagged.
-      const few = storeInput({
-        products: products.slice(7, 9),
-        imageSignals: measured,
+    it('call an image blurry when even its crispest edges are soft', () => {
+      const products = Array.from({ length: 4 }, () => product({ media: [image()] }));
+      // Sharp, soft, just sharp enough, and one without edges to judge.
+      const widths = [1.6, 5.27, 3.5, null];
+      const data = storeInput({
+        products,
+        imageSignals: Object.fromEntries(
+          products.map((item, index) => [
+            item.media[0]?.url ?? '',
+            signals({ edgeWidth: widths[index] ?? null, hash: distinct(index) }),
+          ]),
+        ),
       });
-      expect(runContent(M.imageBlurry, few).findings).toEqual([]);
+      const { findings, execution } = runContent(M.imageBlurry, data);
+      expect(findings.map((finding) => [finding.entityKey, finding.detail])).toEqual([
+        [
+          products[1]?.media[0]?.externalId,
+          'Its crispest edges are 5.3 px wide (sharp: up to 3.5 px)',
+        ],
+      ]);
+      expect(execution?.applicable).toBe(3);
+      expect(runContent(M.imageBlurry, data, { maxEdgeWidth: 6 }).findings).toEqual([]);
     });
 
     it('find the same picture on different products, but not colour variants', () => {

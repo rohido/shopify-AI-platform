@@ -241,6 +241,8 @@ docs/           PLAN.md (status), DECISIONS.md (why), guides, API reference (gen
   no finding. A picture goes through `pixelCount` before anything decodes it.
 - Every Chromium starts in `packages/browser/src/launch.ts`, with its sandbox. In a container that needs
   `infra/server/chromium-seccomp.json`; “No usable sandbox” means that profile is missing, not that the sandbox should go.
+- A picture is blurry when its crispest edges are wide (`edgeWidth`), never because it has few of them. After a change,
+  measure real product photos and blurred copies of them, not only drawn scenes.
 - Storefront cookies come from `session.storefrontCookies()` (unlocked in the browser on first
   call, D-046). Call it only in modules that open the store.
 - Local Lighthouse (P7-06) runs its own Chromium behind its own per-run egress proxy, with the

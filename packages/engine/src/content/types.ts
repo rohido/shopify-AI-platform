@@ -58,10 +58,8 @@ export interface ImageAnalysis {
   width: number;
   height: number;
   format: string | null;
-  /** Laplacian variance at a fixed width; null when the copy was too small to compare. */
-  sharpness: number | null;
-  /** Spread of grey levels (0–255); near 0 is a flat image. */
-  contrast: number;
+  /** Pixels its crispest edges take, at a fixed width; null when the copy is too small or has too few. */
+  edgeWidth: number | null;
   /** 64-bit difference hash, 16 hex digits. */
   hash: string;
   /** 4×4 colour thumbnail, 48 RGB values. */

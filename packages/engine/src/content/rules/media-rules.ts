@@ -313,27 +313,10 @@ export function imagesToAnalyse(input: StoreAuditInput, limit: number): string[]
   return [...new Set(ordered)].slice(0, limit);
 }
 
-/** A store needs a few measured images before "far below its typical sharpness" means anything. */
-const BLUR_MIN_IMAGES = 8;
-/** Blurry: below a quarter of the store's median sharpness and soft in absolute terms… */
-const BLUR_SHARE = 0.25;
-const BLUR_CEILING = 60;
-/** …or, with too few images to compare, clearly blurry on its own. */
-const BLUR_FLOOR = 15;
-/** Flat images (placeholders, plain colours) have no edges to judge. */
-const FLAT_CONTRAST = 10;
 /** Near-identical: at most this many of 64 hash bits differ… */
 const HASH_DISTANCE = 4;
 /** …and no 4×4 colour cell differs more (colour variants of one photo setup do). */
 const COLOR_DISTANCE = 24;
-
-const median = (values: readonly number[]): number => {
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1
-    ? (sorted[middle] ?? 0)
-    : ((sorted[middle - 1] ?? 0) + (sorted[middle] ?? 0)) / 2;
-};
 
 interface Measured {
   image: ImageRef;
@@ -346,44 +329,25 @@ const measured = (input: StoreAuditInput): Measured[] =>
     return signals ? [{ image, signals }] : [];
   });
 
-/** The sharpness under which an image counts as blurry in this store; null when not judged. */
-const blurLimits = new WeakMap<StoreAuditInput, { limit: number; median: number | null }>();
-function blurLimit(input: StoreAuditInput): { limit: number; median: number | null } {
-  const cached = blurLimits.get(input);
-  if (cached) {
-    return cached;
-  }
-  const scores = measured(input).flatMap(({ signals }) =>
-    signals.sharpness !== null && signals.contrast >= FLAT_CONTRAST ? [signals.sharpness] : [],
-  );
-  const typical = scores.length >= BLUR_MIN_IMAGES ? median(scores) : null;
-  const result = {
-    limit: typical === null ? BLUR_FLOOR : Math.min(BLUR_CEILING, typical * BLUR_SHARE),
-    median: typical,
-  };
-  blurLimits.set(input, result);
-  return result;
-}
+/** Pixels the picture's crispest edges take; null or undefined when that wasn't, or can't be, measured. */
+const edgeWidthOf = (image: ImageRef, input: StoreAuditInput): number | null | undefined =>
+  image.url ? input.imageSignals[image.url]?.edgeWidth : undefined;
 
 export const imageBlurry = imageRule({
   id: 'content.media.blurry',
   severity: 'LOW',
   findingType: 'WARNING',
-  confidence: 0.6,
+  confidence: 0.8,
   title: 'Image looks blurry',
   description:
-    'A downloaded copy of the image has far fewer crisp edges than the store’s other images — usually an out-of-focus photo or a small file stretched up. Plain studio shots can score low too, so it is a hint to look, not proof.',
+    'Even the crispest edges in the picture are soft: usually an out-of-focus photo, or a small file stretched up. Plain products on a plain backdrop are fine, as long as their outline is sharp.',
   recommendation: 'Look at the image at full size; replace it with a sharp, high-resolution photo.',
-  options: noOptions,
-  appliesTo: (image, input) => {
-    const signals = image.url ? input.imageSignals[image.url] : undefined;
-    return signals !== undefined && signals.sharpness !== null && signals.contrast >= FLAT_CONTRAST;
-  },
-  check: (image, input) => {
-    const sharpness = image.url ? input.imageSignals[image.url]?.sharpness : null;
-    const { limit, median: typical } = blurLimit(input);
-    return typeof sharpness === 'number' && sharpness < limit
-      ? `Sharpness ${Math.round(sharpness)}${typical === null ? '' : ` (store median ${Math.round(typical)})`}`
+  options: z.object({ maxEdgeWidth: z.number().min(1.5).max(40).default(3.5) }),
+  appliesTo: (image, input) => typeof edgeWidthOf(image, input) === 'number',
+  check: (image, input, { maxEdgeWidth }) => {
+    const width = edgeWidthOf(image, input);
+    return typeof width === 'number' && width > maxEdgeWidth
+      ? `Its crispest edges are ${width.toFixed(1)} px wide (sharp: up to ${maxEdgeWidth} px)`
       : null;
   },
 });
