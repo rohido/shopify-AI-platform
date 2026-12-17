@@ -1959,9 +1959,9 @@ real store. What its reviews found in the shared parts is fixed here as well; it
 
 D-085 had only met a mock design and the fixture shop. Without a design file at hand, the pages of a client's store were drawn as
 Figma files by a converter of our own that shares no code with the page reader, and compared with the store: a page next to
-its own likeness must show nothing. At first every page showed something. Eight kinds of pages at five widths
-later, what is left are two effects of that store. Then known differences were put into those files, one at a
-time: 2,564 of 2,842 were found, fonts, sizes, colors, corners and borders without exception; what isn't found
+its own likeness must show nothing. At first every page showed something. Now, on eight kinds of pages at five widths,
+two places are left, and there the converter is wrong: the color the app names is the one on the picture. Then known differences
+were put into those files, one at a time: 2,564 of 2,842 were found, fonts, sizes, colors, corners and borders without exception; what isn't found
 is left out on purpose (the words of content pages, pictures a frame crops anyway). And drawn the way people draw, some pixels
 off, with stand-ins for products and a column of links in one layer, the pages still show nothing new.
 
