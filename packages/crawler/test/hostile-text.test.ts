@@ -3,10 +3,12 @@ import { extractPage, isPasswordPage } from '../src/index.js';
 
 /** Text made to keep a search busy: many beginnings of what it looks for, and never the end. */
 const many = (piece: string) => piece.repeat(Math.ceil(1_000_000 / piece.length));
+/** The time this thread computed, not the clock's: other tests run next to it. */
 const msFor = (run: () => unknown): number => {
-  const start = performance.now();
+  const start = process.threadCpuUsage();
   run();
-  return performance.now() - start;
+  const { user, system } = process.threadCpuUsage(start);
+  return (user + system) / 1000;
 };
 
 describe('pages made to keep us busy', () => {

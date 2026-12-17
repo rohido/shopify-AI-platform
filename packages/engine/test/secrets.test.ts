@@ -166,9 +166,10 @@ describe('scanForSecrets', () => {
 
   it('stays quick on long minified lines', () => {
     const line = `${'a'.repeat(1_000_000)}secret${'b'.repeat(1_000_000)}apiSecret=`;
-    const started = performance.now();
+    const started = process.threadCpuUsage();
     expect(scan(line)).toEqual([]);
-    expect(performance.now() - started).toBeLessThan(2_000);
+    // The time this thread computed, not the clock's: other tests run next to it.
+    expect(process.threadCpuUsage(started).user / 1000).toBeLessThan(2_000);
   });
 });
 

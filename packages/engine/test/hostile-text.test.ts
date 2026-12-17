@@ -13,10 +13,12 @@ import {
 const MEGABYTE = 1_000_000;
 const PAGE: SecretLocation = { via: 'PAGE', url: 'https://shop.example.com/', file: null };
 const many = (piece: string) => piece.repeat(Math.ceil(MEGABYTE / piece.length));
+/** The time this thread computed, not the clock's: other tests run next to it. */
 const msFor = (run: () => unknown): number => {
-  const start = performance.now();
+  const start = process.threadCpuUsage();
   run();
-  return performance.now() - start;
+  const { user, system } = process.threadCpuUsage(start);
+  return (user + system) / 1000;
 };
 
 describe('text made to keep us busy', () => {
