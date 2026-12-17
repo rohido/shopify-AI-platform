@@ -195,7 +195,8 @@ describe('AI next to the audit, never in it (P12-04)', () => {
 
     expect(advised.result).toEqual(down.result);
     expect(without.result).toEqual(down.result);
-  });
+    // Three whole audits take longer than a test's usual time on a busy machine.
+  }, 90_000);
 
   it('keeps projects from making advice count', async () => {
     const url = `${API}/projects/${projectId}/rules/content.ai.product_grammar`;

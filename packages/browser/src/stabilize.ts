@@ -242,7 +242,7 @@ export async function holdStill(page: Page, restMs = REST_MS): Promise<void> {
       const started = performance.now();
       let before = '';
       for (let calm = 0; calm < 2 && performance.now() - started < limit; ) {
-        await new Promise((resolve) => setTimeout(resolve, 100));
+        await new Promise((resolve) => setTimeout(resolve, 50));
         const now = places();
         calm = now === before ? calm + 1 : 0;
         before = now;
