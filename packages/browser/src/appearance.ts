@@ -1,14 +1,16 @@
-import type { DesignShadow, DesignTextDecoration, PageAppearance, PageText } from '@qa/core';
+import type { Box, DesignShadow, DesignTextDecoration, PageAppearance, PageText } from '@qa/core';
 import type { PageTools } from './page-tools.js';
 
 /**
  * Runs in the page (see `inPage`): every text a shopper sees with the style it is drawn in, the
  * painted boxes around them, and the pictures (P10-03). Neighbouring inline pieces make one text,
  * like a text layer of a design; a longer text's pieces follow it as its parts. What lies in an
- * ignored region (a project's masks) is left out.
+ * ignored region (a project's masks) is left out. The eye decides, not what screen readers are told:
+ * themes hide an animated heading's letters and labels on photos from those. Scrolls the page to look
+ * at what lies under its texts, and back.
  */
 export function collectAppearance(
-  { style, shown: isShown, box, selectorOf }: PageTools,
+  { style, drawnPart, cropped, box, selectorOf }: PageTools,
   { ignore }: { ignore: string[] },
 ): PageAppearance {
   const MAX_TEXTS = 800;
@@ -28,7 +30,7 @@ export function collectAppearance(
       return known.get(el) as T;
     };
   };
-  const shown = remembered(isShown);
+  const part = remembered(drawnPart);
   const ignored = remembered((el) => ignore.some((selector) => el.closest(selector) !== null));
 
   // ---- colors, as `#rrggbb` or `#rrggbbaa` ----
@@ -64,6 +66,14 @@ export function collectAppearance(
   };
   const alphaOf = (color: string) =>
     color.length === 9 ? Number.parseInt(color.slice(7), 16) / 255 : 1;
+  const faded = (color: string, opacity: number): string => {
+    const alpha = alphaOf(color) * opacity * 255;
+    return `${color.slice(0, 7)}${alpha >= 254 ? '' : byte(alpha)}`;
+  };
+  /** How much of it is left to see: what is around it may be translucent, too. */
+  const opacityOf: (el: Element) => number = remembered(
+    (el) => Number(style(el).opacity) * (el.parentElement ? opacityOf(el.parentElement) : 1),
+  );
   const over = (top: string, below: string): string => {
     const alpha = alphaOf(top);
     const mixed = [1, 3, 5].map(
@@ -104,6 +114,19 @@ export function collectAppearance(
     return corners.every((size) => size === corners[0]) ? corners[0] || null : corners;
   };
   type PaintedRadius = PageAppearance['boxes'][number]['radius'];
+  /** The picture or gradient it has in its back; a line or an icon is only a detail on it. */
+  const backdropOf = (s: CSSStyleDeclaration): string => {
+    const isDetail =
+      s.backgroundRepeat.split(', ').every((repeat) => /^(no-repeat|repeat-x)/.test(repeat)) &&
+      s.backgroundSize
+        .split(', ')
+        .every((size) =>
+          size
+            .split(' ')
+            .some((side) => side.endsWith('px') && Number.parseFloat(side) < MIN_PICTURE_SIDE),
+        );
+    return isDetail ? 'none' : s.backgroundImage;
+  };
   const borderOf = (s: CSSStyleDeclaration) => {
     const sides = [
       [s.borderTopWidth, s.borderTopStyle, s.borderTopColor],
@@ -119,30 +142,66 @@ export function collectAppearance(
     // A line along one side separates; it doesn't make a box.
     return sides.length >= 3 ? (sides[0] ?? null) : null;
   };
+  /** Layers of its own that an element draws over itself. */
+  const layersOf = (el: Element) =>
+    ['::before', '::after']
+      .map((layer) => getComputedStyle(el, layer))
+      .filter((layer) => layer.content !== 'none' && layer.position === 'absolute');
+  /** Effects for a pointer have theirs wait out of sight, to slide in. */
+  const isAtRest = (layer: CSSStyleDeclaration): boolean =>
+    layer.visibility === 'visible' &&
+    Number(layer.opacity) > 0 &&
+    ['none', 'matrix(1, 0, 0, 1, 0, 0)'].includes(layer.transform) &&
+    [layer.scale, layer.translate, layer.clipPath].every((value) => value === 'none');
+  /** Such a layer gives the element its color when it fills it. */
+  const isFilledBy = (el: Element, layer: CSSStyleDeclaration): boolean => {
+    const rect = el.getBoundingClientRect();
+    return (
+      style(el).position !== 'static' &&
+      isAtRest(layer) &&
+      Number.parseFloat(layer.width) >= rect.width - 8 &&
+      Number.parseFloat(layer.height) >= rect.height - 8
+    );
+  };
+  /** The colors an element is filled with, the uppermost first; null for a picture or a gradient. */
+  const fillsOf = remembered((el): string[] | null => {
+    const s = style(el);
+    const layers = layersOf(el).filter((layer) => isFilledBy(el, layer));
+    return [s, ...layers].some((each) => backdropOf(each) !== 'none')
+      ? null
+      : [
+          ...layers.map((layer) => faded(hex(layer.backgroundColor), Number(layer.opacity))),
+          hex(s.backgroundColor),
+        ]
+          .map((fill) => faded(fill, opacityOf(el)))
+          .filter((fill) => alphaOf(fill) > 0);
+  });
   const boxes: PageAppearance['boxes'] = [];
   /** The element's place in `boxes`, or null when it paints nothing. */
   const painted = remembered((el): number | null => {
     const s = style(el);
     const rect = el.getBoundingClientRect();
-    const fill = hex(s.backgroundColor);
-    // Themes often draw a button's outline as a shadow without blur, on a layer laid over it.
-    const layers = ['::before', '::after']
-      .map((layer) => getComputedStyle(el, layer))
-      .filter((layer) => layer.content !== 'none' && layer.position === 'absolute');
+    const [fill = null] = fillsOf(el) ?? [];
+    // Themes often draw a button's outline on a layer laid over it, as a border or a shadow without blur.
+    const layers = layersOf(el);
     const shadows = [s, ...layers].flatMap((layer) => shadowsOf(layer.boxShadow));
     const isRing = ({ x, y, blur, spread }: DesignShadow) =>
       x === 0 && y === 0 && blur === 0 && spread > 0;
     const ring = shadows.find(isRing);
-    const stroke = borderOf(s) ?? (ring ? { weight: ring.spread, color: ring.color } : null);
-    const gradient = s.backgroundImage.includes('gradient(');
+    const outline = layers.filter((layer) => isFilledBy(el, layer)).map(borderOf);
+    const stroke =
+      borderOf(s) ??
+      outline.find((border) => border !== null) ??
+      (ring ? { weight: ring.spread, color: ring.color } : null);
+    const gradient = backdropOf(s).includes('gradient(');
     const cast = shadows.filter((shadow) => !isRing(shadow));
-    if (alphaOf(fill) === 0 && !stroke && !gradient && cast.length === 0) {
+    if (fill === null && !stroke && !gradient && cast.length === 0) {
       return null;
     }
     boxes.push({
       selector: selectorOf(el),
       box: box(rect),
-      fill: alphaOf(fill) === 0 ? null : fill,
+      fill,
       gradient,
       stroke,
       radius: radiusOf(s, rect.width),
@@ -150,60 +209,100 @@ export function collectAppearance(
     });
     return boxes.length - 1;
   });
-  const paintedBy = (el: Element): number | null => {
-    for (let node: Element | null = el; node && node !== root; node = node.parentElement) {
-      const index = painted(node);
-      if (index !== null) {
-        return index;
-      }
-    }
-    return null;
-  };
 
-  // ---- pictures ----
+  // ---- what lies on what ----
   const PICTURES = new Set(['IMG', 'VIDEO', 'IFRAME', 'CANVAS']);
-  const pictures = [...root.querySelectorAll('*')].slice(0, MAX_ELEMENTS).flatMap((el) => {
-    if (!PICTURES.has(el.tagName) && !style(el).backgroundImage.includes('url(')) {
-      return [];
-    }
-    const rect = el.getBoundingClientRect();
-    return Math.min(rect.width, rect.height) >= MIN_PICTURE_SIDE && shown(el) && !ignored(el)
-      ? [{ el, rect }]
-      : [];
+  const isPicture = (el: Element) =>
+    PICTURES.has(el.tagName) || backdropOf(style(el)).includes('url(');
+  const start = { left: window.scrollX, top: window.scrollY };
+  /** Decorations let clicks through to what is under them; looked at, they are there. */
+  const solid = new CSSStyleSheet();
+  solid.replaceSync('*{pointer-events:auto!important}');
+  document.adoptedStyleSheets = [...document.adoptedStyleSheets, solid];
+  interface Spot {
+    x: number;
+    y: number;
+  }
+  /** The middle of what the screen shows of it, in document coordinates. */
+  const middleOf = ({ left, right, top, height }: DOMRect): Spot => ({
+    x: (Math.max(left, 0) + Math.min(right, screenWidth)) / 2 + window.scrollX,
+    y: top + height / 2 + window.scrollY,
   });
-  /** What a text stands on; null when that isn't one color (a picture, a gradient). */
-  const backgroundOf = (el: Element, rect: DOMRect): string | null => {
-    const [x, y] = [rect.left + rect.width / 2, rect.top + rect.height / 2];
-    const beneath = pictures.filter(
-      (picture) =>
-        picture.rect.left <= x &&
-        picture.rect.right >= x &&
-        picture.rect.top <= y &&
-        picture.rect.bottom >= y,
-    );
+  /** Everything that is drawn at a spot, from the top down. Scrolls there when it has to. */
+  const drawnAt = ({ x, y }: Spot): Element[] => {
+    if (y < window.scrollY || y >= window.scrollY + window.innerHeight) {
+      window.scrollTo(start.left, y - window.innerHeight / 2);
+    }
+    return document
+      .elementsFromPoint(x - window.scrollX, y - window.scrollY)
+      .filter((el) => opacityOf(el) > 0);
+  };
+  const covers = (el: Element) =>
+    isPicture(el) || (fillsOf(el) ?? []).some((fill) => alphaOf(fill) === 1);
+  const isHiddenFromReaders = remembered(
+    (el) => el.closest('[aria-hidden="true"], [inert]') !== null,
+  );
+  /** On the screen; what the page itself calls hidden may lie under something, like a slide that waits. */
+  const isSeen = (el: Element, rect: DOMRect): boolean => {
+    if (rect.right <= 0 || rect.left >= screenWidth) {
+      return false;
+    }
+    if (!isHiddenFromReaders(el)) {
+      return true;
+    }
+    const stack = drawnAt(middleOf(rect));
+    window.scrollTo(start);
+    const at = stack.findIndex((each) => el.contains(each));
+    return at !== -1 && !stack.slice(0, at).some(covers);
+  };
+  /**
+   * The page's own background, the body's unless the document has one, is painted under everything,
+   * also under what a theme sends behind the page (`z-index: -1`).
+   */
+  const ground = fillsOf(document.documentElement)?.length === 0 ? root : document.documentElement;
+  /** The color behind a text, be it of what is around the text or of what only lies behind it. */
+  const backgroundOf = (under: readonly Element[]): string | null => {
     const fills: string[] = [];
-    let from: Element | null = null;
-    for (let node: Element | null = el; node; node = node.parentElement) {
-      const inside = from;
-      // Laid behind the text by position: a banner's photo next to its content.
-      if (beneath.some((picture) => node?.contains(picture.el) && !inside?.contains(picture.el))) {
+    for (const el of [...under.filter((each) => each !== ground), ground]) {
+      const own = isPicture(el) ? null : fillsOf(el);
+      if (own === null) {
         return null;
       }
-      const s = style(node);
-      if (s.backgroundImage !== 'none') {
-        return null;
-      }
-      const fill = hex(s.backgroundColor);
-      if (alphaOf(fill) > 0) {
-        fills.push(fill);
-      }
-      if (alphaOf(fill) === 1) {
+      fills.push(...own);
+      if (own.some((fill) => alphaOf(fill) === 1)) {
         break;
       }
-      from = node;
     }
     return fills.reduceRight((below, top) => over(top, below), '#ffffff');
   };
+  /** What a layer fills is this much larger at most. */
+  const FILLED = 1.5;
+  /** The painted box a text is in: what is around it, or a layer that only lies behind it. */
+  const paintedBy = (owner: Element, under: readonly Element[], text: Box): number | null => {
+    const holders = under.flatMap((el) => {
+      const index = el === root || el === document.documentElement ? null : painted(el);
+      const { width = 0, height = 0 } = index === null ? {} : (boxes[index]?.box ?? {});
+      return index !== null && width >= text.width - 4 && height >= text.height - 4
+        ? [{ el, index, area: width * height }]
+        : [];
+    });
+    const [first] = holders;
+    // A layer that fills a box with a border of its own: the box is what the eye sees.
+    const box = holders.find(
+      ({ el, area }) => el.contains(owner) && area <= (first?.area ?? 0) * FILLED,
+    );
+    return (box ?? first)?.index ?? null;
+  };
+
+  // ---- pictures ----
+  const pictures = [...root.querySelectorAll('*')].slice(0, MAX_ELEMENTS).flatMap((el) => {
+    const visible = isPicture(el) && !ignored(el) ? part(el) : null;
+    if (!visible || !isSeen(el, visible)) {
+      return [];
+    }
+    const rect = cropped(el);
+    return Math.min(rect.width, rect.height) >= MIN_PICTURE_SIDE ? [{ el, box: box(rect) }] : [];
+  });
 
   // ---- texts ----
   interface Run {
@@ -230,7 +329,19 @@ export function collectAppearance(
         return text;
     }
   };
-  const flows = (el: Element) => ['inline', 'contents'].includes(style(el).display);
+  const CONTROLS = 'a[href], button, [role="button"], summary, label, input, select, textarea';
+  /** A heading cut into words or letters, to be animated one by one: each is a block on the line. */
+  const isPiece = remembered(
+    (el): boolean =>
+      style(el).display === 'inline-block' &&
+      !!el.parentElement?.closest('h1, h2, h3, h4, h5, h6, p, [role="heading"]') &&
+      !el.matches(CONTROLS) &&
+      !el.querySelector(`${CONTROLS}, svg, img, video, iframe, canvas`) &&
+      [...el.children].every(flows) &&
+      painted(el) === null,
+  );
+  const flows = (el: Element): boolean =>
+    ['inline', 'contents'].includes(style(el).display) || isPiece(el);
   const blockOf = (el: Element): Element => {
     let node = el;
     while (node !== root && node.parentElement && flows(node)) {
@@ -238,15 +349,46 @@ export function collectAppearance(
     }
     return node;
   };
-  const decorationOf = (el: Element, block: Element): DesignTextDecoration => {
+  /** A line under the words that isn't text decoration: a border, a thin picture or a layer. */
+  const hasLine = (el: Element): boolean => {
+    const s = style(el);
+    const isThin = (size: string | undefined) => {
+      const height = Number.parseFloat(size ?? '');
+      return height > 0 && height <= 4;
+    };
+    const [width = '', height] = s.backgroundSize.split(/ (?=\S+$)/);
+    return (
+      // One that waits for the pointer is there, but transparent.
+      (isThin(s.borderBottomWidth) &&
+        Number.parseFloat(s.borderTopWidth) === 0 &&
+        alphaOf(hex(s.borderBottomColor)) > 0) ||
+      (s.backgroundImage.includes('gradient(') &&
+        isThin(height) &&
+        Number.parseFloat(width) !== 0) ||
+      layersOf(el).some(
+        (layer) =>
+          isAtRest(layer) &&
+          isThin(layer.height) &&
+          alphaOf(hex(layer.backgroundColor)) > 0 &&
+          Number.parseFloat(layer.width) >= el.getBoundingClientRect().width * 0.8,
+      )
+    );
+  };
+  const decorationOf = (
+    el: Element,
+    block: Element,
+    { width, lines }: { width: number; lines: number },
+  ): DesignTextDecoration => {
     // Underlines reach into the elements inside, though those don't say so themselves.
     for (let node: Element | null = el; node; node = node.parentElement) {
       const s = style(node);
       if (s.textDecorationLine.includes('line-through')) {
         return 'STRIKETHROUGH';
       }
-      const lined = flows(node) && Number.parseFloat(s.borderBottomWidth) > 0;
-      if (s.textDecorationLine.includes('underline') || lined) {
+      // A line much wider than the words, or under a paragraph, separates them from what follows.
+      const isItsOwn =
+        flows(node) || (lines === 1 && node.getBoundingClientRect().width <= width * 1.2 + 8);
+      if (s.textDecorationLine.includes('underline') || (isItsOwn && hasLine(node))) {
         return 'UNDERLINE';
       }
       if (node === block) {
@@ -271,7 +413,12 @@ export function collectAppearance(
       .find((name) => name !== undefined)
       ?.trim() ?? '';
   const lengthOf = (value: string) => Math.round((Number.parseFloat(value) || 0) * 100) / 100;
-  const styleOf = (el: Element, block: Element, letters: CSSStyleDeclaration) => {
+  const styleOf = (
+    el: Element,
+    block: Element,
+    letters: CSSStyleDeclaration,
+    size: { width: number; lines: number },
+  ) => {
     const s = style(el);
     return {
       fontFamily: familyOf(s.fontFamily),
@@ -280,9 +427,9 @@ export function collectAppearance(
       italic: s.fontStyle !== 'normal',
       lineHeight: s.lineHeight === 'normal' ? null : lengthOf(s.lineHeight),
       letterSpacing: s.letterSpacing === 'normal' ? 0 : lengthOf(s.letterSpacing),
-      decoration: decorationOf(el, block),
+      decoration: decorationOf(el, block, size),
       align: alignOf(style(block)),
-      color: hex(letters.color),
+      color: faded(hex(letters.color), opacityOf(el)),
     };
   };
   const headingOf = (el: Element): number | null => {
@@ -299,6 +446,8 @@ export function collectAppearance(
     return false;
   });
   const texts: PageText[] = [];
+  /** Where to look for what lies under each text. */
+  const spots: { text: PageText; owner: Element; spot: Spot }[] = [];
   const add = (
     block: Element,
     runs: readonly Run[],
@@ -333,25 +482,42 @@ export function collectAppearance(
     }
     // The style most of its letters have.
     const main = [...runs].sort((a, b) => b.text.trim().length - a.text.trim().length)[0] as Run;
-    texts.push({
+    const entry: PageText = {
       selector: selectorOf(main.owner),
       text,
       box: box(around),
       lines,
-      style: styleOf(main.owner, block, letters ?? style(main.owner)),
-      background: backgroundOf(main.owner, around),
-      paintedBy: paintedBy(main.owner),
+      style: styleOf(main.owner, block, letters ?? style(main.owner), {
+        width: around.width,
+        lines,
+      }),
+      background: null,
+      paintedBy: null,
       heading: headingOf(main.owner),
-      interactive:
-        main.owner.closest(
-          'a[href], button, [role="button"], summary, label, input, select, textarea',
-        ) !== null,
+      interactive: main.owner.closest(CONTROLS) !== null,
       floating: isFloating(main.owner),
       partOf,
+    };
+    texts.push(entry);
+    spots.push({
+      text: entry,
+      owner: holderOf(main.owner),
+      spot: middleOf(main.rects[0] ?? around),
     });
     return true;
   };
 
+  /** The box a text's element has: `display: contents` leaves that to its parent. */
+  const holderOf = (owner: Element): Element =>
+    style(owner).display === 'contents' ? (owner.parentElement ?? owner) : owner;
+  const isInPiece = (owner: Element): boolean => {
+    for (let node: Element | null = owner; node && flows(node); node = node.parentElement) {
+      if (isPiece(node)) {
+        return true;
+      }
+    }
+    return false;
+  };
   let wholes = 0;
   let open: Unit | null = null;
   /** Ends the text under way: whatever comes next stands apart from it. */
@@ -369,11 +535,11 @@ export function collectAppearance(
     const owners = [...new Set(unit.runs.map((run) => run.owner))];
     if (owners.length > 1) {
       for (const owner of owners) {
-        add(
-          unit.block,
-          unit.runs.filter((run) => run.owner === owner),
-          index,
-        );
+        const runs = unit.runs.filter((run) => run.owner === owner);
+        // Letters that were cut apart say nothing by themselves.
+        if (runs.some(({ text }) => text.trim().length > 2) || !isInPiece(owner)) {
+          add(unit.block, runs, index);
+        }
       }
     }
   };
@@ -385,14 +551,15 @@ export function collectAppearance(
       }
       return;
     }
-    const holder = style(owner).display === 'contents' ? (owner.parentElement ?? owner) : owner;
-    if (!shown(holder) || ignored(owner)) {
+    const holder = holderOf(owner);
+    if (!part(holder) || ignored(owner)) {
       return;
     }
     const range = document.createRange();
     range.selectNodeContents(node);
     const rects = [...range.getClientRects()].filter((rect) => rect.width > 0.5 && rect.height > 1);
-    if (rects.length === 0) {
+    const [first] = rects;
+    if (!first || !isSeen(holder, first)) {
       return;
     }
     const block = blockOf(owner);
@@ -400,19 +567,27 @@ export function collectAppearance(
       close();
       open = { block, runs: [] };
     }
-    (open as Unit).runs.push({
-      owner,
-      text: cased(node.data, style(owner).textTransform),
-      rects,
-    });
+    const { runs } = open as Unit;
+    const before = runs.at(-1);
+    const end = before?.rects.at(-1);
+    if (before && end && isInPiece(owner)) {
+      // Words that only a margin or the end of a line keeps apart.
+      const gap = Math.max(first.left - end.right, end.left - first.right);
+      if (gap > Number.parseFloat(style(owner).fontSize) * 0.15 || first.top >= end.bottom) {
+        before.text += ' ';
+      }
+    }
+    runs.push({ owner, text: cased(node.data, style(owner).textTransform), rects });
   };
   /** What a field shows: its value, or the hint in it. */
   const addField = (el: Element) => {
     const field = el as HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
     const isButton =
       field instanceof HTMLInputElement && /^(submit|button|reset)$/.test(field.type);
+    const visible = part(el);
     if (
-      !shown(el) ||
+      !visible ||
+      !isSeen(el, visible) ||
       ignored(el) ||
       (field instanceof HTMLInputElement &&
         /^(checkbox|radio|range|color|file|image|hidden)$/.test(field.type))
@@ -496,10 +671,23 @@ export function collectAppearance(
   walk(root);
   close();
 
+  const aroundOf = (el: Element): Element[] =>
+    el.parentElement ? [el, ...aroundOf(el.parentElement)] : [el];
+  for (const { text, owner, spot } of spots.sort((a, b) => a.spot.y - b.spot.y)) {
+    const stack = drawnAt(spot);
+    const at = stack.indexOf(owner);
+    // Where the browser doesn't find it, what it is part of lies under it in any case.
+    const under = at === -1 ? aroundOf(owner) : stack.slice(at);
+    text.background = backgroundOf(under);
+    text.paintedBy = paintedBy(owner, under, text.box);
+  }
+  window.scrollTo(start);
+  document.adoptedStyleSheets = document.adoptedStyleSheets.filter((sheet) => sheet !== solid);
+
   return {
     texts,
     boxes,
-    pictures: pictures.map(({ el, rect }) => ({ selector: selectorOf(el), box: box(rect) })),
+    pictures: pictures.map((picture) => ({ selector: selectorOf(picture.el), box: picture.box })),
   };
 }
 

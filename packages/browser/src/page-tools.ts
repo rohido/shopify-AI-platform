@@ -8,6 +8,16 @@ export interface PageTools {
   visible(el: Element): boolean;
   /** Visible and actually on screen: what a shopper can see and tap. */
   shown(el: Element): boolean;
+  /**
+   * What is on screen of it, for the eye: what screen readers are told to skip counts too (an animated
+   * heading's letters, a label on a photo). Null when nothing is. Something may still lie over it.
+   */
+  drawnPart(el: Element): DOMRect | null;
+  /**
+   * The size its frames give a picture that is larger than them. One that only leaves a frame at one
+   * side, like the last card of a row, keeps its own.
+   */
+  cropped(el: Element): DOMRect;
   /** In document coordinates, at the scroll offset of the moment: probes may scroll. */
   box(rect: DOMRect): Box;
   /** A short CSS path: id, or a chain of tags with classes. */
@@ -34,7 +44,7 @@ export function pageTools(): PageTools {
   const style = (el: Element) => getComputedStyle(el);
   const hiddenByAncestor = (el: Element): boolean =>
     el.closest('[aria-hidden="true"], [inert]') !== null;
-  const visible = (el: Element): boolean => {
+  const rendered = (el: Element): boolean => {
     const s = style(el);
     if (s.display === 'none' || s.visibility === 'hidden' || Number(s.opacity) === 0) {
       return false;
@@ -45,49 +55,77 @@ export function pageTools(): PageTools {
     }
     const r = el.getBoundingClientRect();
     // Screen-reader-only text (`.visually-hidden`: 1×1 px, clipped) is invisible on purpose.
-    return r.width > 1 && r.height > 1 && !hiddenByAncestor(el);
+    return r.width > 1 && r.height > 1;
   };
+  const visible = (el: Element): boolean => rendered(el) && !hiddenByAncestor(el);
   const CLIPPING = ['hidden', 'clip', 'auto', 'scroll'];
+  interface Frame {
+    left: number;
+    top: number;
+    right: number;
+    bottom: number;
+  }
   /**
-   * Cut off by its overflow-clipping ancestors (collapsed accordions, carousel slides off the
-   * track): nothing of it is on screen. Fixed layers are not clipped by their ancestors.
+   * Its overflow-clipping ancestors, the innermost first; endless where they don't clip. Fixed layers
+   * are not clipped by theirs.
    */
-  const clippedAway = (el: Element): boolean => {
-    if (style(el).position === 'fixed') {
-      return false;
-    }
-    const r = el.getBoundingClientRect();
-    let { left, top, right, bottom } = r;
-    for (
-      let p = el.parentElement;
-      p && p !== document.body && p !== document.documentElement;
-      p = p.parentElement
-    ) {
-      const s = style(p);
-      const clipX = CLIPPING.includes(s.overflowX);
-      const clipY = CLIPPING.includes(s.overflowY);
-      if (clipX || clipY) {
-        const pr = p.getBoundingClientRect();
-        if (clipX) {
-          left = Math.max(left, pr.left);
-          right = Math.min(right, pr.right);
-        }
-        if (clipY) {
-          top = Math.max(top, pr.top);
-          bottom = Math.min(bottom, pr.bottom);
-        }
-        if (right - left <= 1 || bottom - top <= 1) {
-          return true;
-        }
-      }
-      if (s.position === 'fixed') {
+  const framesOf = (el: Element): Frame[] => {
+    const frames: Frame[] = [];
+    for (let node: Element | null = el; node && style(node).position !== 'fixed'; ) {
+      node = node.parentElement;
+      if (!node || node === document.body || node === document.documentElement) {
         break;
       }
+      const s = style(node);
+      const [clipsX, clipsY] = [CLIPPING.includes(s.overflowX), CLIPPING.includes(s.overflowY)];
+      if (clipsX || clipsY) {
+        const r = node.getBoundingClientRect();
+        frames.push({
+          left: clipsX ? r.left : Number.NEGATIVE_INFINITY,
+          top: clipsY ? r.top : Number.NEGATIVE_INFINITY,
+          right: clipsX ? r.right : Number.POSITIVE_INFINITY,
+          bottom: clipsY ? r.bottom : Number.POSITIVE_INFINITY,
+        });
+      }
     }
-    return false;
+    return frames;
+  };
+  /** Null when nothing is left of it: collapsed accordions, carousel slides off the track. */
+  const clipped = (el: Element): DOMRect | null => {
+    const { left, top, right, bottom } = framesOf(el).reduce<Frame>(
+      (part, frame) => ({
+        left: Math.max(part.left, frame.left),
+        top: Math.max(part.top, frame.top),
+        right: Math.min(part.right, frame.right),
+        bottom: Math.min(part.bottom, frame.bottom),
+      }),
+      el.getBoundingClientRect(),
+    );
+    return right - left <= 1 || bottom - top <= 1
+      ? null
+      : new DOMRect(left, top, right - left, bottom - top);
+  };
+  const cropped = (el: Element): DOMRect => {
+    const side = (from: number, to: number, start: number, end: number): [number, number] =>
+      (from > start + 1 && to > end + 1) || (from < start - 1 && to < end - 1)
+        ? [from, to]
+        : [Math.max(from, start), Math.min(to, end)];
+    const screen = {
+      left: 0,
+      top: Number.NEGATIVE_INFINITY,
+      right: document.documentElement.clientWidth,
+      bottom: Number.POSITIVE_INFINITY,
+    };
+    let { left, top, right, bottom } = el.getBoundingClientRect();
+    for (const frame of [...framesOf(el), screen]) {
+      [left, right] = side(left, right, frame.left, frame.right);
+      [top, bottom] = side(top, bottom, frame.top, frame.bottom);
+    }
+    return new DOMRect(left, top, right - left, bottom - top);
   };
   /** Visible and actually on screen: what a shopper can see and tap. */
-  const shown = (el: Element): boolean => visible(el) && !clippedAway(el);
+  const shown = (el: Element): boolean => visible(el) && clipped(el) !== null;
+  const drawnPart = (el: Element): DOMRect | null => (rendered(el) ? clipped(el) : null);
   // Current scroll offset at measurement time: hit-testing below scrolls the page.
   const box = (r: DOMRect): Box => ({
     x: Math.round(r.left + window.scrollX),
@@ -148,5 +186,5 @@ export function pageTools(): PageTools {
     });
     return inner ?? root;
   };
-  return { style, visible, shown, box, selectorOf, scroller };
+  return { style, visible, shown, drawnPart, cropped, box, selectorOf, scroller };
 }

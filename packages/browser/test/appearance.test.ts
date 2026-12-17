@@ -40,6 +40,69 @@ nav a{margin-right:12px}
 <button class="chat">Chat</button>
 </body></html>`;
 
+/** The ways themes have of drawing things, from stores audited so far. */
+const THEMED = `<!doctype html><html><head><style>
+*{box-sizing:border-box}body{margin:0;background:#f3ebe1;font:16px/24px Inter,sans-serif;color:#222222}
+a{color:inherit;text-decoration:none}section{position:relative;min-height:80px;padding:20px 40px}
+.back{position:absolute;inset:0;z-index:-2;background:#2f1d11}
+.visually-hidden{position:absolute;overflow:hidden;width:1px;height:1px;clip:rect(0 0 0 0)}
+.tall{height:1200px}
+.word{display:inline-block;margin-right:5px}.letter{display:inline-block}
+.layered{position:relative;display:inline-block;padding:12px 32px}
+.layered i{position:absolute;inset:0;z-index:0;background:#111111;border-radius:8px}
+.layered span{position:relative;color:#ffffff}
+.filled,.waiting{position:relative;z-index:0;display:inline-block;padding:12px 32px}
+.filled::before,.waiting::before{content:"";position:absolute;inset:0;z-index:-1;background:#336699}
+.waiting::before{transform:scaleX(0)}
+.outlined{position:relative;display:inline-block;padding:12px 32px}
+.outlined::after{content:"";position:absolute;inset:0;border:2px solid #cc0000}
+.chooser{position:relative;display:inline-block;padding:12px 32px;border:1px solid #333333;background:#ffffff}
+.chooser i{position:absolute;inset:2px;background:#fdfaf5}.chooser span{position:relative}
+.line{display:inline-block;background:linear-gradient(#222222,#222222) no-repeat 0 100%/100% 1px}
+.later{display:inline-block;background:linear-gradient(#222222,#222222) no-repeat 0 100%/0 1px}
+.layer-line{position:relative;display:inline-block}
+.layer-line::after{content:"";position:absolute;left:0;bottom:0;width:100%;height:1px;background:#222222}
+.quiet{border-bottom:1px solid transparent}.bordered{border-bottom:1px solid #222222}
+.divided{background:linear-gradient(#cccccc,#cccccc) no-repeat 50% 0/calc(100% - 80px) 1px}
+.photo{position:relative;width:300px;height:200px;overflow:hidden}
+.photo img{width:340px;height:260px;margin:-20px}
+.tag{position:absolute;left:12px;bottom:12px;padding:4px 8px;background:#ffffff;pointer-events:none}
+.slides{position:relative;height:100px}.slide{position:absolute;inset:0;background:#ffffff}
+.row{display:flex;width:600px;overflow:hidden}.row img{flex:none;width:250px;height:100px}
+.faded{opacity:.5}
+.drawer{position:fixed;top:0;left:100%;width:300px;height:300px}
+</style></head><body>
+<section><div class="back"></div><p>On a layer behind the page</p></section>
+<div class="tall"></div>
+<section class="divided"><h2><span class="visually-hidden">Explore by Category</span><span aria-hidden="true"
+  ><span class="word"><span class="letter">E</span><span class="letter">x</span><span class="letter">plore</span></span
+  ><span class="word">by</span><span class="word">Category</span></span></h2></section>
+<section>
+  <a class="layered" href="#"><i></i><span>Buy now</span></a>
+  <a class="filled" href="#">Filled</a>
+  <a class="waiting" href="#">Waiting</a>
+  <a class="outlined" href="#">Outlined</a>
+  <label class="chooser"><i></i><span>Large</span></label>
+</section>
+<section>
+  <a class="line" href="#">View all</a>
+  <a class="later" href="#">Only when pointed at</a>
+  <a class="layer-line" href="#">Our story</a>
+  <p><a class="bordered" href="#">Read more</a></p>
+  <p><a class="quiet" href="#">Plain until pointed at</a></p>
+</section>
+<section>
+  <div class="photo"><img src="${PIXEL}"><span class="tag" aria-hidden="true">Full view</span></div>
+  <div class="slides">
+    <div class="slide" aria-hidden="true">The slide below</div>
+    <div class="slide">The slide on top</div>
+  </div>
+  <div class="row"><img src="${PIXEL}"><img src="${PIXEL}"><img src="${PIXEL}"><img src="${PIXEL}"></div>
+</section>
+<section class="faded"><p>Half there</p></section>
+<div class="drawer"><img src="${PIXEL}" width="200" height="200"><p>In the drawer</p></div>
+</body></html>`;
+
 describe('what a page looks like (P10-03)', () => {
   let browser: Browser;
   let page: PageAppearance;
@@ -138,6 +201,83 @@ describe('what a page looks like (P10-03)', () => {
   it('turns modern color notations into screen colors', () => {
     expect(text('Sale')?.style.color).toMatch(/^#[0-9a-f]{6}$/);
     expect(text('Sale')?.style.color).not.toBe('#000000');
+  });
+
+  describe('drawn the way themes do', () => {
+    let themed: PageAppearance;
+    let left: { scrollY: number; sheets: number };
+    const find = (words: string) => themed.texts.find((each) => each.text === words);
+    const around = (words: string) => themed.boxes[find(words)?.paintedBy ?? -1];
+
+    beforeAll(async () => {
+      const tab = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+      await tab.setContent(THEMED);
+      themed = await inPage(tab, collectAppearance, { ignore: [] });
+      left = await tab.evaluate(() => ({
+        scrollY: window.scrollY,
+        sheets: document.adoptedStyleSheets.length,
+      }));
+      await tab.close();
+    });
+
+    it('reads what the eye sees, not what screen readers are told', () => {
+      const texts = themed.texts.filter(({ partOf }) => partOf === null).map(({ text }) => text);
+      // A heading cut into words and letters is one text; a label on a photo is there.
+      expect(texts).toContain('Explore by Category');
+      expect(texts).toContain('Full view');
+      expect(find('Explore by Category')?.heading).toBe(2);
+      // A slide under another one isn't, nor a drawer beside the screen.
+      expect(texts).toContain('The slide on top');
+      expect(texts).not.toContain('The slide below');
+      expect(texts).not.toContain('In the drawer');
+      expect(themed.texts.filter(({ text }) => text.length === 1)).toEqual([]);
+    });
+
+    it('finds the color behind a text wherever the theme puts it', () => {
+      expect(find('On a layer behind the page')?.background).toBe('#2f1d11');
+      expect(find('Buy now')?.background).toBe('#111111');
+      expect(find('Filled')?.background).toBe('#336699');
+      expect(find('Full view')?.background).toBe('#ffffff');
+      // A fill that waits for the pointer isn't there, and a thin line is no background.
+      expect(find('Waiting')?.background).toBe('#f3ebe1');
+      expect(find('Explore by Category')?.background).toBe('#f3ebe1');
+    });
+
+    it('finds the box around a text when a layer draws it', () => {
+      expect(around('Buy now')).toMatchObject({ fill: '#111111', radius: 8, box: { height: 48 } });
+      expect(around('Filled')).toMatchObject({ fill: '#336699' });
+      expect(around('Outlined')).toMatchObject({ stroke: { weight: 2, color: '#cc0000' } });
+      expect(find('Waiting')?.paintedBy).toBeNull();
+      // The box is the one with the border, not the highlight that fills it.
+      expect(around('Large')).toMatchObject({ stroke: { weight: 1, color: '#333333' } });
+      expect(find('Large')?.background).toBe('#fdfaf5');
+    });
+
+    it('knows an underline however it is drawn, and doesn’t take it for a box', () => {
+      for (const words of ['View all', 'Our story', 'Read more']) {
+        expect(find(words)).toMatchObject({ paintedBy: null, style: { decoration: 'UNDERLINE' } });
+      }
+      for (const words of ['Only when pointed at', 'Plain until pointed at']) {
+        expect(find(words)?.style.decoration).toBe('NONE');
+      }
+    });
+
+    it('measures pictures as their frame shows them, and whole where they leave the row', () => {
+      expect(themed.pictures.map(({ box: { width, height } }) => [width, height])).toEqual([
+        [300, 200],
+        [250, 100],
+        [250, 100],
+        [250, 100],
+      ]);
+    });
+
+    it('sees translucent texts as they look', () => {
+      expect(find('Half there')?.style.color).toBe('#22222280');
+    });
+
+    it('leaves the page as it was', () => {
+      expect(left).toEqual({ scrollY: 0, sheets: 0 });
+    });
   });
 
   it('skips mask selectors with a typo', async () => {
