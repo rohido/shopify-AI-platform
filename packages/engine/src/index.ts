@@ -32,6 +32,7 @@ export * from './runner.js';
 export * from './scripts.js';
 export * from './secrets.js';
 export * from './storefront/facts.js';
+export * from './storefront/offers.js';
 export * from './storefront/rules.js';
 export * from './storefront/types.js';
 export * from './storefront/visibility.js';

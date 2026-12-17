@@ -107,11 +107,12 @@ describe('store sync against the mock Shopify', () => {
       skipped: 0,
       warnings: [],
       counts: {
-        locations: 2,
+        locations: 3,
         products: 14,
         variants: 21,
         media: 14,
-        inventoryLevels: 42,
+        // Product 14's two variants are at the fulfilment service only.
+        inventoryLevels: 40,
         collections: 3,
         blogs: 1,
         articles: 3,
@@ -119,6 +120,8 @@ describe('store sync against the mock Shopify', () => {
       },
     });
     expect(data.batches).toBeGreaterThan(6);
+    // Shopify leaves out the places of fulfilment services unless it is asked for them.
+    expect(data.locations.map((place) => place.name)).toContain('Partner fulfilment centre');
 
     const product = (n: number) =>
       data.products.find((p) => p.product.handle === `demo-product-${n}`);

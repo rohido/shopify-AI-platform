@@ -55,6 +55,12 @@ export function cdnImageUrl(url: string, width: number): string {
 /** A paused store shows its pages but takes no orders: its checkout is off. */
 export const isPaused = (planName: string | null): boolean => planName?.toLowerCase() === 'paused';
 
+/**
+ * “Home page”, the collection every store starts with: themes take from it what their home page shows,
+ * and nobody is meant to browse it.
+ */
+export const isHomePageCollection = (handle: string): boolean => handle === 'frontpage';
+
 /** The numeric id storefront URLs use for a Shopify GID (`?variant=123`); null for other ids. */
 export function storefrontId(externalId: string): string | null {
   return /^gid:\/\/shopify\/[A-Za-z]+\/(\d+)/.exec(externalId)?.[1] ?? null;

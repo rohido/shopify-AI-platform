@@ -4,6 +4,8 @@ import type { Finding, Rule } from '../../types.js';
 import { defineRule } from '../../types.js';
 import { summaryRule, variantRule } from '../factories.js';
 import {
+  isGoods,
+  isOpen,
   levelsOf,
   levelsTable,
   liveProducts,
@@ -24,13 +26,15 @@ const trackedVariants = (input: StoreAuditInput) =>
       .map((variant) => ({ product, variant })),
   );
 
-/** Locations that can ship online orders. */
-const fulfilsOnline = (input: StoreAuditInput, level: StoreInventoryLevel): boolean => {
-  const location = locationsById(input).get(level.locationExternalId);
-  return Boolean(location?.isActive && location.fulfillsOnlineOrders);
-};
+/** Locations that can ship online orders, as far as we know: one we know nothing of gets the benefit. */
+const fulfilsOnline = (input: StoreAuditInput, level: StoreInventoryLevel): boolean =>
+  isOpen(input, level) &&
+  (locationsById(input).get(level.locationExternalId)?.fulfillsOnlineOrders ?? true);
 
 const available = (level: StoreInventoryLevel): number => level.quantities.available ?? 0;
+
+const totalAvailable = (levels: readonly StoreInventoryLevel[]): number =>
+  levels.reduce((sum, level) => sum + available(level), 0);
 
 /** One issue per inventory level (variant × location) that fails `check`. */
 function levelRule(spec: {
@@ -103,10 +107,8 @@ export const zeroAvailable = variantRule({
   appliesTo: ({ variant }, input) =>
     variant.inventoryTracked && levelsOf(input, variant).length > 0,
   check: ({ product, variant }, input, { madeToOrderTags }) => {
-    const levels = levelsOf(input, variant).filter(
-      (level) => locationsById(input).get(level.locationExternalId)?.isActive ?? false,
-    );
-    const total = levels.reduce((sum, level) => sum + available(level), 0);
+    const levels = levelsOf(input, variant).filter((level) => isOpen(input, level));
+    const total = totalAvailable(levels);
     if (total > 0) {
       return null;
     }
@@ -174,26 +176,42 @@ export const stockNotFulfillable = variantRule({
   id: 'content.inventory.stock_not_fulfillable',
   severity: 'MEDIUM',
   findingType: 'WARNING',
-  title: 'Stock only at locations that can’t ship online orders',
+  title: 'In stock, but shoppers can’t buy it',
   description:
-    'All available units sit at locations that are inactive or don’t fulfil online orders, so online shoppers see the variant as unavailable.',
-  recommendation: 'Move stock to a fulfilling location or enable online fulfilment there.',
+    'The admin has units available, but the store doesn’t sell them: the location that holds them is inactive, doesn’t fulfil online orders, or doesn’t ship to where the shopper is. A store can show other countries something else than it showed this audit.',
+  recommendation:
+    'Under Settings → Locations and Settings → Shipping and delivery, check that a location with stock fulfils online orders and ships to the countries you sell to, or move stock to one that does.',
   appliesTo: ({ variant }, input) =>
     variant.inventoryTracked &&
     variant.inventoryPolicy === 'DENY' &&
     levelsOf(input, variant).some((level) => available(level) > 0),
   check: ({ variant }, input) => {
     const levels = levelsOf(input, variant);
-    const fulfillable = levels.some((level) => fulfilsOnline(input, level) && available(level) > 0);
-    return fulfillable
-      ? null
-      : {
-          detail: 'No available stock at a fulfilling location',
-          evidence: [
-            levelsTable(input, levels),
-            { kind: 'text', label: 'Quantity used', value: 'available' },
-          ],
-        };
+    const shown = input.shownOffers?.get(variant.externalId);
+    // What the store itself says goes before what its locations suggest.
+    const sold =
+      shown?.available ??
+      levels.some((level) => fulfilsOnline(input, level) && available(level) > 0);
+    if (sold) {
+      return null;
+    }
+    const total = totalAvailable(levels.filter((level) => available(level) > 0));
+    return {
+      detail: `${total} available, ${shown ? 'but its page says it is sold out' : 'none at a location that ships online orders'}`,
+      evidence: [
+        levelsTable(input, levels),
+        { kind: 'text', label: 'Quantity used', value: 'available' },
+        ...(shown
+          ? [
+              {
+                kind: 'url' as const,
+                label: `Shown as sold out${shown.currency ? ` to a shopper paying in ${shown.currency}` : ''}`,
+                url: shown.pageUrl,
+              },
+            ]
+          : []),
+      ],
+    };
   },
 });
 
@@ -231,9 +249,9 @@ export const untracked = summaryRule({
     'Turn on inventory tracking for physical stock you want to protect from overselling.',
   listLabel: 'Variants',
   collect: (input) => {
-    const all = liveProducts(input).flatMap((product) =>
-      product.variants.map((variant) => ({ product, variant })),
-    );
+    const all = liveProducts(input)
+      .filter(isGoods)
+      .flatMap((product) => product.variants.map((variant) => ({ product, variant })));
     return {
       considered: all.length,
       affected: all

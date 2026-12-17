@@ -137,7 +137,8 @@ export const MOCK_EXPECTED_CONTENT_FINDINGS: readonly (readonly [string, string]
  * Deterministic demo catalogue — the seeded-defect store of the content audits (P4-10). Products
  * 1–12 each carry deliberate defects, products 13–14 are clean controls, and every expected finding
  * is listed in `MOCK_EXPECTED_CONTENT_FINDINGS`. Keep the two in sync. Products beyond 14 (large
- * catalogues for load tests) are clean.
+ * catalogues for load tests) are clean. All of product 14 is at a fulfilment service, whose place
+ * Shopify names only when asked for it: whoever doesn't ask finds the product out of stock.
  */
 export function createMockCatalog(options: MockCatalogOptions = {}): MockCatalog {
   const productCount = options.products ?? 14;
@@ -152,6 +153,16 @@ export function createMockCatalog(options: MockCatalogOptions = {}): MockCatalog
     fulfillsOnlineOrders: i === 0,
     address: { countryCode: 'US', city: i === 0 ? 'Austin' : 'Dallas' },
   }));
+
+  const service: Line = {
+    id: gid('Location', 900),
+    name: 'Partner fulfilment centre',
+    isActive: true,
+    fulfillsOnlineOrders: true,
+    isFulfillmentService: true,
+    address: { countryCode: 'US', city: 'Reno' },
+  };
+  locations.push(service);
 
   const products: MockEntity[] = [];
   const inventoryItems: MockEntity[] = [];
@@ -254,22 +265,24 @@ export function createMockCatalog(options: MockCatalogOptions = {}): MockCatalog
             sku: n === 6 || n === 7 ? 'DUP-SKU' : `SKU-${variantId}`,
             tracked: n !== 1,
           },
-          ...locations.map((location, l) => {
-            const negative = variantId === 201 && l === 1;
-            // P7: stock only at the non-fulfilling store; P11: sold out everywhere.
-            const available = negative ? -3 : n === 11 || (n === 7 && l === 0) ? 0 : 5;
-            return {
-              id: `gid://shopify/InventoryLevel/${variantId}${l}?inventory_item_id=${variantId}`,
-              location: { id: location.id },
-              quantities: [
-                { name: 'available', quantity: available },
-                { name: 'on_hand', quantity: negative ? 0 : available },
-                { name: 'committed', quantity: negative ? 3 : 0 },
-                { name: 'incoming', quantity: 0 },
-              ],
-              __parentId: itemId,
-            };
-          }),
+          ...(n === 14 ? [service] : locations.filter((place) => place !== service)).map(
+            (location, l) => {
+              const negative = variantId === 201 && l === 1;
+              // P7: stock only at the non-fulfilling store; P11: sold out everywhere.
+              const available = negative ? -3 : n === 11 || (n === 7 && l === 0) ? 0 : 5;
+              return {
+                id: `gid://shopify/InventoryLevel/${variantId}${l}?inventory_item_id=${variantId}`,
+                location: { id: location.id },
+                quantities: [
+                  { name: 'available', quantity: available },
+                  { name: 'on_hand', quantity: negative ? 0 : available },
+                  { name: 'committed', quantity: negative ? 3 : 0 },
+                  { name: 'incoming', quantity: 0 },
+                ],
+                __parentId: itemId,
+              };
+            },
+          ),
         ],
       });
     }
@@ -745,8 +758,11 @@ export async function startMockShopify(options: MockShopifyOptions): Promise<Moc
       return;
     }
     if (query.includes('locations(')) {
+      const nodes = query.includes('includeLegacy: true')
+        ? catalog.locations
+        : catalog.locations.filter((place) => !place.isFulfillmentService);
       reply('locations', {
-        locations: { pageInfo: { hasNextPage: false, endCursor: null }, nodes: catalog.locations },
+        locations: { pageInfo: { hasNextPage: false, endCursor: null }, nodes },
       });
       return;
     }

@@ -12,10 +12,10 @@ import { expectedFor, isAutomated } from './collection-conditions.js';
 import {
   isBlank,
   isImage,
+  isOpen,
   isPublishedOn,
   levelsOf,
   liveProducts,
-  locationsById,
   parseMoney,
   valueKey,
 } from './helpers.js';
@@ -100,11 +100,8 @@ export function productFacts(input: StoreAuditInput): ProductFacts {
 }
 
 export function inventoryFacts(input: StoreAuditInput): InventoryFacts {
-  const locations = locationsById(input);
   const activeLevels = (variant: AuditVariant): StoreInventoryLevel[] =>
-    levelsOf(input, variant).filter(
-      (level) => locations.get(level.locationExternalId)?.isActive ?? false,
-    );
+    levelsOf(input, variant).filter((level) => isOpen(input, level));
   const totalAvailable = (variant: AuditVariant) =>
     activeLevels(variant).reduce((sum, level) => sum + (level.quantities.available ?? 0), 0);
   const live = liveProducts(input);

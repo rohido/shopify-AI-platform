@@ -44,6 +44,8 @@ export interface StoreProduct {
   productType: string | null;
   category: string | null;
   status: ProductStatus;
+  /** Sold as a balance, not as goods: it needs no SKU and no tax, and its variants are amounts. */
+  isGiftCard: boolean;
   tags: string[];
   publishedAt: string | null;
   onlineStoreUrl: string | null;

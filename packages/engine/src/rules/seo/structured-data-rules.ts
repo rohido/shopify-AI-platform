@@ -5,6 +5,12 @@ import {
   type StructuredOffer,
   type StructuredProduct,
 } from '@qa/core';
+import {
+  PURCHASABLE_OFFERS,
+  productHandleOf,
+  UNAVAILABLE_OFFERS,
+  variantOffered,
+} from '../../storefront/offers.js';
 import type {
   AuditPage,
   CrawlAuditInput,
@@ -47,17 +53,6 @@ const AVAILABILITY = new Set([
   'MadeToOrder',
   'Reserved',
 ]);
-const PURCHASABLE = new Set([
-  'InStock',
-  'LimitedAvailability',
-  'OnlineOnly',
-  'PreOrder',
-  'PreSale',
-  'BackOrder',
-  'MadeToOrder',
-]);
-const UNAVAILABLE = new Set(['OutOfStock', 'SoldOut', 'Discontinued']);
-
 const amount = (value: string | null): number | null =>
   value !== null && PRICE.test(value.trim()) ? Number(value) : null;
 const number = (value: string | null): number | null => {
@@ -422,42 +417,6 @@ export const schemaArticleIncomplete = pageRule({
 
 // ---------- cross-check with the Admin catalogue ----------
 
-/** `/products/<handle>` (also collection-scoped and market-prefixed paths). */
-function handleOf(url: string): string | null {
-  try {
-    const match = /\/products\/([^/]+)\/?$/.exec(new URL(url).pathname);
-    return match?.[1] ? decodeURIComponent(match[1]).toLowerCase() : null;
-  } catch {
-    return null;
-  }
-}
-
-function variantParam(url: string | null): string | null {
-  if (!url) {
-    return null;
-  }
-  try {
-    return new URL(url).searchParams.get('variant');
-  } catch {
-    return null;
-  }
-}
-
-/** The Admin variant an offer describes: by `?variant=`, then SKU, then the only variant. */
-function variantFor(offer: StructuredOffer, product: StoreOfferProduct): StoreOfferVariant | null {
-  const id = variantParam(offer.url);
-  if (id) {
-    return product.variants.find((variant) => variant.storefrontId === id) ?? null;
-  }
-  if (offer.sku) {
-    const bySku = product.variants.filter((variant) => variant.sku === offer.sku);
-    if (bySku.length === 1) {
-      return bySku[0] ?? null;
-    }
-  }
-  return product.variants.length === 1 ? (product.variants[0] ?? null) : null;
-}
-
 interface Comparison {
   page: AuditPage;
   admin: StoreOfferProduct;
@@ -477,7 +436,7 @@ function comparisons(input: CrawlAuditInput): Comparison[] {
     if (!judged(page) || !isProductPage(page) || products(page).length === 0) {
       return [];
     }
-    const handle = handleOf(documentUrl(page));
+    const handle = productHandleOf(documentUrl(page));
     const admin = handle ? byHandle.get(handle) : undefined;
     return admin ? [{ page, admin, items: products(page) }] : [];
   });
@@ -582,7 +541,7 @@ export const schemaPriceMismatch = crossCheckRule({
           continue;
         }
         comparable += 1;
-        const variant = variantFor(offer, admin);
+        const variant = variantOffered(offer, admin.variants);
         if (variant) {
           if (!samePrice(value, Number(variant.price))) {
             rows.push([
@@ -634,11 +593,11 @@ const STOCK_LABEL: Record<AdminStock, string> = {
   SOLD_OUT: 'sold out',
 };
 
-/** Only definite contradictions: stock at locations that can't ship may legitimately read "sold out". */
+/** Only definite contradictions: “sold out” with stock in the admin is the inventory audit's to judge. */
 function contradicts(availability: string, stock: AdminStock): boolean {
   return (
-    (PURCHASABLE.has(availability) && stock === 'SOLD_OUT') ||
-    (UNAVAILABLE.has(availability) && stock === 'ALWAYS')
+    (PURCHASABLE_OFFERS.has(availability) && stock === 'SOLD_OUT') ||
+    (UNAVAILABLE_OFFERS.has(availability) && stock === 'ALWAYS')
   );
 }
 
@@ -669,7 +628,7 @@ export const schemaAvailabilityMismatch = crossCheckRule({
           continue;
         }
         comparable += 1;
-        const variant = variantFor(offer, admin);
+        const variant = variantOffered(offer, admin.variants);
         if (variant) {
           const stock = stockOf(variant);
           if (contradicts(availability, stock)) {

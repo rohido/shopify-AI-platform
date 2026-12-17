@@ -131,26 +131,15 @@ export class ContentAuditService {
         result: { reason: 'AI_UNAVAILABLE', message: 'No AI provider is configured' },
       };
     }
-    const input =
-      jobType === 'media-audit'
-        ? await this.withImages(loaded)
-        : jobType === 'ai-content'
-          ? {
-              ...loaded,
-              contentReviews: await this.reviews.review(loaded, {
-                organizationId: run.organizationId,
-                projectId: run.projectId,
-                testRunId,
-              }),
-            }
-          : loaded;
+    const context = {
+      testRunId,
+      organizationId: run.organizationId,
+      projectId: run.projectId,
+      configuration,
+    };
+    const input = await this.completed(jobType, loaded, context);
     return this.audit.execute({
-      context: {
-        testRunId,
-        organizationId: run.organizationId,
-        projectId: run.projectId,
-        configuration,
-      },
+      context,
       module: 'CONTENT',
       rules: CONTENT_RULES_BY_JOB[jobType],
       input,
@@ -158,6 +147,35 @@ export class ContentAuditService {
       complete: true,
       facts: (result) => FACTS[jobType](input, result),
     });
+  }
+
+  /** What some sub-modules need besides the snapshot of the store. */
+  private async completed(
+    jobType: ContentJobType,
+    loaded: StoreAuditInput,
+    scope: { testRunId: string; organizationId: string; projectId: string },
+  ): Promise<StoreAuditInput> {
+    const { testRunId, organizationId, projectId } = scope;
+    switch (jobType) {
+      case 'media-audit':
+        return this.withImages(loaded);
+      case 'inventory-audit':
+        return {
+          ...loaded,
+          shownOffers: await this.loader.shownOffers(testRunId, loaded.products),
+        };
+      case 'ai-content':
+        return {
+          ...loaded,
+          contentReviews: await this.reviews.review(loaded, {
+            organizationId,
+            projectId,
+            testRunId,
+          }),
+        };
+      default:
+        return loaded;
+    }
   }
 
   /** The media audit also measures images: original file sizes and downloaded copies (P8-04). */

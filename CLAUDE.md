@@ -241,6 +241,9 @@ docs/           PLAN.md (status), DECISIONS.md (why), guides, API reference (gen
   no finding. A picture goes through `pixelCount` before anything decodes it.
 - Every Chromium starts in `packages/browser/src/launch.ts`, with its sandbox. In a container that needs
   `infra/server/chromium-seccomp.json`; “No usable sandbox” means that profile is missing, not that the sandbox should go.
+- “In stock” and “for sale” are two things (S-020). Shopify names the places of fulfilment services only when
+  asked for “legacy” locations, and a store sells stock only where it ships: its page (`shownOffers`, from the
+  structured data) goes before anything worked out from locations. A location the data doesn't mention counts as open.
 - A picture is blurry when its crispest edges are wide (`edgeWidth`), never because it has few of them. After a change,
   measure real product photos and blurred copies of them, not only drawn scenes.
 - Storefront cookies come from `session.storefrontCookies()` (unlocked in the browser on first

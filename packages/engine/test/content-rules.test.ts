@@ -339,6 +339,28 @@ describe('product rules', () => {
   });
 });
 
+describe('gift cards', () => {
+  it('are no goods: no SKU, no tax, no tracking, and amounts far apart are fine', () => {
+    const amounts = ['10.00', '25.00', '50.00', '500.00'];
+    const card = (isGiftCard: boolean) =>
+      storeInput({
+        products: [
+          productWithVariants(amounts, { isGiftCard }, (index) => ({
+            sku: null,
+            taxable: false,
+            inventoryTracked: false,
+            price: amounts[index] ?? '0',
+          })),
+        ],
+      });
+    const rules = [P.skuMissing, P.variantPriceOutlier, P.taxNonTaxable, I.untracked];
+    const found = (isGiftCard: boolean) =>
+      rules.map((rule) => runContent(rule, card(isGiftCard)).findings.length);
+    expect(found(false)).toEqual([4, 1, 1, 1]);
+    expect(found(true)).toEqual([0, 0, 0, 0]);
+  });
+});
+
 describe('inventory rules', () => {
   const stock = (available: number, extra: Record<string, number> = {}) => ({
     available,
@@ -420,6 +442,57 @@ describe('inventory rules', () => {
       stranded.externalId,
     ]);
     expect(runContent(I.locationImbalance, data).findings).toEqual([]);
+  });
+
+  it('believes the store’s own pages before its locations', () => {
+    const shop = 'gid://shopify/Location/9';
+    const [soldOut, sold, unseen] = [variant(), variant(), variant()];
+    const products = [soldOut, sold, unseen].map((item) => product({ variants: [item] }));
+    const shown = (index: number, available: boolean) => ({
+      available,
+      pageUrl: products[index]?.onlineStoreUrl ?? '',
+      currency: 'INR',
+    });
+    const data = storeInput({
+      products,
+      locations: [
+        location(),
+        location({ externalId: shop, name: 'Pop-up', fulfillsOnlineOrders: false }),
+      ],
+      inventoryLevels: [
+        // The warehouse has it, but ships nowhere near the shopper.
+        level(soldOut, stock(20)),
+        // Only the pop-up has it, and yet the page sells it.
+        level(sold, stock(3), shop),
+        level(unseen, stock(3), shop),
+      ],
+      shownOffers: new Map([
+        [soldOut.externalId, shown(0, false)],
+        [sold.externalId, shown(1, true)],
+      ]),
+    });
+    const { findings } = runContent(I.stockNotFulfillable, data);
+    expect(findings.map((f) => [f.entityKey, f.detail])).toEqual([
+      [soldOut.externalId, '20 available, but its page says it is sold out'],
+      [unseen.externalId, '3 available, none at a location that ships online orders'],
+    ]);
+    expect(findings[0]?.evidence).toContainEqual({
+      kind: 'url',
+      label: 'Shown as sold out to a shopper paying in INR',
+      url: products[0]?.onlineStoreUrl,
+    });
+    // It is in stock all the same: out of stock would be another story.
+    expect(runContent(I.zeroAvailable, data).findings).toEqual([]);
+  });
+
+  it('counts stock at a place it doesn’t know, instead of calling it none', () => {
+    const item = variant();
+    const data = storeInput({
+      products: [product({ variants: [item] })],
+      inventoryLevels: [level(item, stock(0)), level(item, stock(8), 'gid://shopify/Location/77')],
+    });
+    expect(runContent(I.zeroAvailable, data).findings).toEqual([]);
+    expect(runContent(I.stockNotFulfillable, data).findings).toEqual([]);
   });
 
   it('flags tracked variants without inventory records', () => {

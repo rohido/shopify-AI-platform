@@ -12,8 +12,8 @@ import {
   excerpt,
   gtinCheck,
   isBlank,
+  isGoods,
   isImage,
-  isLive,
   isPublishedOn,
   liveProducts,
   parseMoney,
@@ -295,7 +295,8 @@ export const variantPriceOutlier = productRule({
     ratio: z.number().min(1.5).max(100).default(3),
     minVariants: z.number().int().min(2).max(100).default(3),
   }),
-  appliesTo: (item, _input, { minVariants }) => item.variants.length >= minVariants,
+  appliesTo: (item, _input, { minVariants }) =>
+    isGoods(item) && item.variants.length >= minVariants,
   check: (item, _input, { ratio }) => {
     const priced = item.variants
       .map((variant) => ({ variant, amount: parseMoney(variant.price) }))
@@ -342,7 +343,8 @@ export const skuMissing = variantRule({
     'SKUs connect variants to fulfilment, inventory and accounting systems; variants without one are hard to track.',
   recommendation: 'Give every variant a unique SKU.',
   options: z.object({ onlyTracked: z.boolean().default(false) }),
-  appliesTo: ({ variant }, _input, { onlyTracked }) => !onlyTracked || variant.inventoryTracked,
+  appliesTo: ({ product: item, variant }, _input, { onlyTracked }) =>
+    isGoods(item) && (!onlyTracked || variant.inventoryTracked),
   check: ({ variant }) => (isBlank(variant.sku) ? { evidence: NONE } : null),
 });
 
@@ -654,7 +656,7 @@ export const taxNonTaxable = summaryRule({
   recommendation: 'Confirm with your tax settings or advisor that these products are exempt.',
   listLabel: 'Products',
   collect: (input) => {
-    const live = input.products.filter(isLive);
+    const live = liveProducts(input).filter(isGoods);
     return {
       considered: live.length,
       affected: live

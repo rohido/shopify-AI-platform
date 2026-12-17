@@ -40,8 +40,12 @@ export const SHOP_INFO_QUERY = `query ShopInfo {
   }
 }`;
 
+/**
+ * “Legacy” is Shopify's word for the places of fulfilment services: a warehouse of somebody else, a
+ * dropshipper. They are left out unless asked for, and stock kept there would look like none at all.
+ */
 export const LOCATIONS_QUERY = `query Locations($cursor: String) {
-  locations(first: 100, after: $cursor, includeInactive: true) {
+  locations(first: 100, after: $cursor, includeInactive: true, includeLegacy: true) {
     pageInfo {
       hasNextPage
       endCursor
@@ -291,6 +295,7 @@ const PRODUCTS_BULK = `{
         vendor
         productType
         status
+        isGiftCard
         tags
         createdAt
         updatedAt

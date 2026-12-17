@@ -15,6 +15,9 @@ export const isLive = (product: AuditProduct): boolean =>
 export const liveProducts = (input: StoreAuditInput): AuditProduct[] =>
   input.products.filter(isLive);
 
+/** Goods, as opposed to gift cards: those need no SKU, no stock and no tax, and cost what they are worth. */
+export const isGoods = (product: AuditProduct): boolean => !product.isGiftCard;
+
 /** Same value regardless of case and spacing. */
 export const valueKey = (value: string): string => value.trim().replace(/\s+/g, ' ').toLowerCase();
 
@@ -100,6 +103,10 @@ export const collectionsByHandle = memo(
 
 export const levelsOf = (input: StoreAuditInput, variant: AuditVariant): StoreInventoryLevel[] =>
   variant.inventoryItemId ? (levelsByItem(input).get(variant.inventoryItemId) ?? []) : [];
+
+/** Whether the place of a stock level is in use; one the store's data doesn't mention counts as such. */
+export const isOpen = (input: StoreAuditInput, level: StoreInventoryLevel): boolean =>
+  locationsById(input).get(level.locationExternalId)?.isActive ?? true;
 
 /** Whether a variant can be bought now: stock somewhere, untracked, or overselling allowed. */
 export function isPurchasable(input: StoreAuditInput, variant: AuditVariant): boolean {

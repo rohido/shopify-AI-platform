@@ -16,7 +16,7 @@ import {
   type StorefrontPage,
   variantPurchasable,
 } from '@qa/engine';
-import { adminUrl, storefrontId } from '@qa/shopify';
+import { adminUrl, isHomePageCollection, storefrontId } from '@qa/shopify';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 
@@ -171,6 +171,7 @@ export class StorefrontInputLoader {
         return {
           ...base(row),
           kind: 'COLLECTION',
+          listed: !isHomePageCollection(row.handle),
           hiddenBecause: collectionHiddenBecause({
             publications: asArray<ChannelPublication>(row.publications),
           }),

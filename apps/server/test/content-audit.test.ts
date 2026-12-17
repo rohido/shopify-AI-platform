@@ -162,8 +162,9 @@ describe('Content & Store Data audit (Phase 4)', () => {
     });
     const inventory = results.facts.find((facts) => facts.kind === 'CONTENT_INVENTORY');
     expect(inventory?.kind === 'CONTENT_INVENTORY' && inventory.byLocation).toEqual([
-      expect.objectContaining({ name: 'Store 1', fulfillsOnlineOrders: false, levels: 21 }),
-      expect.objectContaining({ name: 'Warehouse', fulfillsOnlineOrders: true, levels: 21 }),
+      expect.objectContaining({ name: 'Partner fulfilment centre', levels: 2, available: 10 }),
+      expect.objectContaining({ name: 'Store 1', fulfillsOnlineOrders: false, levels: 19 }),
+      expect.objectContaining({ name: 'Warehouse', fulfillsOnlineOrders: true, levels: 19 }),
     ]);
 
     // Product findings carry the source record with a Shopify admin deep link.
@@ -272,7 +273,7 @@ describe('Content & Store Data audit (Phase 4)', () => {
     expect(products).toHaveLength(15);
     expect((await csv(`/projects/${projectId}/store/export/variants`)).length).toBe(22);
     const inventory = await csv(`/projects/${projectId}/store/export/inventory`);
-    expect(inventory).toHaveLength(43);
+    expect(inventory).toHaveLength(41);
     expect(inventory.some((line) => line.includes(',Store 1,true,-3,0,3,0,'))).toBe(true);
     expect((await csv(`/projects/${projectId}/store/export/collections`)).length).toBe(4);
     expect((await csv(`/projects/${projectId}/store/export/articles`)).length).toBe(4);

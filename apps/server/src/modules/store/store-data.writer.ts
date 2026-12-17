@@ -75,6 +75,7 @@ export class StoreDataWriter implements StoreSyncSink {
             productType: product.productType,
             category: product.category,
             status: product.status,
+            isGiftCard: product.isGiftCard,
             tags: product.tags,
             publishedAt: date(product.publishedAt),
             onlineStoreUrl: product.onlineStoreUrl,

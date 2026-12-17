@@ -110,6 +110,7 @@ export function product(overrides: Partial<AuditProduct> = {}): AuditProduct {
     productType: 'Shirts',
     category: 'Apparel & Accessories > Clothing > Shirts',
     status: 'ACTIVE',
+    isGiftCard: false,
     tags: ['cotton'],
     publishedAt: '2026-01-01T00:00:00Z',
     onlineStoreUrl: `https://demo-store.com/products/organic-shirt-${n}`,

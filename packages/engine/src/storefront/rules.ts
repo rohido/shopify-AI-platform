@@ -279,7 +279,7 @@ export function recordPath(record: CatalogRecord): string {
   }
 }
 
-/** Live records meant to be found by browsing (unlisted products are kept out on purpose). */
+/** Live records meant to be found by browsing (some are kept out on purpose: see `listed`). */
 export const browsable = (record: CatalogRecord): boolean =>
   record.hiddenBecause === null && record.listed;
 

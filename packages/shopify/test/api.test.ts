@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { adminUrl, isPaused, storefrontId } from '../src/index.js';
+import { adminUrl, isHomePageCollection, isPaused, storefrontId } from '../src/index.js';
+
+describe('the collection every store starts with', () => {
+  it('is known by its handle, whatever it is called', () => {
+    expect(isHomePageCollection('frontpage')).toBe(true);
+    expect(isHomePageCollection('home-page')).toBe(false);
+  });
+});
 
 describe('Shopify ids', () => {
   it('turn a GID into the id storefront URLs use', () => {

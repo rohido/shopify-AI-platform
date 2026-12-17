@@ -808,6 +808,7 @@ model Product {
   productType           String?       @map("product_type")
   category              String?
   status                ProductStatus
+  isGiftCard            Boolean       @default(false) @map("is_gift_card")
   tags                  String[]
   publishedAt           DateTime?     @map("published_at") @db.Timestamptz(3)
   onlineStoreUrl        String?       @map("online_store_url")

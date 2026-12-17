@@ -9,6 +9,7 @@ import type {
   StoreVariant,
 } from '@qa/core';
 import type { ContentIssue } from '../ai/content-quality.js';
+import type { ShownOffer } from '../storefront/offers.js';
 
 /**
  * Rich-text HTML (descriptions, article bodies) reduced to what content rules judge. Produced by
@@ -82,6 +83,8 @@ export interface StoreAuditInput {
   imageBytes: Readonly<Record<string, number>>;
   /** Downloaded and measured images by URL (P8-04, a sample); empty outside the media audit. */
   imageSignals: Readonly<Record<string, ImageAnalysis>>;
+  /** What the store's pages say about a variant's stock, by its id; absent outside the inventory audit. */
+  shownOffers?: ReadonlyMap<string, ShownOffer>;
   /** The AI content review of this audit (P12-03); null/absent outside it or without AI. */
   contentReviews?: ContentReviews | null;
   /** When the store data was synced (ISO), or null if unknown. */

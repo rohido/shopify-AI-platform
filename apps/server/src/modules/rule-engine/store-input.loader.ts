@@ -2,20 +2,23 @@ import { Injectable } from '@nestjs/common';
 import type {
   ChannelPublication,
   CollectionSource,
+  PageSnapshotMetadata,
   StoreInventoryLevel,
   StoreMedia,
   StoreMetafield,
 } from '@qa/core';
 import { extractFragment } from '@qa/crawler';
-import type {
-  AuditArticle,
-  AuditCollection,
-  AuditProduct,
-  ContentJobType,
-  HtmlFacts,
-  StoreAuditInput,
+import {
+  type AuditArticle,
+  type AuditCollection,
+  type AuditProduct,
+  type ContentJobType,
+  type HtmlFacts,
+  type ShownOffer,
+  type StoreAuditInput,
+  shownOffers,
 } from '@qa/engine';
-import { adminUrl } from '@qa/shopify';
+import { adminUrl, storefrontId } from '@qa/shopify';
 import { PrismaService } from '../../common/prisma/prisma.service.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 
@@ -152,6 +155,7 @@ export class StoreInputLoader {
             productType: true,
             category: true,
             status: true,
+            isGiftCard: true,
             tags: true,
             publishedAt: true,
             onlineStoreUrl: true,
@@ -260,6 +264,7 @@ export class StoreInputLoader {
         productType: product.productType,
         category: product.category,
         status: product.status,
+        isGiftCard: product.isGiftCard,
         tags: product.tags,
         publishedAt: iso(product.publishedAt),
         onlineStoreUrl: product.onlineStoreUrl,
@@ -389,5 +394,32 @@ export class StoreInputLoader {
       snapshotAt: iso(sync?.completedAt ?? null),
       now: now.toISOString(),
     };
+  }
+
+  /** What shoppers are told about the stock of `products`, by the product pages this audit has read. */
+  async shownOffers(
+    testRunId: string,
+    products: readonly AuditProduct[],
+  ): Promise<Map<string, ShownOffer>> {
+    const snapshots = await this.prisma.pageSnapshot.findMany({
+      where: { testRunId, page: { pageType: 'PRODUCT', httpStatus: 200 } },
+      select: { metadata: true, page: { select: { url: true, finalUrl: true } } },
+    });
+    return shownOffers(
+      products.map(({ handle, variants }) => ({
+        handle,
+        variants: variants.map(({ externalId, sku }) => ({
+          externalId,
+          sku,
+          storefrontId: storefrontId(externalId),
+        })),
+      })),
+      snapshots.map(({ metadata, page }) => ({
+        url: page.finalUrl ?? page.url,
+        // Written by PagePersistenceService in the same shape; not user input.
+        products:
+          (metadata as unknown as PageSnapshotMetadata | null)?.structuredData?.products ?? [],
+      })),
+    );
   }
 }

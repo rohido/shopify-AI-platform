@@ -42,6 +42,21 @@ const NAV = [
   .map((href) => `<a href="${href}">${href}</a>`)
   .join('');
 
+/** What the theme prints when the store doesn't sell a product to whoever is looking. */
+const SOLD_OUT = `<button disabled>Sold out</button><script type="application/ld+json">${JSON.stringify(
+  {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: 'Demo Product 13',
+    offers: {
+      '@type': 'Offer',
+      price: '24.00',
+      priceCurrency: 'USD',
+      availability: 'https://schema.org/OutOfStock',
+    },
+  },
+)}</script>`;
+
 function html(title: string, body: string, resource = ''): string {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>${resource}</head>
@@ -55,11 +70,15 @@ function page(path: string): string | null {
         'Home',
         // Product 9 isn't published on the online store; article 3 is unpublished.
         '<a href="/products/demo-product-2">Two</a><a href="/products/demo-product-9">Nine</a>' +
+          '<a href="/products/demo-product-13">Thirteen</a>' +
           '<a href="/collections/on-sale">Sale</a><a href="/blogs/news/demo-article-3">Draft post</a>',
       );
     case '/products/demo-product-1':
     case '/collections/featured/products/demo-product-1':
       return html('Demo Product 1', '<p>One.</p>', meta('product', 1));
+    // In stock in the admin, but not for this shopper.
+    case '/products/demo-product-13':
+      return html('Demo Product 13', SOLD_OUT, meta('product', 13));
     case '/collections/featured':
       return html(
         'Featured',
@@ -184,6 +203,23 @@ describe('storefront ↔ admin reconciliation (P8-01)', () => {
       `${ORIGIN}/products/demo-product-2`,
     );
 
+    // What the store's page says about stock goes into the inventory audit.
+    const stock = await t.prisma.issue.findMany({
+      where: { projectId: project.id, ruleId: 'content.inventory.stock_not_fulfillable' },
+      select: { entityKey: true, detail: true },
+      orderBy: { entityKey: 'asc' },
+    });
+    expect(stock).toEqual([
+      {
+        entityKey: gid('ProductVariant', 1301),
+        detail: '10 available, but its page says it is sold out',
+      },
+      {
+        entityKey: gid('ProductVariant', 701),
+        detail: '5 available, none at a location that ships online orders',
+      },
+    ]);
+
     // The link graph (P8-03): records nothing links to, and the collection no menu leads to.
     const linking = await t.prisma.issue.findMany({
       where: { projectId: project.id, ruleId: { startsWith: 'content.linking.' } },
@@ -205,7 +241,7 @@ describe('storefront ↔ admin reconciliation (P8-01)', () => {
       [
         'content.linking.orphan',
         'orphans:product',
-        '10 live products with no links from other pages',
+        '9 live products with no links from other pages',
       ],
     ]);
 
@@ -225,11 +261,11 @@ describe('storefront ↔ admin reconciliation (P8-01)', () => {
       live: 12,
       hidden: 2,
       liveFailing: 1,
-      orphans: 10,
+      orphans: 9,
     });
     expect(facts?.kind === 'STOREFRONT' && facts.linking).toMatchObject({
       clickDepth: [
-        { kind: 'PRODUCT', counts: [2, 0, 0, 0, 0], unreachable: 0 },
+        { kind: 'PRODUCT', counts: [3, 0, 0, 0, 0], unreachable: 0 },
         { kind: 'COLLECTION', counts: [3, 0, 0, 0, 0], unreachable: 0 },
       ],
       notInNavigation: 1,

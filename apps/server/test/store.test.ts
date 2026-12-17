@@ -130,8 +130,8 @@ describe('Shopify store integration', () => {
       products: 14,
       variants: 21,
       media: 14,
-      inventoryLevels: 42,
-      locations: 2,
+      inventoryLevels: 40,
+      locations: 3,
       collections: 3,
       blogs: 1,
       articles: 3,
@@ -161,8 +161,9 @@ describe('Shopify store integration', () => {
       await owner.agent.get(`${API}/projects/${project.id}/store/locations`).set(org()).expect(200)
     ).body as StoreLocationDto[];
     expect(locations.map((l) => [l.name, l.inventoryLevelCount])).toEqual([
-      ['Store 1', 21],
-      ['Warehouse', 21],
+      ['Partner fulfilment centre', 2],
+      ['Store 1', 19],
+      ['Warehouse', 19],
     ]);
     const collections = await owner.agent
       .get(`${API}/projects/${project.id}/store/collections`)
