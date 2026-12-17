@@ -238,6 +238,10 @@ docs/           PLAN.md (status), DECISIONS.md (why), guides, API reference (gen
 - Local Lighthouse (P7-06) runs its own Chromium behind its own per-run egress proxy, with the
   same isolation flags as `launchBrowser`. `LOCAL_LIGHTHOUSE` is off in `testConfig()`; a test that
   needs real runs turns it on (each run costs seconds of Chromium).
+- A speed measurement has the worker's machine to itself (S-019): a session holds a turn of
+  `BrowserPool.gate.turns` from `openSession` to `close`, other heavy work goes through `turns.share`. Never ask for
+  a turn while holding one (a session inside a session, or inside `share`): a measurement waiting in between
+  would make both wait for ever.
 - UX tests judge outcomes (`/cart.js`, checkout redirect), not clicks; only cart endpoints may get
   POSTs (`isForbiddenUx`), plus contact/newsletter submissions the platform is sure to refuse
   (`isSafeFormSubmission`: empty or “@”-less email). Never widen that to anything a store could

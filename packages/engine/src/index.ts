@@ -18,6 +18,7 @@ export * from './exposed-files.js';
 export * from './facts.js';
 export * from './history/seo-changes.js';
 export * from './login-pages.js';
+export * from './performance/runs.js';
 export * from './performance/sampling.js';
 export * from './performance/types.js';
 export * from './rate-limits.js';

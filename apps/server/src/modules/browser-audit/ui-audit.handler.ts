@@ -116,16 +116,19 @@ export class UiAuditHandler implements QueueHandler {
             appearance: designs?.readsAppearance ?? false,
             ...(session.storeHeaders ? { storeHeaders: session.storeHeaders } : {}),
           });
-          const capture = await this.persist(
-            testRunId,
-            session.projectId,
-            task.page.pageType,
-            result,
-          );
-          captures.push({
-            ...capture,
-            appearance: result.appearance,
-            design: (await designs?.compare(capture, result)) ?? null,
+          // Encoding and comparing pictures is heavy, too.
+          await this.browsers.gate.turns.share(async () => {
+            const capture = await this.persist(
+              testRunId,
+              session.projectId,
+              task.page.pageType,
+              result,
+            );
+            captures.push({
+              ...capture,
+              appearance: result.appearance,
+              design: (await designs?.compare(capture, result)) ?? null,
+            });
           });
         }
       };

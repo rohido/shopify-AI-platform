@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import {
   type FieldMetrics,
   type PerformancePage,
@@ -7,12 +7,16 @@ import {
   QUEUES,
 } from '@qa/core';
 import {
+  bestOfRuns,
   type CrawledPage,
+  needsAnotherRun,
   PERFORMANCE_RULES,
   type PerformanceAuditInput,
   performanceSample,
 } from '@qa/engine';
 import type { Job } from 'bullmq';
+import { inParallel } from '../../common/concurrency/in-parallel.js';
+import { APP_CONFIG, type AppConfig } from '../../common/config/app-config.js';
 import type { QueueHandler } from '../../worker/queue-handler.js';
 import {
   type StorefrontSession,
@@ -41,11 +45,19 @@ interface Measurements {
   quotaHit: boolean;
 }
 
+interface Rounds {
+  concurrency: number;
+  /** One run of a page: what it measured, or why it couldn't. */
+  measure: (target: CrawledPage) => Promise<PerformancePage>;
+  /** Whether pages may still be measured again. */
+  goOn: () => Promise<boolean>;
+}
+
 /**
  * Performance (P7-04, part of SEO): one page per key template, measured by PageSpeed Insights
  * (mobile lab run) and the Chrome UX Report (real users) — or, when PageSpeed Insights can't reach
  * the store or has no key, by Lighthouse on this worker (P7-06, lab only) — then judged by the
- * performance rules.
+ * performance rules. A page that comes out slow is measured again before anybody is told (S-019).
  */
 @Injectable()
 export class PerformanceAuditHandler implements QueueHandler {
@@ -58,6 +70,7 @@ export class PerformanceAuditHandler implements QueueHandler {
     private readonly storefront: StorefrontSessionService,
     private readonly google: GooglePerformanceClient,
     private readonly local: LocalLighthouseService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   handle(job: Job): Promise<void> {
@@ -90,28 +103,22 @@ export class PerformanceAuditHandler implements QueueHandler {
     if (sample.length === 0) {
       return skipped('NO_PAGES', 'No home, product, collection or article page was crawled');
     }
-    const measured =
+    const { pages, originField, quotaHit } =
       source === 'PAGESPEED'
-        ? await this.withPagespeed(sample, session.origin)
+        ? await this.withPagespeed(sample, session)
         : await this.withLocalLighthouse(sample, session);
-    if (measured.quotaHit && measured.pages.every((page) => page.lab === null)) {
+    if (quotaHit && pages.every((page) => page.lab === null)) {
       return skipped(
         'QUOTA',
         'The PageSpeed Insights quota is exhausted; the next audit will measure again',
       );
     }
-    // Keep the template order (home, product, collection, article) for the dashboard.
-    const pages = [...measured.pages].sort(
-      (a, b) =>
-        sample.findIndex((item) => item.url === a.url) -
-        sample.findIndex((item) => item.url === b.url),
-    );
     const input: PerformanceAuditInput = {
       origin: session.origin,
       strategy: STRATEGY,
       source,
       pages,
-      originField: measured.originField,
+      originField,
     };
     return this.audit.execute({
       context: {
@@ -130,7 +137,7 @@ export class PerformanceAuditHandler implements QueueHandler {
         strategy: STRATEGY,
         source,
         pages,
-        origin: measured.originField,
+        origin: originField,
         fieldDataQueried: source === 'PAGESPEED',
       }),
     });
@@ -146,69 +153,81 @@ export class PerformanceAuditHandler implements QueueHandler {
 
   private async withPagespeed(
     sample: readonly CrawledPage[],
-    origin: string,
+    session: StorefrontSession,
   ): Promise<Measurements> {
-    const pages: PerformancePage[] = [];
+    const [originField, ...fields] = await Promise.all([
+      this.field({ origin: session.origin }),
+      ...sample.map(({ url }) => this.field({ url })),
+    ]);
+    const ofUsers = new Map(sample.map(({ url }, index) => [url, fields[index] ?? null]));
     let quotaHit = false;
-    let next = 0;
-    const worker = async () => {
-      while (next < sample.length) {
-        const target = sample[next];
-        next += 1;
-        if (target) {
-          pages.push(
-            await this.measureWithPagespeed(target, () => {
-              quotaHit = true;
-            }),
-          );
+    const pages = await this.inRounds(sample, {
+      concurrency: PAGESPEED_CONCURRENCY,
+      measure: async (target) => {
+        const field = ofUsers.get(target.url) ?? null;
+        try {
+          return this.page(target, await this.google.lab(target.url, STRATEGY), null, field);
+        } catch (error) {
+          quotaHit ||= error instanceof PerformanceQuotaError;
+          return this.page(target, null, messageOf(error), field);
         }
-      }
-    };
-    const [originField] = await Promise.all([
-      this.field({ origin }),
-      Promise.all(Array.from({ length: Math.min(PAGESPEED_CONCURRENCY, sample.length) }, worker)),
-    ]);
-    return { pages, originField, quotaHit };
+      },
+      goOn: async () => !quotaHit && !(await session.wait.shouldStop?.()),
+    });
+    return { pages, originField: originField ?? null, quotaHit };
   }
 
-  private async measureWithPagespeed(
-    target: CrawledPage,
-    onQuota: () => void,
-  ): Promise<PerformancePage> {
-    const [lab, field] = await Promise.all([
-      this.google.lab(target.url, STRATEGY).then(
-        (run) => ({ run, error: null }),
-        (error: unknown) => {
-          if (error instanceof PerformanceQuotaError) {
-            onQuota();
-          }
-          return { run: null, error: messageOf(error) };
-        },
-      ),
-      this.field({ url: target.url }),
-    ]);
-    return this.page(target, lab.run, lab.error, field);
-  }
-
-  /** One page after another: the service runs a single Lighthouse at a time anyway. */
+  /** One page after another: each run has the machine to itself anyway. */
   private async withLocalLighthouse(
     sample: readonly CrawledPage[],
     session: StorefrontSession,
   ): Promise<Measurements> {
     const cookies = await session.storefrontCookies();
-    const pages: PerformancePage[] = [];
-    for (const target of sample) {
-      if (!(await session.admitted())) {
-        pages.push(this.page(target, null, 'The store’s bot protection keeps the audit out', null));
-        continue;
-      }
-      try {
-        pages.push(this.page(target, await this.local.measure(target.url, cookies), null, null));
-      } catch (error) {
-        pages.push(this.page(target, null, messageOf(error), null));
-      }
-    }
+    const pages = await this.inRounds(sample, {
+      concurrency: 1,
+      measure: async (target) => {
+        if (!(await session.admitted())) {
+          return this.page(target, null, 'The store’s bot protection keeps the audit out', null);
+        }
+        try {
+          return this.page(target, await this.local.measure(target.url, cookies), null, null);
+        } catch (error) {
+          return this.page(target, null, messageOf(error), null);
+        }
+      },
+      goOn: async () => !(await session.wait.shouldStop?.()),
+    });
     return { pages, originField: null, quotaHit: false };
+  }
+
+  /**
+   * Measures every page once, then again those that couldn't be measured or came out slow, until a
+   * run shows them well or the limits are reached. In rounds, so that a page's next run isn't in
+   * the same bad moment as its last one. The pages come back in the sample's order.
+   */
+  private async inRounds(
+    sample: readonly CrawledPage[],
+    { concurrency, measure, goOn }: Rounds,
+  ): Promise<PerformancePage[]> {
+    const { max, timeLimitMs } = this.config.performanceRuns;
+    const deadline = performance.now() + timeLimitMs;
+    const best = new Map<string, PerformancePage>();
+    let left = sample;
+    for (let round = 1; round <= max && left.length > 0; round += 1) {
+      await inParallel(left, concurrency, async (target) => {
+        const before = best.get(target.url);
+        if (before && (performance.now() > deadline || !(await goOn()))) {
+          return;
+        }
+        const page = await measure(target);
+        best.set(target.url, before ? bestOfRuns(before, page) : page);
+      });
+      left = left.filter(({ url }) => {
+        const page = best.get(url);
+        return page !== undefined && needsAnotherRun(page);
+      });
+    }
+    return sample.flatMap(({ url }) => best.get(url) ?? []);
   }
 
   private page(
@@ -221,6 +240,7 @@ export class PerformanceAuditHandler implements QueueHandler {
       url: target.url,
       pageType: target.pageType,
       lab: run?.lab ?? null,
+      runs: run ? 1 : 0,
       field,
       opportunities: run?.opportunities ?? [],
       error: run ? null : error,

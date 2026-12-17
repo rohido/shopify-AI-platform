@@ -2,6 +2,7 @@ import {
   type CwvMetric,
   cwvRating,
   type FieldMetrics,
+  formatMetric,
   type PerformanceFacts,
   type PerformancePage,
 } from '@qa/core';
@@ -14,13 +15,6 @@ const RATING_STYLE = {
   NEEDS_IMPROVEMENT: 'text-amber-700 dark:text-amber-400',
   POOR: 'text-red-700 dark:text-red-400',
 } as const;
-
-function formatMetric(metric: CwvMetric, value: number): string {
-  if (metric === 'cls') {
-    return value.toFixed(2);
-  }
-  return value >= 1000 ? `${(value / 1000).toFixed(1)} s` : `${Math.round(value)} ms`;
-}
 
 /** A metric value coloured by Google's good / needs-improvement / poor ranges. */
 function Metric({ metric, value }: { metric: CwvMetric; value: number | null | undefined }) {
@@ -59,7 +53,7 @@ function OriginTiles({ origin }: { origin: FieldMetrics }) {
   );
 }
 
-function PageRow({ page, local }: { page: PerformancePage; local: boolean }) {
+function PageRow({ page }: { page: PerformancePage }) {
   const label = PAGE_TYPE_LABELS[page.pageType as keyof typeof PAGE_TYPE_LABELS] ?? page.pageType;
   if (page.error) {
     return (
@@ -93,7 +87,7 @@ function PageRow({ page, local }: { page: PerformancePage; local: boolean }) {
         <Metric metric="tbt" value={page.lab?.tbtMs} />
       </td>
       <td className="py-1.5 text-right text-xs text-muted-foreground">
-        {page.field ? 'real users' : local ? 'local lab' : 'lab'}
+        {page.field ? 'real users' : page.runs > 1 ? `lab, best of ${page.runs}` : 'lab'}
       </td>
     </tr>
   );
@@ -108,9 +102,10 @@ export function PerformanceFactsView({ facts }: { facts: PerformanceFacts }) {
         <CardTitle>Performance ({facts.strategy.toLowerCase()})</CardTitle>
         <CardDescription>
           {local
-            ? 'Lab runs by Lighthouse on our worker (simulated mobile), used when PageSpeed Insights is not available — no Google API key, or a password-protected store. Values depend on our hardware, so they can differ from PageSpeed Insights.'
-            : 'Lab runs by PageSpeed Insights; real-user values (75th percentile, last 28 days) from the Chrome UX Report when Chrome has enough visits.'}{' '}
-          Green is good, amber needs improvement, red is poor.
+            ? 'Measured by Lighthouse on our own server, as on a mid-range phone. Google’s PageSpeed Insights runs on other machines, so its values can differ.'
+            : 'Lab runs by Google’s PageSpeed Insights, as on a mid-range phone; values of real users (75th percentile, last 28 days) come from the Chrome UX Report when Chrome has enough visits.'}{' '}
+          A page that comes out slow is measured again, and its best result counts. Green is good,
+          amber needs improvement, red is poor.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -119,8 +114,8 @@ export function PerformanceFactsView({ facts }: { facts: PerformanceFacts }) {
         ) : (
           <p className="text-sm text-muted-foreground">
             {facts.fieldDataQueried
-              ? 'No real-user data for the whole store yet — Chrome needs enough visits.'
-              : 'No real-user data: the Chrome UX Report needs a Google API key (PAGESPEED_API_KEY) and a public store.'}
+              ? 'No values of real users for the whole store yet: Chrome needs enough visits.'
+              : 'No values of real users: the Chrome UX Report has them for public stores with enough visits, and needs a Google API key on our server.'}
           </p>
         )}
         {/* Seven columns don't fit a phone: the table scrolls inside the card instead of squeezing. */}
@@ -139,7 +134,7 @@ export function PerformanceFactsView({ facts }: { facts: PerformanceFacts }) {
             </thead>
             <tbody>
               {facts.pages.map((page) => (
-                <PageRow key={page.url} page={page} local={local} />
+                <PageRow key={page.url} page={page} />
               ))}
             </tbody>
           </table>

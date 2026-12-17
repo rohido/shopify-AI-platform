@@ -13,7 +13,8 @@ export class BrowserPool implements OnModuleDestroy {
   private browser: Promise<Browser> | null = null;
   /**
    * Shared by the UI and UX jobs of this worker, so their sessions together stay polite to a
-   * store and all stop when it refuses one of them (D-054).
+   * store and all stop when it refuses one of them (D-054). Its turns keep whatever else is heavy
+   * away from a speed measurement (S-019).
    */
   readonly gate: HostGate;
   /** One copy of a store's CDN files for all sessions (a shopper's browser cache, in effect). */

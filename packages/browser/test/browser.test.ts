@@ -283,6 +283,31 @@ describe('browser engine', () => {
     }
   });
 
+  it('keeps a speed measurement waiting while a session is open, and only then (S-019)', async () => {
+    const gate = new HostGate();
+    const options = {
+      viewport: DESKTOP,
+      proxyUrl: proxy.url,
+      isAllowedHost: (host: string) => host === HOST,
+      userAgent: 'QA-Test/1.0',
+      gate,
+    };
+    const session = await openSession(browser, options);
+    let measured = false;
+    const measurement = gate.turns.alone(async () => {
+      measured = true;
+    });
+    await session.page.goto(`http://${HOST}/`);
+    expect(measured).toBe(false);
+    await session.close();
+    await measurement;
+    expect(measured).toBe(true);
+    // A session that can't open doesn't stay in line for ever.
+    const unusable = { name: 'cart', value: '1', url: 'not an address' };
+    await expect(openSession(browser, { ...options, cookies: [unusable] })).rejects.toThrow();
+    await gate.turns.alone(async () => undefined);
+  });
+
   it('stores WebP screenshots and diffs them', async () => {
     const clean = await capture('/products/canvas-tote', DESKTOP);
     const again = await capture('/products/canvas-tote', DESKTOP);

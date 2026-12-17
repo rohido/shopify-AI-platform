@@ -10910,6 +10910,9 @@
                         "lighthouseVersion"
                       ]
                     },
+                    "runs": {
+                      "type": "number"
+                    },
                     "field": {
                       "type": [
                         "object",
@@ -11012,6 +11015,7 @@
                     "url",
                     "pageType",
                     "lab",
+                    "runs",
                     "field",
                     "opportunities",
                     "error"
@@ -16133,7 +16137,7 @@
           },
           "type": {
             "type": "string",
-            "description": "`Product` or `ProductGroup` (variants folded into `offers`)."
+            "description": "`Product` or `ProductGroup`: what its variants say is folded in, pictures only if each has one."
           },
           "name": {
             "type": [

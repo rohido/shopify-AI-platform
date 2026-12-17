@@ -1,6 +1,13 @@
 import type { FieldMetrics, LabMetrics, PerformancePage, PerformanceSource } from '@qa/core';
 import { describe, expect, it } from 'vitest';
-import { PERFORMANCE_RULES, performanceSample, type Rule, runRules } from '../src/index.js';
+import {
+  bestOfRuns,
+  needsAnotherRun,
+  PERFORMANCE_RULES,
+  performanceSample,
+  type Rule,
+  runRules,
+} from '../src/index.js';
 import * as P from '../src/performance/rules.js';
 import type { PerformanceAuditInput } from '../src/performance/types.js';
 import { ORIGIN } from './builders.js';
@@ -36,6 +43,7 @@ function page(path: string, overrides: Partial<PerformancePage> = {}): Performan
     url: new URL(path, ORIGIN).href,
     pageType: 'PRODUCT',
     lab: lab(),
+    runs: 1,
     field: null,
     opportunities: [],
     error: null,
@@ -121,6 +129,41 @@ describe('performance rules (P7-04)', () => {
     ).toBe(1);
   });
 
+  it('judge a value as it is shown', () => {
+    const lcpOf = (lcpMs: number) =>
+      run(P.largestContentfulPaint, input([page('/', { lab: lab({ lcpMs }) })])).findings.map(
+        (finding) => [finding.detail, finding.severity],
+      );
+    // “LCP 2.5 s, good ≤ 2.5 s” is no finding.
+    expect(lcpOf(2540)).toEqual([]);
+    expect(lcpOf(2560)).toEqual([['LCP 2.6 s (needs improvement; good ≤ 2.5 s)', 'MEDIUM']]);
+    expect(lcpOf(4040)).toEqual([['LCP 4.0 s (needs improvement; good ≤ 2.5 s)', 'MEDIUM']]);
+    expect(lcpOf(4060)).toEqual([['LCP 4.1 s (poor; good ≤ 2.5 s)', 'HIGH']]);
+    const origin = (cls: number) =>
+      run(P.originCoreWebVitals, input([page('/')], field({ cls }))).findings;
+    expect(origin(0.104)).toEqual([]);
+    expect(origin(0.106)).toMatchObject([{ detail: 'CLS 0.11', severity: 'MEDIUM' }]);
+  });
+
+  it('say how many runs a lab value is the best of (S-019)', () => {
+    const slow = page('/b', { lab: lab({ lcpMs: 3100 }), runs: 3 });
+    const sourceOf = (source: PerformanceSource) =>
+      run(P.largestContentfulPaint, input([slow], null, source)).findings[0]?.evidence[1];
+    expect(sourceOf('LOCAL')).toMatchObject({
+      rows: [
+        [
+          '3.1 s',
+          '≤ 2.5 s',
+          '> 4.0 s',
+          'best of 3 lab runs on our worker (Lighthouse), simulated mobile',
+        ],
+      ],
+    });
+    expect(sourceOf('PAGESPEED')).toMatchObject({
+      rows: [['3.1 s', '≤ 2.5 s', '> 4.0 s', 'best of 3 lab runs, simulated mobile']],
+    });
+  });
+
   it('judge INP on real users only and CLS, TBT and TTFB on either', () => {
     const slow = page('/slow', {
       lab: lab({ cls: 0.31, tbtMs: 750, ttfbMs: 900 }),
@@ -185,6 +228,58 @@ describe('performance rules (P7-04)', () => {
     );
     expect(failing.findings).toMatchObject([{ severity: 'HIGH', detail: 'LCP 4.3 s, INP 240 ms' }]);
     expect(run(P.originCoreWebVitals, input([page('/')])).execution?.applicable).toBe(0);
+  });
+});
+
+describe('several lab runs of one page (S-019)', () => {
+  it('ask for another run when the page wasn’t measured or a finding would rest on this one', () => {
+    expect(needsAnotherRun(page('/fast'))).toBe(false);
+    expect(needsAnotherRun(page('/', { lab: null, runs: 0, error: 'NO_FCP' }))).toBe(true);
+    for (const slow of [{ lcpMs: 2560 }, { cls: 0.11 }, { tbtMs: 201 }, { ttfbMs: 801 }]) {
+      expect(needsAnotherRun(page('/', { lab: lab(slow) }))).toBe(true);
+    }
+    // First paint and speed index are shown, not judged; a metric without a value says nothing.
+    const shown = lab({ fcpMs: 6000, speedIndexMs: 9000, cls: null, ttfbMs: null });
+    expect(needsAnotherRun(page('/', { lab: shown }))).toBe(false);
+  });
+
+  it('don’t ask again where real users have the say', () => {
+    const slow = lab({ lcpMs: 5200, cls: 0.4, ttfbMs: 2000 });
+    expect(needsAnotherRun(page('/', { lab: slow, field: field() }))).toBe(false);
+    expect(needsAnotherRun(page('/', { lab: slow, field: field({ cls: null }) }))).toBe(true);
+    // No user data stands in for blocking time.
+    const blocked = page('/', { lab: lab({ tbtMs: 900 }), field: field() });
+    expect(needsAnotherRun(blocked)).toBe(true);
+  });
+
+  it('count each metric’s best value and keep what the faster run found', () => {
+    const finding = (id: string) => ({ id, title: id, displayValue: null, savings: {}, bytes: 1 });
+    const first = page('/', {
+      lab: lab({ score: 81, lcpMs: 4900, tbtMs: 30, cls: 0, ttfbMs: null }),
+      opportunities: [finding('slow-run')],
+    });
+    const second = page('/', {
+      lab: lab({ score: 97, lcpMs: 2300, tbtMs: 90, cls: 0.02, ttfbMs: 180 }),
+      opportunities: [finding('fast-run')],
+    });
+    for (const both of [bestOfRuns(first, second), bestOfRuns(second, first)]) {
+      expect(both).toMatchObject({
+        runs: 2,
+        lab: { score: 97, lcpMs: 2300, tbtMs: 30, cls: 0, ttfbMs: 180 },
+        opportunities: [{ id: 'fast-run' }],
+        error: null,
+      });
+      expect(needsAnotherRun(both)).toBe(false);
+    }
+  });
+
+  it('let a run that worked stand for one that didn’t', () => {
+    const failed = page('/', { lab: null, runs: 0, error: 'FAILED_DOCUMENT_REQUEST' });
+    const worked = page('/');
+    expect(bestOfRuns(failed, worked)).toEqual(worked);
+    expect(bestOfRuns(worked, failed)).toEqual(worked);
+    const again = page('/', { lab: null, runs: 0, error: 'Timed out' });
+    expect(bestOfRuns(failed, again)).toMatchObject({ lab: null, runs: 0, error: 'Timed out' });
   });
 });
 

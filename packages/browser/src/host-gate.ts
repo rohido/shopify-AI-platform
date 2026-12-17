@@ -1,3 +1,5 @@
+import { Turns } from './turns.js';
+
 /**
  * Politeness for browser sessions against real stores (D-043, D-054). Every session of a worker
  * shares one gate: it spaces out page loads, and when a store answers with its bot check or a rate
@@ -68,6 +70,8 @@ export interface WaitOptions {
 }
 
 export class HostGate {
+  /** Sessions share the machine; a speed measurement has it to itself (S-019). */
+  readonly turns = new Turns();
   private readonly hosts = new Map<string, HostState>();
   private readonly nextNavigation = new Map<string, number>();
   private readonly nextWrite = new Map<string, number>();

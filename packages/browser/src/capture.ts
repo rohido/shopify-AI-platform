@@ -118,7 +118,6 @@ function notCaptured(
  * masked full-page screenshot.
  */
 async function captureOnce(browser: Browser, options: CaptureOptions): Promise<CaptureResult> {
-  const started = performance.now();
   const maxHeight = options.maxHeight ?? 8_000;
   const session = await openSession(browser, {
     viewport: options.viewport,
@@ -131,6 +130,8 @@ async function captureOnce(browser: Browser, options: CaptureOptions): Promise<C
     ...(options.documentCache ? { documentCache: options.documentCache } : {}),
     ...(options.storeHeaders ? { storeHeaders: options.storeHeaders } : {}),
   });
+  // From here on: a wait for other sessions is no time of the page's.
+  const started = performance.now();
   const base = { url: options.url, viewport: options.viewport, log: session.log };
   try {
     const { page } = session;

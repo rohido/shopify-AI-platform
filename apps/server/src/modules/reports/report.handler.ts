@@ -53,7 +53,7 @@ export class ReportHandler implements QueueHandler {
       const html = renderReportHtml(
         await this.models.build(report.organizationId, report.testRunId, report.scope),
       );
-      const pdf = await this.print(html);
+      const pdf = await this.browsers.gate.turns.share(() => this.print(html));
       const storageKey = reportKey(report, report.id);
       await this.storage.put(storageKey, pdf, 'application/pdf');
       await this.prisma.report.update({

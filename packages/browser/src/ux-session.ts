@@ -342,9 +342,9 @@ export async function inSession(
   name: string,
   body: (session: PageSession) => Promise<Outcome>,
 ): Promise<UxTestResult> {
-  const attempt = (attempts: Attempts) => {
-    const started = performance.now();
-    return withSession(ctx, viewport, attempts, async (session) => {
+  const attempt = (attempts: Attempts) =>
+    withSession(ctx, viewport, attempts, async (session) => {
+      const started = performance.now();
       let outcome: Outcome;
       try {
         outcome = await withDeadline(ctx, body(session), session, progressNow(ctx));
@@ -363,7 +363,6 @@ export async function inSession(
       attempts.keep(result);
       return [result];
     });
-  };
   const [result] = await pastBlocks(ctx, viewport, [{ testId, name }], attempt);
   if (!result) {
     throw new Error(`The journey ${testId} returned no result`);

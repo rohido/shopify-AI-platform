@@ -25,10 +25,31 @@ export const CWV_THRESHOLDS = {
 } as const;
 export type CwvMetric = keyof typeof CWV_THRESHOLDS;
 
-/** good / needs improvement / poor for a metric value. */
+/** As precise as a metric is shown: tenths of a second from 1 s up, else whole milliseconds; CLS in hundredths. */
+function asShown(metric: CwvMetric, value: number): number {
+  if (CWV_THRESHOLDS[metric].unit !== 'ms') {
+    return Math.round(value * 100) / 100;
+  }
+  return value >= 1000 ? Math.round(value / 100) * 100 : Math.round(value);
+}
+
+/** A time as people read it: `2.5 s`, `320 ms`. */
+export const formatMs = (ms: number): string =>
+  ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`;
+
+export function formatMetric(metric: CwvMetric, value: number): string {
+  const shown = asShown(metric, value);
+  return CWV_THRESHOLDS[metric].unit === 'ms' ? formatMs(shown) : shown.toFixed(2);
+}
+
+/**
+ * good / needs improvement / poor for a metric value, judged as it is shown: whoever reads “2.5 s;
+ * good is up to 2.5 s” must not find it among the slow ones.
+ */
 export function cwvRating(metric: CwvMetric, value: number): 'GOOD' | 'NEEDS_IMPROVEMENT' | 'POOR' {
   const { good, poor } = CWV_THRESHOLDS[metric];
-  return value <= good ? 'GOOD' : value > poor ? 'POOR' : 'NEEDS_IMPROVEMENT';
+  const shown = asShown(metric, value);
+  return shown <= good ? 'GOOD' : shown > poor ? 'POOR' : 'NEEDS_IMPROVEMENT';
 }
 
 /** 75th percentile of real Chrome users over the last 28 days (CrUX), for a URL or an origin. */
@@ -43,7 +64,7 @@ export const fieldMetricsSchema = z.object({
 });
 export type FieldMetrics = z.infer<typeof fieldMetricsSchema>;
 
-/** One Lighthouse run on simulated hardware and network. */
+/** What Lighthouse measured on simulated hardware and network. */
 export const labMetricsSchema = z.object({
   /** Lighthouse performance score, 0–100. */
   score: z.number().nullable(),
@@ -71,7 +92,10 @@ export type PerformanceOpportunity = z.infer<typeof performanceOpportunitySchema
 export const performancePageSchema = z.object({
   url: z.string(),
   pageType: z.string(),
+  /** Of several runs, each metric's best value (S-019). */
   lab: labMetricsSchema.nullable(),
+  /** How many runs that took: 0 when none succeeded. Results from before this was counted had one. */
+  runs: z.number().int().nonnegative().default(1),
   field: fieldMetricsSchema.nullable(),
   opportunities: z.array(performanceOpportunitySchema),
   /** Why the page could not be measured, when it couldn't. */

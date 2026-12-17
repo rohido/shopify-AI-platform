@@ -29,6 +29,8 @@ interface Received {
   crux: Record<string, unknown>[];
 }
 
+const pathAsked = (params: URLSearchParams) => new URL(params.get('url') ?? ORIGIN).pathname;
+
 /** Stands in for PageSpeed Insights and the Chrome UX Report API. */
 function startGoogle(received: Received): Promise<Server> {
   const server = createServer((req, res) => {
@@ -39,7 +41,7 @@ function startGoogle(received: Received): Promise<Server> {
     };
     if (url.pathname === '/psi') {
       received.pagespeed.push(url.searchParams);
-      const target = new URL(url.searchParams.get('url') ?? ORIGIN).pathname;
+      const target = pathAsked(url.searchParams);
       if (target === '/products/alpha') {
         return json(200, pagespeedResponse({ lcpMs: 5200 }));
       }
@@ -49,7 +51,12 @@ function startGoogle(received: Received): Promise<Server> {
       if (target === '/blogs/news/hello') {
         return json(200, pagespeedResponse({ error: 'FAILED_DOCUMENT_REQUEST' }));
       }
-      return json(200, pagespeedResponse({ lcpMs: 1800 }));
+      // The home page has a bad moment first and is fast when it is asked again (S-019).
+      const asked = received.pagespeed.filter((params) => pathAsked(params) === target).length;
+      return json(
+        200,
+        pagespeedResponse(asked === 1 ? { lcpMs: 5200 } : { lcpMs: 1800, tbtMs: 120 }),
+      );
     }
     let raw = '';
     req.on('data', (chunk: Buffer) => {
@@ -126,10 +133,17 @@ describe('page performance (P7-04)', () => {
     expect(run.status).toBe('COMPLETED');
     expect(run.jobs.find((job) => job.jobType === 'performance-audit')?.status).toBe('COMPLETED');
 
-    // Mobile lab runs with the key; CrUX asked for phones, per URL and for the origin.
-    expect(
-      received.pagespeed.map((params) => new URL(params.get('url') ?? '').pathname).sort(),
-    ).toEqual(['/', '/blogs/news/hello', '/collections/all', '/products/alpha']);
+    // Mobile lab runs with the key; CrUX asked for phones, per URL and for the origin. Pages that
+    // stay slow or don't load are measured three times, one that turns out fast only until then.
+    const asked = Map.groupBy(received.pagespeed, pathAsked);
+    expect([...asked].map(([path, requests]) => [path, requests.length]).sort()).toEqual([
+      ['/', 2],
+      ['/blogs/news/hello', 3],
+      ['/collections/all', 3],
+      ['/products/alpha', 3],
+    ]);
+    // Real users' data doesn't change from one run to the next: asked once.
+    expect(received.crux).toHaveLength(5);
     expect(
       received.pagespeed.every(
         (params) => params.get('strategy') === 'mobile' && params.get('key') === KEY,
@@ -155,7 +169,6 @@ describe('page performance (P7-04)', () => {
       ['seo.performance.opportunities', url('/collections/all'), 'LOW', '2 opportunities'],
       ['seo.performance.opportunities', url('/products/alpha'), 'LOW', '2 opportunities'],
       ['seo.performance.origin_cwv', null, 'MEDIUM', 'INP 260 ms'],
-      ['seo.performance.tbt', url('/'), 'HIGH', 'TBT 691 ms (poor; good ≤ 200 ms)'],
       ['seo.performance.tbt', url('/collections/all'), 'HIGH', 'TBT 691 ms (poor; good ≤ 200 ms)'],
       ['seo.performance.tbt', url('/products/alpha'), 'HIGH', 'TBT 691 ms (poor; good ≤ 200 ms)'],
     ]);
@@ -169,13 +182,14 @@ describe('page performance (P7-04)', () => {
       facts.pages.map((page) => [
         new URL(page.url).pathname,
         page.lab?.score ?? null,
+        page.runs,
         page.error !== null,
       ]),
     ).toEqual([
-      ['/', 47, false],
-      ['/products/alpha', 47, false],
-      ['/collections/all', 47, false],
-      ['/blogs/news/hello', null, true],
+      ['/', 47, 2, false],
+      ['/products/alpha', 47, 3, false],
+      ['/collections/all', 47, 3, false],
+      ['/blogs/news/hello', null, 0, true],
     ]);
     expect(facts.origin).toMatchObject({ inpMs: 260, period: '2026-11-01 – 2026-11-28' });
   });

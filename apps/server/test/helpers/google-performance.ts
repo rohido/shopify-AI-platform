@@ -2,7 +2,7 @@
 
 /** Trimmed runPagespeed response in the Lighthouse 13 shape (numericValue in ms, CLS unitless). */
 export function pagespeedResponse(
-  overrides: { lcpMs?: number; cls?: number; error?: string } = {},
+  overrides: { lcpMs?: number; cls?: number; tbtMs?: number; error?: string } = {},
 ) {
   return {
     lighthouseResult: {
@@ -27,7 +27,11 @@ export function pagespeedResponse(
           numericUnit: 'unitless',
           score: 0.98,
         },
-        'total-blocking-time': { numericValue: 690.5, numericUnit: 'millisecond', score: 0.4 },
+        'total-blocking-time': {
+          numericValue: overrides.tbtMs ?? 690.5,
+          numericUnit: 'millisecond',
+          score: 0.4,
+        },
         'first-contentful-paint': { numericValue: 2100, numericUnit: 'millisecond', score: 0.8 },
         'speed-index': { numericValue: 4300, numericUnit: 'millisecond', score: 0.6 },
         'server-response-time': {

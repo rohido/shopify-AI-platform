@@ -112,6 +112,10 @@ const envSchema = z.object({
    * password-protected store): lab metrics only (P7-06).
    */
   LOCAL_LIGHTHOUSE: z.stringbool().default(true),
+  /** A page that comes out slow is measured again, up to this often in all; the best run counts (S-019). */
+  PERFORMANCE_RUNS: z.coerce.number().int().min(1).max(10).default(3),
+  /** No page is measured again once the speed check has taken this long. */
+  PERFORMANCE_MAX_MINUTES: z.coerce.number().positive().max(240).default(10),
   /** Figma's REST API (D-056); a local mock (`pnpm --filter @qa/figma mock`) in development. */
   FIGMA_API_URL: z.url().default('https://api.figma.com'),
   /** The largest Figma document or frame render taken in, in MB (D-056). */
@@ -307,6 +311,8 @@ export interface AppConfig {
   };
   pagespeedApiKey: string | null;
   localLighthouse: boolean;
+  /** How often a page is measured at most, and until when one is measured again. */
+  performanceRuns: { max: number; timeLimitMs: number };
   figma: { apiUrl: string; maxBodyBytes: number; maxSelectedFrames: number };
   designScreenshotMaxBytes: number;
   securityScripts: { limit: number; maxBytes: number };
@@ -463,6 +469,10 @@ export function loadAppConfig(source: NodeJS.ProcessEnv = process.env): AppConfi
     mail: { from: env.MAIL_FROM, dir: env.MAIL_DIR, smtp: parseSmtp(env) },
     pagespeedApiKey: env.PAGESPEED_API_KEY ?? null,
     localLighthouse: env.LOCAL_LIGHTHOUSE,
+    performanceRuns: {
+      max: env.PERFORMANCE_RUNS,
+      timeLimitMs: Math.round(env.PERFORMANCE_MAX_MINUTES * 60_000),
+    },
     figma: {
       apiUrl: parseApiUrl('FIGMA_API_URL', env.FIGMA_API_URL, env.NODE_ENV === 'production'),
       maxBodyBytes: env.FIGMA_MAX_FILE_MB * 1024 * 1024,

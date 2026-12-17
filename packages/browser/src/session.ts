@@ -55,7 +55,10 @@ export interface SessionOptions {
   storeHeaders?: StoreHeaders;
   /** Records the session's pages as WebM videos into this directory (needs Chromium's ffmpeg). */
   recordVideo?: { dir: string };
-  /** Shared politeness across sessions: page-load spacing, pauses after a 429. */
+  /**
+   * Shared across sessions: page-load spacing, pauses after a 429, and turns: a session opens once
+   * no speed measurement is running, and holds the next one off until it is closed.
+   */
   gate?: HostGate;
   /** Shared copy of the platform CDN's static files (routing turns Chromium's cache off). */
   assetCache?: AssetCache;
@@ -182,8 +185,23 @@ const isDocument = (request: Request) =>
  * analytics and forbidden requests, and serving shared cached copies.
  */
 export async function openSession(browser: Browser, options: SessionOptions): Promise<PageSession> {
+  const leave = (await options.gate?.turns.enter()) ?? (() => undefined);
+  const context = await newContext(browser, options).catch((error: unknown) => {
+    leave();
+    throw error;
+  });
+  const close = () => context.close().finally(leave);
+  try {
+    return { context, ...(await newPage(context, options)), close };
+  } catch (error) {
+    await close().catch(() => undefined);
+    throw error;
+  }
+}
+
+function newContext(browser: Browser, options: SessionOptions): Promise<BrowserContext> {
   const mobile = options.viewport.width < MOBILE_WIDTH;
-  const context = await browser.newContext({
+  return browser.newContext({
     viewport: { width: options.viewport.width, height: options.viewport.height },
     deviceScaleFactor: mobile ? 2 : 1,
     isMobile: mobile,
@@ -198,6 +216,13 @@ export async function openSession(browser: Browser, options: SessionOptions): Pr
     ...(options.storeHeaders ? { extraHTTPHeaders: { ...options.storeHeaders.headers } } : {}),
     ...(options.recordVideo ? { recordVideo: { dir: options.recordVideo.dir } } : {}),
   });
+}
+
+/** The session's page, guarded, with a log of what happens on the wire and in its console. */
+async function newPage(
+  context: BrowserContext,
+  options: SessionOptions,
+): Promise<Pick<PageSession, 'page' | 'log'>> {
   const log = emptyLog();
   if (options.cookies && options.cookies.length > 0) {
     await context.addCookies([...options.cookies]);
@@ -249,12 +274,7 @@ export async function openSession(browser: Browser, options: SessionOptions): Pr
       push(log.failedRequests, { url: request.url(), status: null, reason });
     }
   });
-  return {
-    context,
-    page,
-    log,
-    close: () => context.close(),
-  };
+  return { page, log };
 }
 
 /** The guard: refuse, serve a shared copy, or let Chromium fetch it through the proxy. */

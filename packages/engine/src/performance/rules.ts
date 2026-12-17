@@ -1,5 +1,12 @@
 import type { EvidenceItem, FieldMetrics, PerformancePage, PerformanceSource } from '@qa/core';
-import { CWV_THRESHOLDS, evidenceList } from '@qa/core';
+import {
+  CWV_THRESHOLDS,
+  type CwvMetric,
+  cwvRating,
+  evidenceList,
+  formatMetric,
+  formatMs,
+} from '@qa/core';
 import type { Finding, Rule } from '../types.js';
 import { defineRule } from '../types.js';
 import type { PerformanceAuditInput } from './types.js';
@@ -8,26 +15,15 @@ import type { PerformanceAuditInput } from './types.js';
  * Page performance (P7-04): Core Web Vitals judged on real-user data (CrUX, 75th percentile) when
  * Chrome has it for the URL, otherwise on the lab run; plus Lighthouse's savings opportunities.
  * Thresholds are Google's published good / poor boundaries. Lab runs on our own worker (P7-06)
- * depend on its hardware, so their findings carry a lower confidence.
+ * depend on its hardware, so their findings carry a lower confidence. A page that comes out slow has
+ * been measured several times by then (`needsAnotherRun`, S-019).
  */
 
 // Performance is part of SEO (Phase 7); the `performance` area comes from the rule ids.
 const performance = { module: 'SEO', category: 'SEO' } as const;
 
-interface Threshold {
-  good: number;
-  poor: number;
-  unit: 'ms' | '';
-}
-
-const THRESHOLDS = CWV_THRESHOLDS;
-
-const format = (value: number, unit: Threshold['unit']): string =>
-  unit === 'ms'
-    ? value >= 1000
-      ? `${(value / 1000).toFixed(1)} s`
-      : `${Math.round(value)} ms`
-    : value.toFixed(2);
+const goodUpTo = (metric: CwvMetric) => `≤ ${formatMetric(metric, CWV_THRESHOLDS[metric].good)}`;
+const poorOver = (metric: CwvMetric) => `> ${formatMetric(metric, CWV_THRESHOLDS[metric].poor)}`;
 
 const measured = (input: PerformanceAuditInput): PerformancePage[] =>
   input.pages.filter((page) => page.error === null);
@@ -60,19 +56,19 @@ function reading(
   if (simulated === null || simulated === undefined) {
     return null;
   }
+  const runs = page.runs > 1 ? `best of ${page.runs} lab runs` : 'lab run';
   return source === 'LOCAL'
     ? {
         value: simulated,
-        source: 'lab run on our worker (Lighthouse), simulated mobile',
+        source: `${runs} on our worker (Lighthouse), simulated mobile`,
         confidence: LOCAL_LAB_CONFIDENCE,
       }
-    : { value: simulated, source: 'lab run, simulated mobile', confidence: 1 };
+    : { value: simulated, source: `${runs}, simulated mobile`, confidence: 1 };
 }
 
 function metricRule(spec: {
   id: string;
-  metric: string;
-  threshold: Threshold;
+  metric: CwvMetric;
   title: string;
   description: string;
   recommendation: string;
@@ -92,15 +88,18 @@ function metricRule(spec: {
         const value = spec.read(page, input.source);
         return value ? [{ page, value }] : [];
       });
-      const { good, poor, unit } = spec.threshold;
+      const { metric } = spec;
+      const name = metric.toUpperCase();
       return {
         applicable: judged.length,
         checked: judged.map(({ page }) => page.url),
         findings: judged.flatMap(({ page, value }): Finding[] => {
-          if (value.value <= good) {
+          const rating = cwvRating(metric, value.value);
+          if (rating === 'GOOD') {
             return [];
           }
-          const isPoor = value.value > poor;
+          const isPoor = rating === 'POOR';
+          const shown = formatMetric(metric, value.value);
           return [
             {
               entityKey: page.url,
@@ -108,21 +107,14 @@ function metricRule(spec: {
               severity: isPoor ? 'HIGH' : 'MEDIUM',
               findingType: isPoor ? 'DEFECT' : 'WARNING',
               confidence: value.confidence,
-              detail: `${spec.metric} ${format(value.value, unit)} (${isPoor ? 'poor' : 'needs improvement'}; good ≤ ${format(good, unit)})`,
+              detail: `${name} ${shown} (${isPoor ? 'poor' : 'needs improvement'}; good ${goodUpTo(metric)})`,
               evidence: [
                 { kind: 'url', label: 'Page', url: page.url },
                 {
                   kind: 'table',
-                  label: spec.metric,
+                  label: name,
                   columns: ['Measured', 'Good', 'Poor', 'Source'],
-                  rows: [
-                    [
-                      format(value.value, unit),
-                      `≤ ${format(good, unit)}`,
-                      `> ${format(poor, unit)}`,
-                      value.source,
-                    ],
-                  ],
+                  rows: [[shown, goodUpTo(metric), poorOver(metric), value.source]],
                 },
               ],
             },
@@ -135,8 +127,7 @@ function metricRule(spec: {
 
 export const largestContentfulPaint = metricRule({
   id: 'seo.performance.lcp',
-  metric: 'LCP',
-  threshold: THRESHOLDS.lcp,
+  metric: 'lcp',
   title: 'Largest Contentful Paint is slow',
   description:
     'LCP is when the main image or heading appears. Google uses it in rankings; above 2.5 s shoppers notice the wait.',
@@ -147,8 +138,7 @@ export const largestContentfulPaint = metricRule({
 
 export const interactionToNextPaint = metricRule({
   id: 'seo.performance.inp',
-  metric: 'INP',
-  threshold: THRESHOLDS.inp,
+  metric: 'inp',
   title: 'Interaction to Next Paint is slow',
   description:
     'INP is how quickly the page responds to taps and clicks (real users only). Slow responses make filters, variant pickers and add-to-cart feel broken.',
@@ -159,8 +149,7 @@ export const interactionToNextPaint = metricRule({
 
 export const cumulativeLayoutShift = metricRule({
   id: 'seo.performance.cls',
-  metric: 'CLS',
-  threshold: THRESHOLDS.cls,
+  metric: 'cls',
   title: 'Layout shifts while the page loads',
   description:
     'CLS measures content jumping around as the page loads — the classic mis-tap on “Add to cart”. Google uses it in rankings.',
@@ -171,8 +160,7 @@ export const cumulativeLayoutShift = metricRule({
 
 export const totalBlockingTime = metricRule({
   id: 'seo.performance.tbt',
-  metric: 'TBT',
-  threshold: THRESHOLDS.tbt,
+  metric: 'tbt',
   title: 'Main thread is blocked while loading (lab)',
   description:
     'Total Blocking Time is the lab stand-in for responsiveness: how long scripts block the page from reacting during load.',
@@ -183,8 +171,7 @@ export const totalBlockingTime = metricRule({
 
 export const timeToFirstByte = metricRule({
   id: 'seo.performance.ttfb',
-  metric: 'TTFB',
-  threshold: THRESHOLDS.ttfb,
+  metric: 'ttfb',
   title: 'Server responds slowly',
   description:
     'Time to First Byte is how long the first byte of the page takes. Everything else waits for it.',
@@ -228,7 +215,7 @@ export const performanceOpportunities = defineRule<PerformanceAuditInput>({
           evidenceList(
             'Opportunities',
             worth.map(({ item, ms }) =>
-              [item.title, item.displayValue, ms > 0 ? `≈ ${format(ms, 'ms')} faster` : null]
+              [item.title, item.displayValue, ms > 0 ? `≈ ${formatMs(ms)} faster` : null]
                 .filter(Boolean)
                 .join(' · '),
             ),
@@ -264,15 +251,21 @@ export const originCoreWebVitals = defineRule<PerformanceAuditInput>({
       return { applicable: 0, findings: [] };
     }
     const checks = [
-      ['LCP', origin.lcpMs, THRESHOLDS.lcp],
-      ['INP', origin.inpMs, THRESHOLDS.inp],
-      ['CLS', origin.cls, THRESHOLDS.cls],
+      ['lcp', origin.lcpMs],
+      ['inp', origin.inpMs],
+      ['cls', origin.cls],
     ] as const;
-    const failing = checks.flatMap(([metric, value, threshold]) =>
-      value !== null && value > threshold.good
-        ? [{ metric, value, poor: value > threshold.poor, threshold }]
-        : [],
-    );
+    const failing = checks.flatMap(([metric, value]) => {
+      const rating = value === null ? 'GOOD' : cwvRating(metric, value);
+      return value === null || rating === 'GOOD'
+        ? []
+        : [
+            {
+              text: `${metric.toUpperCase()} ${formatMetric(metric, value)}`,
+              poor: rating === 'POOR',
+            },
+          ];
+    });
     if (checks.every(([, value]) => value === null)) {
       return { applicable: 0, findings: [] };
     }
@@ -286,18 +279,16 @@ export const originCoreWebVitals = defineRule<PerformanceAuditInput>({
               {
                 entityKey: 'origin-cwv',
                 severity: failing.some((item) => item.poor) ? 'HIGH' : 'MEDIUM',
-                detail: failing
-                  .map((item) => `${item.metric} ${format(item.value, item.threshold.unit)}`)
-                  .join(', '),
+                detail: failing.map((item) => item.text).join(', '),
                 evidence: [
                   {
                     kind: 'table',
                     label: `Real users${origin.period ? `, ${origin.period}` : ''}`,
                     columns: ['Metric', '75th percentile', 'Good'],
-                    rows: checks.map(([metric, value, threshold]) => [
-                      metric,
-                      value === null ? 'no data' : format(value, threshold.unit),
-                      `≤ ${format(threshold.good, threshold.unit)}`,
+                    rows: checks.map(([metric, value]) => [
+                      metric.toUpperCase(),
+                      value === null ? 'no data' : formatMetric(metric, value),
+                      goodUpTo(metric),
                     ]),
                   },
                 ],
