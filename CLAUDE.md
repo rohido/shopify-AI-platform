@@ -165,6 +165,9 @@ docs/           PLAN.md (status), DECISIONS.md (why), guides, API reference (gen
   `open` wait for it. A journey that navigates by itself does the same, or it sees a loading screen.
 - Journeys through a shop run only where there is one (`hasShop`, `plan.shop`). A new one goes into `SHOP_STEPS`
   (`ux.ts`), so that sites without a shop skip it as `absent`, which closes earlier issues with it.
+- Lock a row with `FOR NO KEY UPDATE`, never `FOR UPDATE`: that one also stops every insert that names the row by a
+  foreign key. Starting an audit (locks the store, names the workspace) and booking AI costs (the other way round)
+  waited for each other, and whoever came second got an error.
 - What runs inside a page goes through `inPage(page, probe, args)` with the helpers of `pageTools`: only the source
   of both functions gets there, so neither may use an import or anything from around it.
 - Security checks that send anything a visitor's browser wouldn't (bundles, source maps, file
