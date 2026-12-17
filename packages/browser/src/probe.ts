@@ -366,19 +366,21 @@ export function collectLayout(
 /**
  * Runs in the page after `collectLayout`: the real pixel size of each image file. With `srcset`
  * or `<picture>`, `naturalWidth` is density-corrected (an 800 px file picked at 2× reports 400),
- * so the file is decoded again from the cache, without srcset, to read its pixels.
+ * so the file is decoded again from the cache, without srcset, to read its pixels. The page is held
+ * still by now (see `holdStill`): no timers.
  */
 export async function fileDimensions(sources: string[]): Promise<Record<string, [number, number]>> {
   const sizes: Record<string, [number, number]> = {};
+  const late = new Promise<never>((_resolve, reject) => {
+    AbortSignal.timeout(3_000).addEventListener('abort', () => reject(new Error('timeout')));
+  });
+  late.catch(() => undefined);
   await Promise.all(
     [...new Set(sources)].map(async (source) => {
       const image = new Image();
       image.src = source;
       try {
-        await Promise.race([
-          image.decode(),
-          new Promise((_resolve, reject) => setTimeout(() => reject(new Error('timeout')), 3_000)),
-        ]);
+        await Promise.race([image.decode(), late]);
         sizes[source] = [image.naturalWidth, image.naturalHeight];
       } catch {
         // Keep the layout's own value.

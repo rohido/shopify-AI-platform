@@ -220,6 +220,51 @@ export async function stabilize(
   await waitForQuietNetwork(page);
 }
 
+/** How long a page gets to come to rest (ms); what never does is held where it is. */
+const REST_MS = 4_000;
+
+/**
+ * Holds a page still for what follows. Sliders and running lines go on by themselves: a picture taken
+ * after measuring would show something else than what was measured, or a slider halfway between two
+ * slides. Waits for a moment of rest, then ends the page's timers; its scripts start nothing new.
+ */
+export async function holdStill(page: Page, restMs = REST_MS): Promise<void> {
+  await page
+    .evaluate(async (limit) => {
+      const places = () =>
+        [...document.querySelectorAll('h1, h2, h3, p, a, img, video')]
+          .slice(0, 500)
+          .map((el) => {
+            const { left, top } = el.getBoundingClientRect();
+            return `${Math.round(left)} ${Math.round(top)} ${getComputedStyle(el).opacity}`;
+          })
+          .join();
+      const started = performance.now();
+      let before = '';
+      for (let calm = 0; calm < 2 && performance.now() - started < limit; ) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        const now = places();
+        calm = now === before ? calm + 1 : 0;
+        before = now;
+      }
+      const nothing = () => 0;
+      // Timeouts and intervals are numbered together.
+      for (let id = window.setTimeout(nothing); id > 0; id -= 1) {
+        window.clearTimeout(id);
+      }
+      for (let id = window.requestAnimationFrame(nothing); id > 0; id -= 1) {
+        window.cancelAnimationFrame(id);
+      }
+      Object.assign(window, {
+        setTimeout: nothing,
+        setInterval: nothing,
+        requestAnimationFrame: nothing,
+        requestIdleCallback: nothing,
+      });
+    }, restMs)
+    .catch(() => undefined);
+}
+
 /** Cookie banners and newsletter popups seen on Shopify stores; projects can add their own. */
 const DISMISS_SELECTORS = [
   '#shopify-pc__banner__btn-accept',

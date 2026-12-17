@@ -8,7 +8,7 @@ import type { HostGate, WaitOptions } from './host-gate.js';
 import { inPage } from './page-tools.js';
 import { collectLayout, fileDimensions, type LayoutFacts } from './probe.js';
 import { emptyLog, openSession, type SessionLog, type ViewportSpec } from './session.js';
-import { DYNAMIC_SELECTORS, dismissOverlays, stabilize } from './stabilize.js';
+import { DYNAMIC_SELECTORS, dismissOverlays, holdStill, stabilize } from './stabilize.js';
 import { within } from './within.js';
 
 /** How long one capture may take. Loading has a limit of its own; a page that never lets go has none. */
@@ -164,7 +164,7 @@ async function captureOnce(browser: Browser, options: CaptureOptions): Promise<C
   }
 }
 
-/** Loads the page, closes popups, stabilizes, measures the layout and takes the screenshot. */
+/** Loads the page, closes popups, stabilizes, holds it still, measures it and takes the screenshot. */
 async function look(page: Page, options: CaptureOptions): Promise<Seen> {
   const maxHeight = options.maxHeight ?? 8_000;
   page.setDefaultTimeout(options.timeoutMs ?? 30_000);
@@ -173,6 +173,7 @@ async function look(page: Page, options: CaptureOptions): Promise<Seen> {
   await stabilize(page, { unrolled: true });
   await dismissOverlays(page, options.dismissSelectors);
   const leftOut = await page.evaluate(usableSelectors, [...(options.maskSelectors ?? [])]);
+  await holdStill(page);
   const measured = await inPage(page, collectLayout, {
     changing: [...DYNAMIC_SELECTORS, ...leftOut],
   });
