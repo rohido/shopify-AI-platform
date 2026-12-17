@@ -233,6 +233,14 @@ docs/           PLAN.md (status), DECISIONS.md (why), guides, API reference (gen
   through every table with a `project_id` or `organization_id`. New data taken from the store's app
   goes into `eraseStoreRecords`, and whatever an audit stores as evidence into
   `EvidenceRetentionService`. Never erase a capture without checking `visual_baselines`.
+- Decisions named S-… were made in the Shopify app (`../shopify-qa-intelligence/docs/APP-DECISIONS.md`) and came
+  here with the engines' fixes; D-087 says what they mean for this platform.
+- Whatever a store answers may be made to hurt (S-017). A pattern over its text gets bounded repeats
+  (`[^>]{0,500}`) and no neighbours that match the same characters: add it to `hostile-text.test.ts` of its package. Whatever waits
+  for a store has a limit for each answer and one for all of them (`timeLimitMs`); an answer cut off by ours is
+  no finding. A picture goes through `pixelCount` before anything decodes it.
+- Every Chromium starts in `packages/browser/src/launch.ts`, with its sandbox. In a container that needs
+  `infra/server/chromium-seccomp.json`; “No usable sandbox” means that profile is missing, not that the sandbox should go.
 - Storefront cookies come from `session.storefrontCookies()` (unlocked in the browser on first
   call, D-046). Call it only in modules that open the store.
 - Local Lighthouse (P7-06) runs its own Chromium behind its own per-run egress proxy, with the

@@ -1923,3 +1923,23 @@ site's, and Shopify stores can have the same habits:
 - **Letters, not boxes, decide what is cut off.** A button may hold a shape that fills it on hover, or its words twice
   to roll in. A footer fixed behind the page isn't covered when the page scrolls off it, and a picture larger than
   its box is a finding only when it lies on something else.
+
+### D-087 · Fixes shared with the Shopify app (S-017, S-018, S-019) · 2026-12-17
+
+The app for Shopify's App Store is a copy of this platform (2026-12-16) and was reviewed for its release, then tried on a
+real store. What its reviews found in the shared parts is fixed here as well; its own decisions explain each at length
+(`shopify-qa-intelligence/docs/APP-DECISIONS.md`). For this platform:
+
+- **No store can hold an audit up (S-017).** Reading one ends after `CRAWL_BASE_MINUTES` and `CRAWL_SECONDS_PER_PAGE` for each page the
+  audit may read, which for an unverified domain are fewer (D-002); asking about its links ends after `LINK_CHECK_MAX_MINUTES`, a page
+  that never lets the browser go after two minutes. Patterns over a store's text take time in proportion to its length, and a picture is refused by
+  its dimensions before it is unpacked. A site whose home page answers with an error fails its audit instead of passing it.
+- **Chromium has its sandbox,** also in the container, by a profile of our own (`infra/server/chromium-seccomp.json`). `./qa` starts the
+  browser once before it replaces anything, and the deployment guide says what to do where that fails.
+- **Nothing hangs on one moment (S-018).** Emails and the AI summary after an audit are written into the outbox by the transaction
+  that ends it. A store is read once at a time; whatever else wants to read it steps aside instead of waiting inside a worker, and a
+  reading that lost its worker no longer keeps “Sync now” from starting one.
+- **A page is as fast as its best run (S-019).** Nothing else runs on the worker while Lighthouse measures, a page that comes out slow is
+  measured up to `PERFORMANCE_RUNS` times, and values are judged as they are shown.
+- **Fewer false findings.** Shopify's own public storefront token is no leaked secret; a product whose pictures are at its variants
+  has pictures. A score of 100 is said only where nothing counts against the store.
