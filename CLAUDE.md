@@ -242,6 +242,9 @@ docs/           PLAN.md (status), DECISIONS.md (why), guides, API reference (gen
   `BrowserPool.gate.turns` from `openSession` to `close`, other heavy work goes through `turns.share`. Never ask for
   a turn while holding one (a session inside a session, or inside `share`): a measurement waiting in between
   would make both wait for ever.
+- `page.evaluate` and the like have no timeout: a page that keeps its thread busy never answers them. Whatever works
+  in a session has one limit for all of it (`within`, the journeys' `withDeadline`), and closing the session is what
+  ends such a call. Fixture: the `frozen` fault.
 - UX tests judge outcomes (`/cart.js`, checkout redirect), not clicks; only cart endpoints may get
   POSTs (`isForbiddenUx`), plus contact/newsletter submissions the platform is sure to refuse
   (`isSafeFormSubmission`: empty or “@”-less email). Never widen that to anything a store could

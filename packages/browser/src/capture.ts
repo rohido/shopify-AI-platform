@@ -1,6 +1,6 @@
 import type { PageAppearance } from '@qa/core';
 import type { StoreHeaders } from '@qa/crawler';
-import type { Browser } from 'playwright-core';
+import type { Browser, Page } from 'playwright-core';
 import { collectAppearance, usableSelectors } from './appearance.js';
 import type { AssetCache } from './asset-cache.js';
 import { closedError, gotoUnblocked, StoreBlockedError } from './blocked.js';
@@ -9,6 +9,10 @@ import { inPage } from './page-tools.js';
 import { collectLayout, fileDimensions, type LayoutFacts } from './probe.js';
 import { emptyLog, openSession, type SessionLog, type ViewportSpec } from './session.js';
 import { dismissOverlays, dynamicRegions, MASK_COLOR, stabilize } from './stabilize.js';
+import { within } from './within.js';
+
+/** How long one capture may take. Loading has a limit of its own; a page that never lets go has none. */
+const CAPTURE_MS = 2 * 60_000;
 
 export interface CaptureOptions {
   url: string;
@@ -27,6 +31,8 @@ export interface CaptureOptions {
   /** Screenshots stop at this height (CSS px): storage stays bounded and 2× captures stay under WebP's 16,383 px limit. */
   maxHeight?: number;
   timeoutMs?: number;
+  /** How long the whole capture may take, waits for the store and for other sessions aside. */
+  limitMs?: number;
   /** Shared per-host politeness (see `HostGate`). */
   gate?: HostGate;
   /** Told when the capture waits for the store to let the audit back in (P9-08). */
@@ -113,12 +119,13 @@ function notCaptured(
   };
 }
 
-/**
- * Loads the page in a fresh context, closes popups, stabilizes, measures the layout and takes the
- * masked full-page screenshot.
- */
+type Seen = Pick<
+  CaptureResult,
+  'finalUrl' | 'status' | 'layout' | 'appearance' | 'screenshot' | 'fullHeight'
+>;
+
+/** One try in a fresh context. A page that keeps the browser busy for ever is given up. */
 async function captureOnce(browser: Browser, options: CaptureOptions): Promise<CaptureResult> {
-  const maxHeight = options.maxHeight ?? 8_000;
   const session = await openSession(browser, {
     viewport: options.viewport,
     proxyUrl: options.proxyUrl,
@@ -132,61 +139,70 @@ async function captureOnce(browser: Browser, options: CaptureOptions): Promise<C
   });
   // From here on: a wait for other sessions is no time of the page's.
   const started = performance.now();
+  const took = () => Math.round(performance.now() - started);
   const base = { url: options.url, viewport: options.viewport, log: session.log };
+  const limitMs = options.limitMs ?? CAPTURE_MS;
   try {
-    const { page } = session;
-    page.setDefaultTimeout(options.timeoutMs ?? 30_000);
-    const response = await gotoUnblocked(page, options.url, options.gate);
-    await dismissOverlays(page, options.dismissSelectors);
-    await stabilize(page);
-    await dismissOverlays(page, options.dismissSelectors);
-    const measured = await inPage(page, collectLayout, null);
-    const files = await page.evaluate(
-      fileDimensions,
-      measured.images.flatMap((image) => (image.broken || image.src === '' ? [] : [image.src])),
+    const seen = await within(
+      limitMs,
+      look(session.page, options),
+      `The page kept the browser busy for ${Math.round(limitMs / 1000)} seconds and was given up`,
     );
-    // Rules compare file pixels with the drawn size; srcset images report CSS-scaled values.
-    const layout = {
-      ...measured,
-      images: measured.images.map((image) => {
-        const file = files[image.src];
-        return file ? { ...image, naturalWidth: file[0], naturalHeight: file[1] } : image;
-      }),
-    };
-    const masks = await page.evaluate(usableSelectors, [...(options.maskSelectors ?? [])]);
-    const appearance = options.appearance
-      ? await inPage(page, collectAppearance, { ignore: masks })
-      : null;
-    const fullHeight = layout.scrollHeight;
-    const screenshot = await page.screenshot({
-      type: 'png',
-      fullPage: true,
-      clip: {
-        x: 0,
-        y: 0,
-        width: options.viewport.width,
-        height: Math.max(1, Math.min(fullHeight, maxHeight)),
-      },
-      animations: 'disabled',
-      caret: 'hide',
-      mask: dynamicRegions(page, masks),
-      maskColor: MASK_COLOR,
-    });
-    return {
-      ...base,
-      finalUrl: page.url(),
-      status: response?.status() ?? null,
-      layout,
-      appearance,
-      screenshot,
-      fullHeight,
-      error: null,
-      durationMs: Math.round(performance.now() - started),
-    };
+    return { ...base, ...seen, error: null, durationMs: took() };
   } catch (error) {
     // A blocked page is never measured: its layout is the challenge page's, not the store's.
-    return notCaptured(base, error, Math.round(performance.now() - started));
+    return notCaptured(base, error, took());
   } finally {
     await session.close().catch(() => undefined);
   }
+}
+
+/** Loads the page, closes popups, stabilizes, measures the layout and takes the masked screenshot. */
+async function look(page: Page, options: CaptureOptions): Promise<Seen> {
+  const maxHeight = options.maxHeight ?? 8_000;
+  page.setDefaultTimeout(options.timeoutMs ?? 30_000);
+  const response = await gotoUnblocked(page, options.url, options.gate);
+  await dismissOverlays(page, options.dismissSelectors);
+  await stabilize(page);
+  await dismissOverlays(page, options.dismissSelectors);
+  const measured = await inPage(page, collectLayout, null);
+  const files = await page.evaluate(
+    fileDimensions,
+    measured.images.flatMap((image) => (image.broken || image.src === '' ? [] : [image.src])),
+  );
+  // Rules compare file pixels with the drawn size; srcset images report CSS-scaled values.
+  const layout = {
+    ...measured,
+    images: measured.images.map((image) => {
+      const file = files[image.src];
+      return file ? { ...image, naturalWidth: file[0], naturalHeight: file[1] } : image;
+    }),
+  };
+  const masks = await page.evaluate(usableSelectors, [...(options.maskSelectors ?? [])]);
+  const appearance = options.appearance
+    ? await inPage(page, collectAppearance, { ignore: masks })
+    : null;
+  const fullHeight = layout.scrollHeight;
+  const screenshot = await page.screenshot({
+    type: 'png',
+    fullPage: true,
+    clip: {
+      x: 0,
+      y: 0,
+      width: options.viewport.width,
+      height: Math.max(1, Math.min(fullHeight, maxHeight)),
+    },
+    animations: 'disabled',
+    caret: 'hide',
+    mask: dynamicRegions(page, masks),
+    maskColor: MASK_COLOR,
+  });
+  return {
+    finalUrl: page.url(),
+    status: response?.status() ?? null,
+    layout,
+    appearance,
+    screenshot,
+    fullHeight,
+  };
 }

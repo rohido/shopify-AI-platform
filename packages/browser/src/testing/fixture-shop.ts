@@ -292,6 +292,8 @@ export interface FixtureFaults {
    * name, an image without alt text, text too faint to read.
    */
   accessibility: boolean;
+  /** Every page keeps the browser's thread busy for ever, shortly after it has loaded. */
+  frozen: boolean;
 }
 const SLOW_CART_MS = 1_500;
 /** The theme opens the cart page after the add, the shopper opens it, then comes back to it. */
@@ -326,6 +328,7 @@ const NO_FAULTS: FixtureFaults = {
   stickyCover: false,
   formErrors: false,
   accessibility: false,
+  frozen: false,
 };
 
 /** What a suspected bot gets instead of the page (as a real store answered on 2026-12-11). */
@@ -445,6 +448,7 @@ var c=document.querySelector('.cookie');if(document.cookie.indexOf('consent=1')>
 c&&c.querySelector('button').addEventListener('click',function(){document.cookie='consent=1;path=/';c.remove();});
 fetch('${ROUTES.analytics}',{method:'POST',body:'{"event":"page_viewed"}'}).catch(function(){});
 fetch('${ROUTES.appConfig}').catch(function(){});
+${faults.frozen ? "addEventListener('load',function(){setTimeout(function(){for(;;){}},200);});" : ''}
 </script></body></html>`;
 }
 

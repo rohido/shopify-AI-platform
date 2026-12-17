@@ -283,6 +283,32 @@ describe('browser engine', () => {
     }
   });
 
+  it('gives a page up that never lets the browser go, so that nobody waits behind it', async () => {
+    const gate = new HostGate();
+    shop.setFaults({ frozen: true });
+    try {
+      const result = await capturePage(browser, {
+        url: `http://${HOST}/products/linen-shirt`,
+        viewport: DESKTOP,
+        proxyUrl: proxy.url,
+        isAllowedHost: (host) => host === HOST,
+        userAgent: 'QA-Test/1.0',
+        limitMs: 2_000,
+        gate,
+      });
+      expect(result).toMatchObject({
+        layout: null,
+        screenshot: null,
+        error: 'The page kept the browser busy for 2 seconds and was given up',
+      });
+    } finally {
+      shop.setFaults({ frozen: false });
+    }
+    // Its session is over, and the browser is as good as before.
+    await gate.turns.alone(async () => undefined);
+    expect((await capture('/products/linen-shirt')).error).toBeNull();
+  });
+
   it('keeps a speed measurement waiting while a session is open, and only then (S-019)', async () => {
     const gate = new HostGate();
     const options = {

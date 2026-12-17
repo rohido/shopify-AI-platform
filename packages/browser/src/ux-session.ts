@@ -16,12 +16,15 @@ import {
   waitForQuietNetwork,
 } from './stabilize.js';
 import type { UxPlan, UxRunOptions, UxTestId, UxTestResult } from './ux-types.js';
+import { within } from './within.js';
 
 /** How the UX journeys run: isolated sessions, outcome-checked, never past the checkout redirect. */
 
 export const DETAILS = 20;
 /** How long one journey session may run before it is closed and its unfinished steps reported. */
 const SESSION_MS = 4 * 60_000;
+/** How long emptying a journey's cart may take, the pause before it included. */
+const CLEAR_MS = 60_000;
 export const CHECKOUT = /\/checkouts?(\/|$|\?)|checkout\.shopify\.com|\/cart\/checkout/i;
 /** A market's language prefix in store paths (`/fr`, `/en-ca`), which theme routes carry. */
 const LOCALE = '(?:/[a-z]{2}(?:-[a-z]{2,4})?)?';
@@ -222,7 +225,12 @@ async function withSession(
     );
     session.page.setDefaultTimeout(20_000);
     const video = session.page.video();
-    const clear = () => clearCart(session, ctx.plan.origin, () => beforeCartWrite(ctx));
+    const clear = () =>
+      within(
+        CLEAR_MS,
+        clearCart(session, ctx.plan.origin, () => beforeCartWrite(ctx)),
+        'The page didn’t let its cart be emptied',
+      );
     let results: UxTestResult[];
     try {
       if (attempts.visitor.length > 0) {
