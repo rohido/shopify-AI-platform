@@ -182,6 +182,10 @@ export interface ScoredExecution {
   advisory: boolean;
 }
 
+/** A score as it is told: “100” only where nothing counts against the store, however little it weighs. */
+const told = (score: number, perfect: boolean): number =>
+  perfect ? 100 : Math.min(99, Math.round(score));
+
 /** Score weight of a rule: severity × rule weight × confidence (0 for informational rules). */
 export function executionWeight(rule: RuleMeta): number {
   const { severity, weight = 1, confidence = 1 } = rule;
@@ -203,6 +207,7 @@ export function scoreExecutions(
   let passedChecks = 0;
   let failedChecks = 0;
   let totalChecks = 0;
+  let failures = 0;
   for (const execution of executions) {
     if (execution.status !== 'EXECUTED' || execution.advisory) {
       continue;
@@ -216,13 +221,14 @@ export function scoreExecutions(
     if (execution.weight === 0 || execution.applicable === 0) {
       continue;
     }
+    failures += execution.failed;
     totalWeight += execution.weight;
     weighted += execution.weight * (1 - execution.failed / execution.applicable);
   }
   if (totalWeight === 0) {
     return { score: null, totalChecks, passedChecks, failedChecks, findingsBySeverity };
   }
-  let score = Math.round((weighted / totalWeight) * 100);
+  let score = told((weighted / totalWeight) * 100, failures === 0);
   if (findingsBySeverity.CRITICAL > 0) {
     score = Math.min(score, CRITICAL_SCORE_CAP);
   }
@@ -252,5 +258,12 @@ export function scoreModule(result: RuleRunResult): ModuleScore {
 /** Overall store health: mean of the module scores that exist (modules not run are ignored). */
 export function overallScore(moduleScores: readonly (number | null)[]): number | null {
   const scores = moduleScores.filter((score): score is number => score !== null);
-  return scores.length === 0 ? null : Math.round(scores.reduce((a, b) => a + b, 0) / scores.length);
+  if (scores.length === 0) {
+    return null;
+  }
+  const mean = scores.reduce((a, b) => a + b, 0) / scores.length;
+  return told(
+    mean,
+    scores.every((score) => score === 100),
+  );
 }

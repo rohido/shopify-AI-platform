@@ -153,6 +153,23 @@ describe('scoring', () => {
     expect(score).toMatchObject({ score: 100, totalChecks: 1, passedChecks: 1, failedChecks: 0 });
   });
 
+  it('never says 100 while something counts against the store', () => {
+    // One serious defect among many checks: 99.8 % of the weight passes.
+    const score = scoreModule({
+      executions: [execution('HIGH', 60, 1), execution('HIGH', 1, 0), execution('HIGH', 1, 0)],
+      findings: [],
+    });
+    expect(score).toMatchObject({ score: 99, failedChecks: 1 });
+    // What is only for information weighs nothing, so it doesn't spoil a perfect score.
+    const informed = scoreModule({
+      executions: [execution('HIGH', 60, 0), execution('INFO', 2, 2)],
+      findings: [],
+    });
+    expect(informed.score).toBe(100);
+    expect(overallScore([100, 100, 100, 99])).toBe(99);
+    expect(overallScore([100, null, 100])).toBe(100);
+  });
+
   it('uses proportional pass ratios so large catalogues do not dominate', () => {
     const score = scoreModule({
       executions: [execution('MEDIUM', 1000, 100), execution('MEDIUM', 2, 0)],
