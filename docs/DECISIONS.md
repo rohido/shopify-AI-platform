@@ -1924,7 +1924,7 @@ site's, and Shopify stores can have the same habits:
   to roll in. A footer fixed behind the page isn't covered when the page scrolls off it, and a picture larger than
   its box is a finding only when it lies on something else.
 
-### D-087 · Fixes shared with the Shopify app (S-017, S-018, S-019) · 2026-12-17
+### D-087 · Fixes shared with the Shopify app (S-017 to S-020) · 2026-12-17
 
 The app for Shopify's App Store is a copy of this platform (2026-12-16) and was reviewed for its release, then tried on a
 real store. What its reviews found in the shared parts is fixed here as well; its own decisions explain each at length
@@ -1943,3 +1943,7 @@ real store. What its reviews found in the shared parts is fixed here as well; it
   measured up to `PERFORMANCE_RUNS` times, and values are judged as they are shown.
 - **Fewer false findings.** Shopify's own public storefront token is no leaked secret; a product whose pictures are at its variants
   has pictures. A score of 100 is said only where nothing counts against the store.
+- **What shoppers are told decides about stock (S-020).** Stock at a fulfilment service's warehouse is read, which Shopify names only
+  when asked for “legacy” locations. Stock the store's own page calls sold out is reported as that: in stock, but not for sale. Pictures are
+  blurry by the width of their crispest edges, not by how few they have; gift cards aren't judged as goods; and nobody has
+  to link “Home page”, the collection every store starts with.
