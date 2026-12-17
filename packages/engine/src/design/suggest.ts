@@ -2,6 +2,7 @@ import {
   DESIGNED_PAGE_TYPES,
   type DesignedPageType,
   type DesignSuggestionDto,
+  MAX_DESIGN_WIDTH_RATIO,
   type NamedViewport,
 } from '@qa/core';
 
@@ -40,8 +41,6 @@ const DEVICE_WORDS: [device: 'phone' | 'tablet' | 'desktop', RegExp][] = [
 const NOT_A_SCREEN =
   /\b(archived?|old|deprecated|draft|wip|components?|cards?|icons?|modal|pop ?up|drawer|menu|header|footer|hover|states?|variants?|cover|thumbnail|playground|moodboard|styles?)\b/;
 
-/** A frame this much wider or narrower than a screen was drawn for another one. */
-const MAX_WIDTH_RATIO = 1.5;
 /** A screen shows at least this share of the first view; anything flatter is a part of one. */
 const MIN_HEIGHT_SHARE = 0.6;
 
@@ -82,7 +81,7 @@ function candidateOf(
   const ratioTo = (viewport: NamedViewport) =>
     Math.max(frame.width / viewport.width, viewport.width / frame.width);
   const [viewport] = viewports
-    .filter((each) => ratioTo(each) <= MAX_WIDTH_RATIO)
+    .filter((each) => ratioTo(each) <= MAX_DESIGN_WIDTH_RATIO)
     .sort((a, b) => ratioTo(a) - ratioTo(b));
   if (!viewport || frame.height < viewport.height * MIN_HEIGHT_SHARE) {
     return null;

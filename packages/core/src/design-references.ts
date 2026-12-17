@@ -36,6 +36,21 @@ export const namedViewports = ({
     height,
   }));
 
+/** A frame this much wider or narrower than a screen was drawn for another one. */
+export const MAX_DESIGN_WIDTH_RATIO = 1.5;
+
+/**
+ * The screen a page is looked at on when a frame shows how it should look: as wide as the frame. Layouts
+ * follow the width of the window, so a design drawn 1920 px wide says little about one of 1440 px.
+ */
+export const screenOfDesign = <Screen extends { width: number }>(
+  screen: Screen,
+  frame: { width: number },
+): Screen =>
+  Math.max(frame.width / screen.width, screen.width / frame.width) <= MAX_DESIGN_WIDTH_RATIO
+    ? { ...screen, width: Math.round(frame.width) }
+    : screen;
+
 /** How one kind of page should look at one screen size. */
 export interface DesignReferenceDto {
   id: string;

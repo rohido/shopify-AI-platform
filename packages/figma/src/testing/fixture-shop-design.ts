@@ -7,7 +7,7 @@ import { box, frame, type Json, solid, text } from './nodes.js';
  * - home: an announcement and a “View all products” button the shop never got, a smaller title,
  *   a lighter menu, a paragraph in another grey, flatter product photos, square-cornered sign-up;
  * - product: a plain price, a narrow “Add to cart” button, no promise about returns;
- * - phone: a larger title than drawn.
+ * - phone: a larger title than drawn. It is drawn for a screen narrower than the one audits use.
  */
 
 type Place = [x: number, y: number, width: number, height: number];
@@ -153,12 +153,12 @@ const PRODUCT: Layer[] = [
 
 const PHONE_HOME: Layer[] = [
   { words: 'Fixture Shop', at: [24, 23, 119, 30], size: [20, 30], weight: 700 },
-  { box: 'Menu', at: [322, 16, 44, 44], fill: WHITE, stroke: ['#cccccc', 1], radius: 6 },
+  { box: 'Menu', at: [307, 16, 44, 44], fill: WHITE, stroke: ['#cccccc', 1], radius: 6 },
   { words: 'Fixture Shop', at: [24, 128, 165, 36], size: [28, 36], weight: 700 },
   { words: 'New here? Read our story before you shop.', at: [24, 192, 313, 24] },
-  ...card(24, 232, 316, 316),
-  ...story(760, 2, 342),
-  ...footer(960),
+  ...card(24, 232, 301, 301),
+  ...story(745, 2, 327),
+  ...footer(945),
 ];
 
 /** The document of `GET /v1/files/:key`. */
@@ -175,7 +175,7 @@ export function fixtureShopDesign(): Json {
         children: [
           screen(1, 'Home – Desktop', [0, 0, 1440, 1240], HOME),
           screen(2, 'Product – Desktop', [1600, 0, 1440, 900], PRODUCT),
-          screen(3, 'Home – Mobile', [3200, 0, 390, 1060], PHONE_HOME),
+          screen(3, 'Home – Mobile', [3200, 0, 375, 1045], PHONE_HOME),
         ],
       },
     ],

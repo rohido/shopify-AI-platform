@@ -90,7 +90,10 @@ export class UiAuditHandler implements QueueHandler {
       const cookies = await session.storefrontCookies();
       designs = await this.designs.open(session, session.sample);
       const tasks = (designs?.sample ?? session.sample).flatMap((page) =>
-        namedViewports(configuration).map((viewport) => ({ page, viewport })),
+        namedViewports(configuration).map((viewport) => ({
+          page,
+          viewport: designs?.screenOf(page, viewport) ?? viewport,
+        })),
       );
       // The viewports of one page render the same document: fetch it once (2 min copy).
       const documentCache = new AssetCache(64 * 1024 * 1024, 120_000);
@@ -331,9 +334,15 @@ export class UiAuditHandler implements QueueHandler {
     });
     const image = reference?.screenshotKey ? await this.storage.get(reference.screenshotKey) : null;
     const before = layoutFactsSchema.safeParse(reference?.layout);
-    if (!reference || !image || !before.success || before.data.captureVersion !== CAPTURE_VERSION) {
-      // The baseline's files expired, or we photographed pages in another way then: start over from
-      // this capture. What changes wouldn't be the store.
+    if (
+      !reference ||
+      !image ||
+      !before.success ||
+      before.data.captureVersion !== CAPTURE_VERSION ||
+      before.data.viewport.width !== result.viewport.width
+    ) {
+      // The baseline's files expired, or we photographed pages in another way then, or on a screen of
+      // another width (the design's): start over from this capture. What changes wouldn't be the store.
       await this.prisma.visualBaseline.update({
         where: { projectId_pageKey_viewport: key },
         data: { captureId, acceptedById: null, acceptedAt: new Date() },

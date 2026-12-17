@@ -196,11 +196,15 @@ describe('a store next to its design (P10-03)', () => {
       'design_diff',
     ]);
 
-    // Phones have a frame of their own, and a design may name the page that shows it.
+    // Phones have a frame of their own, drawn 375 px wide: so wide is the screen it is compared with.
     const phone = await detailOf(runId, find(captures, '/', 'mobile')?.id);
+    expect(phone.capture).toMatchObject({ width: 375, height: 844 });
+    expect(lines(phone.design, 'PICTURES')).toEqual([]);
+    expect(find(captures, '/products/linen-shirt', 'mobile')).toMatchObject({ width: 390 });
     expect(lines(phone.design, 'TYPOGRAPHY')).toContainEqual(
       '“Fixture Shop”: Size 28 px → 32 px; Line height 36 px → 48 px',
     );
+    // A design may name the page that shows it.
     const product = await detailOf(runId, find(captures, '/products/linen-shirt', 'desktop')?.id);
     expect(lines(product.design, 'BOXES')).toEqual(['“Add to cart”: Width 240 px → 117 px']);
     expect(find(captures, '/products/linen-shirt', 'mobile')?.design).toBeNull();
@@ -253,8 +257,11 @@ describe('a store next to its design (P10-03)', () => {
     expect(before.get('/ @desktop missing')).toBe('OPEN');
     expect(before.get('/cart @desktop screenshot')).toBe('OPEN');
 
-    const skipped = await audit({ enableFigmaComparison: false });
-    expect((await capturesOf(skipped)).every(({ design }) => design === null)).toBe(true);
+    const skipped = await capturesOf(await audit({ enableFigmaComparison: false }));
+    expect(skipped.every(({ design }) => design === null)).toBe(true);
+    // The phone screen is the project's again: not a change of the store's against the last picture.
+    expect(find(skipped, '/', 'mobile')).toMatchObject({ width: 390, visual: null });
+    expect(find(skipped, '/', 'desktop')?.visual).toMatchObject({ changedRatio: 0 });
     expect(await issues()).toEqual(before);
 
     // Tolerances and switched-off checks of the project hold, masked regions are left out.

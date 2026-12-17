@@ -6,6 +6,7 @@ import {
   type DesignReferenceDto,
   type NamedViewport,
   type ProjectDesignDto,
+  screenOfDesign,
 } from '@qa/core';
 import { ImageIcon, LayoutTemplateIcon, SparklesIcon } from 'lucide-react';
 import { useId, useState } from 'react';
@@ -117,6 +118,12 @@ function Place({
                 {reference.height}
                 {reference.hasImage ? '' : ' · picture on its way'}
               </p>
+              {reference.source.kind === 'FRAME' &&
+              screenOfDesign(viewport, reference).width !== viewport.width ? (
+                <p className="text-xs text-muted-foreground">
+                  Audits look at this page {Math.round(reference.width)} px wide too
+                </p>
+              ) : null}
             </>
           ) : suggested ? (
             <p className="truncate" title={suggested.name}>

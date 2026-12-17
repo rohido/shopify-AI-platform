@@ -1,6 +1,11 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { type CaptureResult, compareWithReference } from '@qa/browser';
-import type { AuditConfiguration, DesignComparison } from '@qa/core';
+import {
+  type AuditConfiguration,
+  type DesignComparison,
+  type NamedViewport,
+  screenOfDesign,
+} from '@qa/core';
 import {
   type DesignFacts,
   type DesignTokens,
@@ -32,6 +37,8 @@ export interface DesignSession {
   tokens: DesignTokens | null;
   /** Frames are compared by how the page looks; an uploaded screenshot needs only its picture. */
   readsAppearance: boolean;
+  /** The screen to look at a page on: as wide as its frame, where it has one. */
+  screenOf(page: SampledPage, viewport: NamedViewport): NamedViewport;
   /** The capture next to its reference design; null when its page has none at this screen size. */
   compare(capture: UiCapture, result: CaptureResult): Promise<UiDesign | null>;
 }
@@ -75,6 +82,10 @@ export class DesignComparisonService {
       sample: pages,
       tokens,
       readsAppearance: references.some(({ frame }) => frame !== null),
+      screenOf: (page, viewport) => {
+        const frame = places.get(placeOf(page.url, viewport.name))?.frame;
+        return frame ? screenOfDesign(viewport, frame) : viewport;
+      },
       compare: (capture, result) => {
         const reference = places.get(placeOf(capture.pageUrl, capture.viewport.name));
         if (!reference || !result.layout) {
