@@ -312,6 +312,22 @@ async function stepQuantity(
   }
 }
 
+/** How long something folded away may take to open (ms). */
+const OPENS_MS = 6_000;
+
+/** Accordions animate open, and some hide once more what they just showed: in sight for good, or not. */
+async function staysVisible(field: Locator): Promise<boolean> {
+  const deadline = Date.now() + OPENS_MS;
+  for (let seen = 0; Date.now() < deadline; ) {
+    seen = (await field.isVisible()) ? seen + 1 : 0;
+    if (seen === 3) {
+      return true;
+    }
+    await field.page().waitForTimeout(100);
+  }
+  return false;
+}
+
 /** Opens the discount field if it's folded away; null when there is none. */
 async function discountField(page: Page): Promise<Locator | null> {
   // The cart page's own field first: a drawer may carry a hidden one too.
@@ -320,21 +336,20 @@ async function discountField(page: Page): Promise<Locator | null> {
   if ((await input.count()) === 0) {
     return null;
   }
-  if (!(await input.isVisible())) {
-    const summary = input.locator('xpath=ancestor::details[1]/summary');
-    if ((await summary.count()) > 0) {
-      await summary.first().click();
-    } else {
-      await page
-        .getByRole('button', { name: /discount|coupon|promo/i })
-        .first()
-        .click({ timeout: 2_000 })
-        .catch(() => undefined);
-    }
-    // Accordions animate open.
-    await input.waitFor({ state: 'visible', timeout: 3_000 }).catch(() => undefined);
+  if (await input.isVisible()) {
+    return input;
   }
-  return (await input.isVisible()) ? input : null;
+  const summary = input.locator('xpath=ancestor::details[1]/summary');
+  if ((await summary.count()) > 0) {
+    await summary.first().click();
+  } else {
+    await page
+      .getByRole('button', { name: /discount|coupon|promo/i })
+      .first()
+      .click({ timeout: 2_000 })
+      .catch(() => undefined);
+  }
+  return (await staysVisible(input)) ? input : null;
 }
 
 /** Visible message texts around the discount field and in live regions. */
